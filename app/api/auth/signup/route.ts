@@ -1,7 +1,7 @@
 import { headers } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 import { recordAudit } from "@/lib/audit";
-import { SESSION_COOKIE, signUp } from "@/lib/auth";
+import { LOCAL_ACCT_COOKIE, SESSION_COOKIE, signUp } from "@/lib/auth";
 import { verifySameOriginMutation } from "@/lib/request-origin";
 
 export async function POST(req: NextRequest) {
@@ -18,6 +18,7 @@ export async function POST(req: NextRequest) {
     email?: unknown;
     password?: unknown;
     confirm?: unknown;
+    embedded?: unknown;
   };
   try {
     body = (await req.json()) as typeof body;
@@ -34,6 +35,7 @@ export async function POST(req: NextRequest) {
   const email = typeof body.email === "string" ? body.email : "";
   const password = typeof body.password === "string" ? body.password : "";
   const confirm = typeof body.confirm === "string" ? body.confirm : "";
+  const embedded = body.embedded === true;
 
   if (password !== confirm) {
     return NextResponse.json(
@@ -51,7 +53,7 @@ export async function POST(req: NextRequest) {
   try {
     result = await signUp(
       { companyName, name, email, password },
-      { ip, userAgent },
+      { ip, userAgent, embedded },
     );
   } catch (err) {
     console.error("[auth/signup] signUp failed", err);
@@ -104,6 +106,13 @@ export async function POST(req: NextRequest) {
       SESSION_COOKIE,
       result.cookie.token,
       result.cookie.options,
+    );
+  }
+  if (result.continuityCookie) {
+    response.cookies.set(
+      LOCAL_ACCT_COOKIE,
+      result.continuityCookie.value,
+      result.continuityCookie.options,
     );
   }
 

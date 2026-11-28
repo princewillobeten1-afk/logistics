@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { recordAudit } from "@/lib/audit";
-import { resetPassword } from "@/lib/auth";
+import { LOCAL_ACCT_COOKIE, resetPassword } from "@/lib/auth";
 import { verifySameOriginMutation } from "@/lib/request-origin";
 
 export async function POST(req: NextRequest) {
@@ -68,8 +68,13 @@ export async function POST(req: NextRequest) {
     entityType: "user",
   });
 
-  return NextResponse.json({
+  const response = NextResponse.json({
     ok: true,
     redirectTo: "/login?reset=1",
   });
+  response.cookies.set(LOCAL_ACCT_COOKIE, "", {
+    path: "/api/auth",
+    maxAge: 0,
+  });
+  return response;
 }

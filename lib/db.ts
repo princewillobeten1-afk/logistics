@@ -111,6 +111,8 @@ type LocalStore = {
   internationalFreightByOrg: Record<string, Array<Record<string, unknown>>>;
   rateLimits: LocalRateLimitRow[];
   webhookDeliveries: LocalWebhookDelivery[];
+  revokedSessionTokens: string[];
+  revokedBeforeByUser: Record<string, number>;
   /** Strict per-workspace operational partitions keyed by verified orgId. */
   dataByOrg: Record<string, OperationalState>;
   /** Held only when pre-migration legacy data exists before the first org is registered. */
@@ -233,6 +235,13 @@ function reviveLocalStore(raw: unknown): LocalStore {
           expires_at: d.expires_at ? new Date(d.expires_at) : null,
         }))
       : [],
+    revokedSessionTokens: Array.isArray(parsed.revokedSessionTokens)
+      ? parsed.revokedSessionTokens.filter((t): t is string => typeof t === "string").slice(0, 500)
+      : [],
+    revokedBeforeByUser:
+      parsed.revokedBeforeByUser && typeof parsed.revokedBeforeByUser === "object"
+        ? (parsed.revokedBeforeByUser as Record<string, number>)
+        : {},
     dataByOrg,
     pendingLegacyData,
   };
@@ -275,6 +284,8 @@ function getLocalStore(): LocalStore {
       internationalFreightByOrg: {},
       rateLimits: [],
       webhookDeliveries: [],
+      revokedSessionTokens: [],
+      revokedBeforeByUser: {},
       dataByOrg: {},
       pendingLegacyData: null,
     };
@@ -608,15 +619,35 @@ function localQuery(
     const token = String(params[0] ?? "");
     const before = store.sessions.length;
     store.sessions = store.sessions.filter((s) => s.token !== token);
-    if (store.sessions.length !== before) saveLocalStore(store);
+    if (token && !store.revokedSessionTokens.includes(token)) {
+      store.revokedSessionTokens.unshift(token);
+      if (store.revokedSessionTokens.length > 500) {
+        store.revokedSessionTokens = store.revokedSessionTokens.slice(0, 500);
+      }
+    }
+    saveLocalStore(store);
     return ok([], before - store.sessions.length);
   }
 
   if (/DELETE FROM sessions WHERE user_id = \$1/i.test(sql)) {
     const userId = String(params[0] ?? "");
     const before = store.sessions.length;
+    const removedTokens = store.sessions
+      .filter((s) => s.user_id === userId)
+      .map((s) => s.token);
     store.sessions = store.sessions.filter((s) => s.user_id !== userId);
-    if (store.sessions.length !== before) saveLocalStore(store);
+    for (const tok of removedTokens) {
+      if (tok && !store.revokedSessionTokens.includes(tok)) {
+        store.revokedSessionTokens.unshift(tok);
+      }
+    }
+    if (store.revokedSessionTokens.length > 500) {
+      store.revokedSessionTokens = store.revokedSessionTokens.slice(0, 500);
+    }
+    if (userId) {
+      store.revokedBeforeByUser[userId] = Date.now();
+    }
+    saveLocalStore(store);
     return ok([], before - store.sessions.length);
   }
 
@@ -4237,6 +4268,126 @@ export async function identityQuery<T = Record<string, unknown>>(
   });
 }
 
+/** True when queries are currently executing against the local fallback store rather than PostgreSQL. */
+export function isUsingLocalStore(): boolean {
+  return !realPool || isPgInCooldown();
+}
+
+/** Checks whether a stateless fallback session token was revoked or belongs to a deactivated user/org in this local store. */
+export function isLocalSessionRevoked(
+  token: string,
+  userId: string,
+  issuedAtMs: number,
+): boolean {
+  const store = getLocalStore();
+  if (store.revokedSessionTokens.includes(token)) {
+    return true;
+  }
+  const revokedAt = store.revokedBeforeByUser[userId];
+  if (typeof revokedAt === "number" && issuedAtMs <= revokedAt) {
+    return true;
+  }
+  const existingUser = store.users.find((u) => u.id === userId);
+  if (existingUser) {
+    if (!existingUser.active) return true;
+    const existingOrg = store.orgs.find((o) => o.id === existingUser.org_id);
+    if (!existingOrg || !existingOrg.active) return true;
+  }
+  return false;
+}
+
+/**
+ * Hydrates verified workspace/user/session identity into the current serverless
+ * container's local store when PostgreSQL is unavailable and a verified signed
+ * session token or encrypted continuity record arrived from another container.
+ */
+export function hydrateLocalIdentitySnapshot(input: {
+  orgId: string;
+  orgName: string;
+  userId: string;
+  email: string;
+  name: string | null;
+  role: string;
+  departments: string[];
+  branchCodes: string[];
+  passwordHash?: string;
+  sessionToken?: string;
+  expiresAt?: Date;
+}): void {
+  const store = getLocalStore();
+  let changed = false;
+
+  if (!store.orgs.some((o) => o.id === input.orgId)) {
+    const baseSlug =
+      input.orgName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "") || "org";
+    store.orgs.push({
+      id: input.orgId,
+      name: input.orgName,
+      slug: `${baseSlug}-${input.orgId.slice(0, 6)}`,
+      active: true,
+      webhook_token: randomBytes(18).toString("hex"),
+      intake_api_key_hash: null,
+      intake_api_key_prefix: null,
+      whatsapp_phone_number_id: null,
+      whatsapp_verify_token: null,
+      whatsapp_app_secret_sealed: null,
+      telegram_webhook_secret_hash: null,
+    });
+    changed = true;
+  }
+
+  if (!store.dataByOrg[input.orgId]) {
+    store.dataByOrg[input.orgId] = createEmptyOperationalState();
+    changed = true;
+  }
+
+  const normalizedEmail = input.email.trim().toLowerCase();
+  const existingUser = store.users.find(
+    (u) => u.id === input.userId || u.email.toLowerCase() === normalizedEmail,
+  );
+  if (!existingUser) {
+    store.users.push({
+      id: input.userId,
+      org_id: input.orgId,
+      email: normalizedEmail,
+      password_hash: input.passwordHash ?? "",
+      role: input.role,
+      name: input.name,
+      active: true,
+      departments: input.departments,
+      branch_codes: input.branchCodes,
+      last_login_at: new Date(),
+      created_at: new Date(),
+    });
+    changed = true;
+  } else if (input.passwordHash && !existingUser.password_hash) {
+    existingUser.password_hash = input.passwordHash;
+    changed = true;
+  }
+
+  if (
+    input.sessionToken &&
+    input.expiresAt &&
+    !store.sessions.some((s) => s.token === input.sessionToken)
+  ) {
+    store.sessions.push({
+      token: input.sessionToken,
+      user_id: input.userId,
+      expires_at: input.expiresAt,
+      ip_address: null,
+      user_agent: null,
+    });
+    changed = true;
+  }
+
+  if (changed) {
+    saveLocalStore(store);
+  }
+}
+
 /** Test-only helper to inspect or reset local fallback state in automated security tests. */
 export function resetLocalStoreForTests(): void {
   globalForPg.logisticsLocalStore = {
@@ -4251,6 +4402,8 @@ export function resetLocalStoreForTests(): void {
     internationalFreightByOrg: {},
     rateLimits: [],
     webhookDeliveries: [],
+    revokedSessionTokens: [],
+    revokedBeforeByUser: {},
     dataByOrg: {},
     pendingLegacyData: null,
   };

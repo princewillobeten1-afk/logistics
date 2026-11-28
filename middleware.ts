@@ -102,11 +102,15 @@ export function middleware(request: NextRequest) {
         (hostname.endsWith(".run.app") ||
           hostname.endsWith(".vercel.app") ||
           request.nextUrl.protocol === "https:"));
+    const isPartitioned =
+      isHttps &&
+      (hostname.endsWith(".run.app") ||
+        request.headers.get("sec-fetch-dest")?.trim().toLowerCase() === "iframe");
     res.cookies.set(SESSION_COOKIE, "", {
       httpOnly: true,
-      sameSite: isHttps ? "none" : "lax",
+      sameSite: isPartitioned ? "none" : "lax",
       secure: isHttps,
-      partitioned: isHttps,
+      partitioned: isPartitioned,
       path: "/",
       maxAge: 0,
     });

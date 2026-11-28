@@ -1,7 +1,7 @@
 import { headers } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 import { recordAudit } from "@/lib/audit";
-import { SESSION_COOKIE, signIn } from "@/lib/auth";
+import { LOCAL_ACCT_COOKIE, SESSION_COOKIE, signIn } from "@/lib/auth";
 import {
   sanitizeAuthRedirectTarget,
   verifySameOriginMutation,
@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  let body: { email?: unknown; password?: unknown; next?: unknown };
+  let body: { email?: unknown; password?: unknown; next?: unknown; embedded?: unknown };
   try {
     body = (await req.json()) as typeof body;
   } catch {
@@ -28,6 +28,7 @@ export async function POST(req: NextRequest) {
   const email = typeof body.email === "string" ? body.email.trim() : "";
   const password = typeof body.password === "string" ? body.password : "";
   const nextRaw = typeof body.next === "string" ? body.next : "/";
+  const embedded = body.embedded === true;
   const redirectTo = sanitizeAuthRedirectTarget(nextRaw);
 
   if (!email || !password) {
@@ -41,10 +42,16 @@ export async function POST(req: NextRequest) {
   const ip =
     head.get("x-forwarded-for")?.split(",")[0]?.trim() ?? head.get("x-real-ip");
   const userAgent = head.get("user-agent");
+  const continuityToken = req.cookies.get(LOCAL_ACCT_COOKIE)?.value;
 
   let result;
   try {
-    result = await signIn(email, password, { ip, userAgent });
+    result = await signIn(email, password, {
+      ip,
+      userAgent,
+      embedded,
+      continuityToken,
+    });
   } catch (err) {
     console.error("[auth/login] signIn failed", err);
     return NextResponse.json(
@@ -97,6 +104,13 @@ export async function POST(req: NextRequest) {
       SESSION_COOKIE,
       result.cookie.token,
       result.cookie.options,
+    );
+  }
+  if (result.continuityCookie) {
+    response.cookies.set(
+      LOCAL_ACCT_COOKIE,
+      result.continuityCookie.value,
+      result.continuityCookie.options,
     );
   }
 

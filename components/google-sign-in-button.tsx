@@ -73,6 +73,7 @@ export function GoogleSignInButton({
         body: JSON.stringify({
           companyName: companyName?.trim() || undefined,
           next,
+          embedded: isEmbeddedIframe(),
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {

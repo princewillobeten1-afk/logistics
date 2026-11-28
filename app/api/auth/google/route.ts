@@ -85,7 +85,7 @@ export async function POST(req: NextRequest) {
     ? authHeader.slice(7).trim()
     : "";
 
-  let body: { idToken?: string; companyName?: string; next?: string } = {};
+  let body: { idToken?: string; companyName?: string; next?: string; embedded?: boolean } = {};
   try {
     body = (await req.json()) as typeof body;
   } catch {
@@ -130,7 +130,7 @@ export async function POST(req: NextRequest) {
         name: account.name,
         companyName: body.companyName ?? null,
       },
-      { ip, userAgent },
+      { ip, userAgent, embedded: body.embedded === true },
     );
   } catch (err) {
     console.error("[auth/google] signInWithGoogle failed", err);

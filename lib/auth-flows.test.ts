@@ -7,12 +7,14 @@ import {
   isHttpsRequest,
   requestPasswordReset,
   resetPassword,
+  sessionCookieOptions,
+  shouldUsePartitionedCookie,
   signIn,
   signInWithGoogle,
   signUp,
   verifyActiveSessionToken,
 } from "./auth";
-import { resetLocalStoreForTests } from "./db";
+import { identityQuery, resetLocalStoreForTests } from "./db";
 import {
   resolvePublicOrigin,
   sanitizeAuthRedirectTarget,
@@ -308,3 +310,210 @@ test("forgot password and reset password flow updates credentials, revokes prior
     },
   );
 });
+
+test("Vercel cross-container v1 session tokens hydrate across fresh containers and reject tampering or expiry", async () => {
+  await withEnv(
+    {
+      VERCEL: "1",
+      SESSION_SECRET: "test-vercel-secret-key-for-hmac-signing",
+    },
+    async () => {
+      resetLocalStoreForTests();
+
+      const signup = await signUp({
+        companyName: "Lagos Express Freight",
+        name: "Tunde Bakare",
+        email: "tunde@lagosexpress.ng",
+        password: "StrongPassword!123",
+      });
+      assert.equal(signup.ok, true);
+      if (!signup.ok) return;
+      const token = signup.cookie?.token ?? "";
+      assert.ok(token.startsWith("v1."), `Expected signed v1 token, got ${token.slice(0, 8)}`);
+
+      // Simulate routing to a completely different cold Vercel Serverless container
+      resetLocalStoreForTests();
+
+      const verified = await verifyActiveSessionToken(token);
+      assert.ok(verified, "Expected v1 token to verify and hydrate across cold container");
+      assert.equal(verified.email, "tunde@lagosexpress.ng");
+      assert.equal(verified.orgName, "Lagos Express Freight");
+
+      // Tampering with payload or signature must fail
+      const parts = token.split(".");
+      const tamperedSig = `${parts[0]}.${parts[1]}.${parts[2].slice(0, -2)}AA`;
+      assert.equal(await verifyActiveSessionToken(tamperedSig), null);
+
+      const payloadJson = JSON.parse(
+        Buffer.from(parts[1], "base64url").toString("utf8"),
+      ) as Record<string, unknown>;
+      payloadJson.rol = "VIEWER";
+      const tamperedBody = Buffer.from(JSON.stringify(payloadJson), "utf8").toString("base64url");
+      assert.equal(
+        await verifyActiveSessionToken(`${parts[0]}.${tamperedBody}.${parts[2]}`),
+        null,
+      );
+
+      // Expired v1 token signed with the same secret must still be rejected
+      const { createHmac, hkdfSync } = await import("node:crypto");
+      const derivedKey = Buffer.from(
+        hkdfSync(
+          "sha256",
+          Buffer.from("test-vercel-secret-key-for-hmac-signing", "utf8"),
+          Buffer.from("control-tower-fallback-salt-v1", "utf8"),
+          Buffer.from("control-tower-session-v1", "utf8"),
+          32,
+        ),
+      );
+      const expiredBody = Buffer.from(
+        JSON.stringify({
+          ...payloadJson,
+          exp: Date.now() - 60_000,
+        }),
+        "utf8",
+      ).toString("base64url");
+      const expiredSig = createHmac("sha256", derivedKey)
+        .update(`v1.${expiredBody}`, "utf8")
+        .digest("base64url");
+      assert.equal(
+        await verifyActiveSessionToken(`v1.${expiredBody}.${expiredSig}`),
+        null,
+      );
+    },
+  );
+});
+
+test("v1 fallback tokens are revoked on explicit signOut delete and resetPassword", async () => {
+  await withEnv(
+    {
+      VERCEL: "1",
+      SESSION_SECRET: "test-vercel-secret-key-for-revocation",
+    },
+    async () => {
+      resetLocalStoreForTests();
+
+      const created = await signUp({
+        companyName: "Revoke Freight Ltd",
+        name: "Ngozi Okafor",
+        email: "ngozi@revokefreight.io",
+        password: "StrongPassword!123",
+      });
+      assert.equal(created.ok, true);
+      if (!created.ok) return;
+      const firstToken = created.cookie?.token ?? "";
+      assert.ok(firstToken.startsWith("v1."));
+
+      // Simulate sign-out session deletion
+      await identityQuery("DELETE FROM sessions WHERE token = $1", [firstToken]);
+      assert.equal(await verifyActiveSessionToken(firstToken), null);
+
+      // Re-login then reset password -> revokes v1 token as well
+      const loggedIn = await signIn("ngozi@revokefreight.io", "StrongPassword!123");
+      assert.equal(loggedIn.ok, true);
+      if (!loggedIn.ok) return;
+      const secondToken = loggedIn.cookie?.token ?? "";
+      assert.ok(secondToken.startsWith("v1."));
+
+      await withEnv(
+        {
+          NODE_ENV: "development",
+          VERCEL_ENV: undefined,
+          SMTP_HOST: undefined,
+          RESEND_API_KEY: undefined,
+        },
+        async () => {
+          const resetReq = await requestPasswordReset("ngozi@revokefreight.io", {
+            origin: "https://logimagai.vercel.app",
+          });
+          assert.equal(resetReq.ok, true);
+          if (!resetReq.ok || !resetReq.previewResetUrl) return;
+          const resetTok = new URL(resetReq.previewResetUrl).searchParams.get("token") ?? "";
+          const resetRes = await resetPassword(resetTok, "BrandNewPass!789");
+          assert.equal(resetRes.ok, true);
+          assert.equal(await verifyActiveSessionToken(secondToken), null);
+        },
+      );
+    },
+  );
+});
+
+test("encrypted continuityCookie allows password sign-in across cold Vercel containers while still checking password", async () => {
+  await withEnv(
+    {
+      VERCEL: "1",
+      SESSION_SECRET: "test-vercel-continuity-secret",
+    },
+    async () => {
+      resetLocalStoreForTests();
+
+      const signup = await signUp({
+        companyName: "Continuity Haulage",
+        name: "Chidi Eze",
+        email: "chidi@continuity.ng",
+        password: "CorrectHorse!123",
+      });
+      assert.equal(signup.ok, true);
+      if (!signup.ok) return;
+      const continuityToken = signup.continuityCookie?.value;
+      assert.ok(continuityToken?.startsWith("la1."), "Expected sealed la1 continuity cookie");
+
+      // Simulate routing signIn to a fresh cold Vercel container with empty /tmp
+      resetLocalStoreForTests();
+
+      const wrongPass = await signIn("chidi@continuity.ng", "WrongHorse!123", {
+        continuityToken,
+      });
+      assert.equal(wrongPass.ok, false);
+
+      const rightPass = await signIn("chidi@continuity.ng", "CorrectHorse!123", {
+        continuityToken,
+      });
+      assert.equal(rightPass.ok, true);
+      if (!rightPass.ok) return;
+      assert.equal(rightPass.user.email, "chidi@continuity.ng");
+      assert.equal(rightPass.user.orgName, "Continuity Haulage");
+    },
+  );
+});
+
+test("shouldUsePartitionedCookie and sessionCookieOptions use Lax on top-level Vercel and None+Partitioned in iframes", () => {
+  const expires = new Date(Date.now() + 3600_000);
+
+  const vercelTopLevel = new Headers({
+    host: "logimagai.vercel.app",
+    "x-forwarded-proto": "https",
+    "sec-fetch-dest": "document",
+  });
+  assert.equal(shouldUsePartitionedCookie(vercelTopLevel, false), false);
+  const vercelOpts = sessionCookieOptions(
+    isHttpsRequest(vercelTopLevel),
+    expires,
+    shouldUsePartitionedCookie(vercelTopLevel, false),
+  );
+  assert.equal(vercelOpts.sameSite, "lax");
+  assert.equal(vercelOpts.secure, true);
+  assert.equal(vercelOpts.partitioned, false);
+
+  const cloudRunHost = new Headers({
+    host: "ais-dev-example.europe-west2.run.app",
+    "x-forwarded-proto": "https",
+  });
+  assert.equal(shouldUsePartitionedCookie(cloudRunHost, false), true);
+  const cloudRunOpts = sessionCookieOptions(
+    isHttpsRequest(cloudRunHost),
+    expires,
+    shouldUsePartitionedCookie(cloudRunHost, false),
+  );
+  assert.equal(cloudRunOpts.sameSite, "none");
+  assert.equal(cloudRunOpts.secure, true);
+  assert.equal(cloudRunOpts.partitioned, true);
+
+  assert.equal(shouldUsePartitionedCookie(vercelTopLevel, true), true);
+  const embeddedIframeHeaders = new Headers({
+    host: "logimagai.vercel.app",
+    "x-forwarded-proto": "https",
+    "sec-fetch-dest": "iframe",
+  });
+  assert.equal(shouldUsePartitionedCookie(embeddedIframeHeaders, false), true);
+});
+

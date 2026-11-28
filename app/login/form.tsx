@@ -25,6 +25,13 @@ export function LoginForm({ next }: { next: string }) {
       return;
     }
 
+    let embedded = false;
+    try {
+      embedded = window.self !== window.top;
+    } catch {
+      embedded = true;
+    }
+
     setPending(true);
     try {
       const res = await fetch("/api/auth/login", {
@@ -38,6 +45,7 @@ export function LoginForm({ next }: { next: string }) {
           email: trimmedEmail,
           password,
           next,
+          embedded,
         }),
       });
 

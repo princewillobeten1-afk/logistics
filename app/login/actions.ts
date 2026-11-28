@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 
 import { signIn, signOut, currentUser } from "@/lib/auth";
 import { recordAudit } from "@/lib/audit";
+import { sanitizeAuthRedirectTarget } from "@/lib/request-origin";
 
 export type LoginState = { error: string | null };
 
@@ -61,10 +62,10 @@ export async function loginAction(
 
   // Only ever redirect within this site. An open redirect here would turn the
   // sign-in page into a credible phishing hop.
-  redirect(next.startsWith("/") && !next.startsWith("//") ? next : "/");
+  redirect(sanitizeAuthRedirectTarget(next));
 }
 
-export async function signOutAction(): Promise<void> {
+export async function signOutAction(embedded?: boolean): Promise<void> {
   const user = await currentUser();
   if (user) {
     await recordAudit({
@@ -75,6 +76,6 @@ export async function signOutAction(): Promise<void> {
       entityId: user.id,
     });
   }
-  await signOut();
+  await signOut(embedded);
   redirect("/login");
 }

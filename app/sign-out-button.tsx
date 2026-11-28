@@ -6,8 +6,14 @@ import { googleSignOut } from "@/lib/google-auth";
 
 export function SignOutButton() {
   async function handleSubmit(formData: FormData) {
+    let embedded = false;
+    try {
+      embedded = window.self !== window.top;
+    } catch {
+      embedded = true;
+    }
     await googleSignOut();
-    await signOutAction();
+    await signOutAction(embedded);
     void formData;
   }
 

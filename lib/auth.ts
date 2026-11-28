@@ -1,15 +1,27 @@
 import {
+  createCipheriv,
+  createDecipheriv,
   createHash,
+  createHmac,
+  hkdfSync,
   randomBytes,
   scrypt,
   timingSafeEqual,
   type ScryptOptions,
 } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 
-import { identityQuery, runSchemaCompatDdl, transaction } from "./db";
+import {
+  hydrateLocalIdentitySnapshot,
+  identityQuery,
+  isLocalSessionRevoked,
+  isUsingLocalStore,
+  runSchemaCompatDdl,
+  transaction,
+} from "./db";
 import { isMailConfigured, sendMailDetail } from "./mail";
 import {
   hasDepartmentAccess,
@@ -35,7 +47,233 @@ function scryptAsync(
 }
 
 export const SESSION_COOKIE = "logistics_session";
+export const LOCAL_ACCT_COOKIE = "logistics_local_acct";
 const SESSION_DAYS = 14;
+const LOCAL_KEY_PATH = "/tmp/logistics-session-key.hex";
+let cachedProcessKey: { source: string; key: Buffer } | null = null;
+
+function getFallbackSigningKey(): Buffer | null {
+  const candidates = [
+    process.env.SESSION_SECRET?.trim(),
+    process.env.AUTH_SECRET?.trim(),
+    process.env.CREDENTIALS_KEY?.trim(),
+    process.env.GEMINI_API_KEY?.trim(),
+    process.env.NVIDIA_API_KEY?.trim(),
+    process.env.VERCEL_DEPLOYMENT_ID?.trim()
+      ? `${process.env.VERCEL_DEPLOYMENT_ID.trim()}:${process.env.VERCEL_PROJECT_ID?.trim() ?? ""}`
+      : undefined,
+  ];
+  const envSeed = candidates.find((v): v is string => Boolean(v && v.length > 0));
+  if (envSeed) {
+    if (cachedProcessKey?.source === envSeed) return cachedProcessKey.key;
+    const derived = Buffer.from(
+      hkdfSync(
+        "sha256",
+        Buffer.from(envSeed, "utf8"),
+        Buffer.from("control-tower-fallback-salt-v1", "utf8"),
+        Buffer.from("control-tower-session-v1", "utf8"),
+        32,
+      ),
+    );
+    cachedProcessKey = { source: envSeed, key: derived };
+    return derived;
+  }
+
+  // On Vercel without any shared server secret or deployment ID, refuse to
+  // generate a per-container random key that would disagree across Lambdas.
+  if (process.env.VERCEL) {
+    return null;
+  }
+
+  if (cachedProcessKey?.source === "local-file") {
+    return cachedProcessKey.key;
+  }
+  try {
+    if (existsSync(LOCAL_KEY_PATH)) {
+      const hex = readFileSync(LOCAL_KEY_PATH, "utf8").trim();
+      if (/^[a-f0-9]{64}$/i.test(hex)) {
+        const key = Buffer.from(hex, "hex");
+        cachedProcessKey = { source: "local-file", key };
+        return key;
+      }
+    }
+  } catch {
+    // Fall through to generate
+  }
+  const generated = randomBytes(32);
+  try {
+    writeFileSync(LOCAL_KEY_PATH, generated.toString("hex"), {
+      encoding: "utf8",
+      mode: 0o600,
+    });
+  } catch {
+    // Keep in-memory key if /tmp write fails
+  }
+  cachedProcessKey = { source: "local-file", key: generated };
+  return generated;
+}
+
+type SignedFallbackPayload = {
+  sid: string;
+  uid: string;
+  oid: string;
+  onm: string;
+  eml: string;
+  nam: string | null;
+  rol: Role;
+  dep: string[];
+  brc: string[];
+  iat: number;
+  exp: number;
+};
+
+function signFallbackSessionToken(
+  row: SessionRow,
+  expires: Date,
+): string | null {
+  const key = getFallbackSigningKey();
+  if (!key) return null;
+  const payload: SignedFallbackPayload = {
+    sid: randomBytes(16).toString("base64url"),
+    uid: row.id,
+    oid: row.org_id,
+    onm: row.org_name,
+    eml: row.email,
+    nam: row.name,
+    rol: row.role,
+    dep: normalizeDepartments(row.departments),
+    brc: normalizeBranchCodes(row.branch_codes),
+    iat: Date.now(),
+    exp: expires.getTime(),
+  };
+  const body = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sig = createHmac("sha256", key)
+    .update(`v1.${body}`, "utf8")
+    .digest("base64url");
+  return `v1.${body}.${sig}`;
+}
+
+function verifyFallbackSessionToken(
+  token: string,
+): SignedFallbackPayload | null {
+  if (!token.startsWith("v1.")) return null;
+  const key = getFallbackSigningKey();
+  if (!key) return null;
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  const [, body, providedSig] = parts;
+  if (!body || !providedSig) return null;
+
+  const expectedSig = createHmac("sha256", key)
+    .update(`v1.${body}`, "utf8")
+    .digest("base64url");
+  const a = Buffer.from(providedSig, "utf8");
+  const b = Buffer.from(expectedSig, "utf8");
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(body, "base64url").toString("utf8"),
+    ) as Partial<SignedFallbackPayload>;
+    if (
+      typeof parsed.sid !== "string" ||
+      typeof parsed.uid !== "string" ||
+      typeof parsed.oid !== "string" ||
+      typeof parsed.onm !== "string" ||
+      typeof parsed.eml !== "string" ||
+      typeof parsed.rol !== "string" ||
+      typeof parsed.iat !== "number" ||
+      typeof parsed.exp !== "number" ||
+      parsed.exp <= Date.now()
+    ) {
+      return null;
+    }
+    return {
+      sid: parsed.sid,
+      uid: parsed.uid,
+      oid: parsed.oid,
+      onm: parsed.onm,
+      eml: parsed.eml,
+      nam: typeof parsed.nam === "string" ? parsed.nam : null,
+      rol: parsed.rol as Role,
+      dep: Array.isArray(parsed.dep) ? parsed.dep.map(String) : ["ALL"],
+      brc: Array.isArray(parsed.brc) ? parsed.brc.map(String) : ["ALL"],
+      iat: parsed.iat,
+      exp: parsed.exp,
+    };
+  } catch {
+    return null;
+  }
+}
+
+type SealedLocalAccount = {
+  uid: string;
+  oid: string;
+  onm: string;
+  eml: string;
+  nam: string | null;
+  rol: Role;
+  pwh: string;
+  iat: number;
+};
+
+function sealLocalAccountSnapshot(acct: SealedLocalAccount): string | null {
+  const key = getFallbackSigningKey();
+  if (!key) return null;
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const enc = Buffer.concat([
+    cipher.update(JSON.stringify(acct), "utf8"),
+    cipher.final(),
+  ]);
+  const tag = cipher.getAuthTag();
+  return `la1.${iv.toString("base64url")}.${tag.toString("base64url")}.${enc.toString("base64url")}`;
+}
+
+function unsealLocalAccountSnapshot(
+  token: string | null | undefined,
+): SealedLocalAccount | null {
+  if (!token || !token.startsWith("la1.")) return null;
+  const key = getFallbackSigningKey();
+  if (!key) return null;
+  const parts = token.split(".");
+  if (parts.length !== 4) return null;
+  try {
+    const iv = Buffer.from(parts[1], "base64url");
+    const tag = Buffer.from(parts[2], "base64url");
+    const enc = Buffer.from(parts[3], "base64url");
+    const decipher = createDecipheriv("aes-256-gcm", key, iv);
+    decipher.setAuthTag(tag);
+    const json = Buffer.concat([
+      decipher.update(enc),
+      decipher.final(),
+    ]).toString("utf8");
+    const parsed = JSON.parse(json) as Partial<SealedLocalAccount>;
+    if (
+      typeof parsed.uid !== "string" ||
+      typeof parsed.oid !== "string" ||
+      typeof parsed.onm !== "string" ||
+      typeof parsed.eml !== "string" ||
+      typeof parsed.rol !== "string" ||
+      typeof parsed.pwh !== "string" ||
+      typeof parsed.iat !== "number"
+    ) {
+      return null;
+    }
+    return {
+      uid: parsed.uid,
+      oid: parsed.oid,
+      onm: parsed.onm,
+      eml: parsed.eml,
+      nam: typeof parsed.nam === "string" ? parsed.nam : null,
+      rol: parsed.rol as Role,
+      pwh: parsed.pwh,
+      iat: parsed.iat,
+    };
+  } catch {
+    return null;
+  }
+}
 
 /** Mirrors `Role` in src/logistics/auth.py. Both runtimes read the same rows,
  *  so the two must agree — tests/test_auth.py owns the definition. */
@@ -144,8 +382,41 @@ export async function verifyActiveSessionToken(
       [token],
     );
   }
-  if (rows.length === 0) return null;
-  return toSessionUser(rows[0]);
+  if (rows.length > 0) return toSessionUser(rows[0]);
+
+  // Cross-function serverless fallback: only active when PostgreSQL is
+  // unreachable/unconfigured and the cookie carries a validly signed v1 token.
+  if (token.startsWith("v1.") && isUsingLocalStore()) {
+    const payload = verifyFallbackSessionToken(token);
+    if (!payload) return null;
+    if (isLocalSessionRevoked(token, payload.uid, payload.iat)) {
+      return null;
+    }
+    hydrateLocalIdentitySnapshot({
+      orgId: payload.oid,
+      orgName: payload.onm,
+      userId: payload.uid,
+      email: payload.eml,
+      name: payload.nam,
+      role: payload.rol,
+      departments: payload.dep,
+      branchCodes: payload.brc,
+      sessionToken: token,
+      expiresAt: new Date(payload.exp),
+    });
+    return {
+      id: payload.uid,
+      orgId: payload.oid,
+      orgName: payload.onm,
+      email: payload.eml,
+      name: payload.nam,
+      role: payload.rol,
+      departments: normalizeDepartments(payload.dep),
+      branchCodes: normalizeBranchCodes(payload.brc),
+    };
+  }
+
+  return null;
 }
 
 /**
@@ -337,20 +608,62 @@ export function isHttpsRequest(head: Headers): boolean {
   return process.env.NODE_ENV === "production";
 }
 
-export function sessionCookieOptions(isHttps: boolean, expires: Date) {
+export function shouldUsePartitionedCookie(
+  head: Headers,
+  clientEmbedded?: boolean,
+): boolean {
+  if (!isHttpsRequest(head)) return false;
+  if (clientEmbedded === true) return true;
+  const dest = head.get("sec-fetch-dest")?.trim().toLowerCase() ?? "";
+  if (dest === "iframe") return true;
+  const rawHost =
+    (head.get("x-forwarded-host") ?? head.get("host") ?? "")
+      .split(",")[0]
+      ?.trim()
+      .toLowerCase() ?? "";
+  const hostname = rawHost.replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
+  return hostname.endsWith(".run.app");
+}
+
+export function sessionCookieOptions(
+  isHttps: boolean,
+  expires: Date,
+  partitioned = false,
+) {
+  const crossSite = isHttps && partitioned;
   return {
     httpOnly: true, // unreadable from JavaScript, so XSS cannot lift it
-    sameSite: (isHttps ? "none" : "lax") as "none" | "lax",
+    sameSite: (crossSite ? "none" : "lax") as "none" | "lax",
     secure: isHttps,
-    partitioned: isHttps,
+    partitioned: crossSite,
     path: "/",
     expires,
+  };
+}
+
+export function continuityCookieOptions(
+  isHttps: boolean,
+  partitioned = false,
+) {
+  const crossSite = isHttps && partitioned;
+  return {
+    httpOnly: true,
+    sameSite: (crossSite ? "none" : "lax") as "none" | "lax",
+    secure: isHttps,
+    partitioned: crossSite,
+    path: "/api/auth",
+    expires: new Date(Date.now() + 30 * 86_400_000),
   };
 }
 
 export type SessionCookieMeta = {
   token: string;
   options: ReturnType<typeof sessionCookieOptions>;
+};
+
+export type ContinuityCookieMeta = {
+  value: string;
+  options: ReturnType<typeof continuityCookieOptions>;
 };
 
 /**
@@ -360,10 +673,15 @@ export type SessionCookieMeta = {
  */
 export async function startSessionWithCookie(
   row: SessionRow,
-  meta: { ip?: string | null; userAgent?: string | null },
+  meta: { ip?: string | null; userAgent?: string | null; embedded?: boolean },
 ): Promise<{ user: SessionUser; cookie: SessionCookieMeta }> {
-  const token = randomBytes(32).toString("base64url");
   const expires = new Date(Date.now() + SESSION_DAYS * 86_400_000);
+  const usingLocal = isUsingLocalStore();
+  const signedFallback = usingLocal
+    ? signFallbackSessionToken(row, expires)
+    : null;
+  const token = signedFallback ?? randomBytes(32).toString("base64url");
+
   await identityQuery(
     `INSERT INTO sessions (token, user_id, expires_at, ip_address, user_agent)
      VALUES ($1, $2, $3, $4, $5)`,
@@ -378,7 +696,8 @@ export async function startSessionWithCookie(
     head = new Headers();
   }
   const isHttps = isHttpsRequest(head);
-  const options = sessionCookieOptions(isHttps, expires);
+  const partitioned = shouldUsePartitionedCookie(head, meta.embedded);
+  const options = sessionCookieOptions(isHttps, expires, partitioned);
 
   try {
     (await cookies()).set(SESSION_COOKIE, token, options);
@@ -394,20 +713,51 @@ export async function startSessionWithCookie(
 
 async function startSession(
   row: SessionRow,
-  meta: { ip?: string | null; userAgent?: string | null },
+  meta: { ip?: string | null; userAgent?: string | null; embedded?: boolean },
 ): Promise<SessionUser> {
   const { user } = await startSessionWithCookie(row, meta);
   return user;
 }
 
 export type LoginResult =
-  | { ok: true; user: SessionUser; cookie?: SessionCookieMeta }
+  | {
+      ok: true;
+      user: SessionUser;
+      cookie?: SessionCookieMeta;
+      continuityCookie?: ContinuityCookieMeta;
+    }
   | { ok: false; error: string };
+
+async function buildContinuityCookieMeta(
+  acct: SealedLocalAccount,
+  embedded?: boolean,
+): Promise<ContinuityCookieMeta | undefined> {
+  if (!isUsingLocalStore()) return undefined;
+  const value = sealLocalAccountSnapshot(acct);
+  if (!value) return undefined;
+  let head: Headers;
+  try {
+    head = await headers();
+  } catch {
+    head = new Headers();
+  }
+  const isHttps = isHttpsRequest(head);
+  const partitioned = shouldUsePartitionedCookie(head, embedded);
+  return {
+    value,
+    options: continuityCookieOptions(isHttps, partitioned),
+  };
+}
 
 export async function signIn(
   email: string,
   password: string,
-  meta: { ip?: string | null; userAgent?: string | null } = {},
+  meta: {
+    ip?: string | null;
+    userAgent?: string | null;
+    embedded?: boolean;
+    continuityToken?: string | null;
+  } = {},
 ): Promise<LoginResult> {
   await ensureIdentitySchemaCompat();
   const cleanEmail = email.trim();
@@ -437,7 +787,35 @@ export async function signIn(
     );
   }
 
-  const row = rows[0];
+  let row = rows[0];
+  let hydratedFromContinuity = false;
+
+  // Serverless local-store fallback: if this cold Vercel Lambda doesn't yet
+  // have the user in /tmp, verify against the AES-256-GCM continuity cookie.
+  if (!row && isUsingLocalStore() && meta.continuityToken) {
+    const sealed = unsealLocalAccountSnapshot(meta.continuityToken);
+    if (
+      sealed &&
+      sealed.eml.toLowerCase() === cleanEmail.toLowerCase() &&
+      !isLocalSessionRevoked("", sealed.uid, sealed.iat)
+    ) {
+      row = {
+        id: sealed.uid,
+        org_id: sealed.oid,
+        org_name: sealed.onm,
+        email: sealed.eml,
+        name: sealed.nam,
+        role: sealed.rol,
+        departments: ["ALL"],
+        branch_codes: ["ALL"],
+        active: true,
+        org_active: true,
+        password_hash: sealed.pwh,
+      };
+      hydratedFromContinuity = true;
+    }
+  }
+
   // Hash even when there is no such user, so the response time does not
   // reveal which addresses have accounts.
   const ok = await verifyPassword(password, row?.password_hash ?? DUMMY_HASH);
@@ -448,13 +826,40 @@ export async function signIn(
     return { ok: false, error: "Invalid email or password." };
   }
 
+  if (hydratedFromContinuity) {
+    hydrateLocalIdentitySnapshot({
+      orgId: row.org_id,
+      orgName: row.org_name,
+      userId: row.id,
+      email: row.email,
+      name: row.name,
+      role: row.role,
+      departments: normalizeDepartments(row.departments),
+      branchCodes: normalizeBranchCodes(row.branch_codes),
+      passwordHash: row.password_hash,
+    });
+  }
+
   const started = await startSessionWithCookie(row, meta);
-  return { ok: true, user: started.user, cookie: started.cookie };
+  const continuityCookie = await buildContinuityCookieMeta(
+    {
+      uid: row.id,
+      oid: row.org_id,
+      onm: row.org_name,
+      eml: row.email,
+      nam: row.name,
+      rol: row.role,
+      pwh: row.password_hash,
+      iat: Date.now(),
+    },
+    meta.embedded,
+  );
+  return { ok: true, user: started.user, cookie: started.cookie, continuityCookie };
 }
 
 export async function signInWithGoogle(
   input: { email: string; name?: string | null; companyName?: string | null },
-  meta: { ip?: string | null; userAgent?: string | null } = {},
+  meta: { ip?: string | null; userAgent?: string | null; embedded?: boolean } = {},
 ): Promise<LoginResult> {
   await ensureIdentitySchemaCompat();
   const email = input.email.trim().toLowerCase();
@@ -571,7 +976,12 @@ export async function signInWithGoogle(
  * through `python -m logistics.cli create-user`.
  */
 export type SignUpResult =
-  | { ok: true; user: SessionUser; cookie?: SessionCookieMeta }
+  | {
+      ok: true;
+      user: SessionUser;
+      cookie?: SessionCookieMeta;
+      continuityCookie?: ContinuityCookieMeta;
+    }
   | { ok: false; error: string };
 
 function slugify(name: string): string {
@@ -697,7 +1107,7 @@ async function seedNewOrgDefaults(
 
 export async function signUp(
   input: { companyName: string; name: string; email: string; password: string },
-  meta: { ip?: string | null; userAgent?: string | null } = {},
+  meta: { ip?: string | null; userAgent?: string | null; embedded?: boolean } = {},
 ): Promise<SignUpResult> {
   await ensureIdentitySchemaCompat();
   const companyName = input.companyName.trim();
@@ -754,7 +1164,20 @@ export async function signUp(
   }
 
   const started = await startSessionWithCookie(row, meta);
-  return { ok: true, user: started.user, cookie: started.cookie };
+  const continuityCookie = await buildContinuityCookieMeta(
+    {
+      uid: row.id,
+      oid: row.org_id,
+      onm: row.org_name,
+      eml: row.email,
+      nam: row.name,
+      rol: row.role,
+      pwh: passwordHash,
+      iat: Date.now(),
+    },
+    meta.embedded,
+  );
+  return { ok: true, user: started.user, cookie: started.cookie, continuityCookie };
 }
 
 // ---------------------------------------------------------- forgot password
@@ -926,7 +1349,7 @@ export async function resetPassword(token: string, newPassword: string): Promise
   return { ok: true, email: row.email, orgId: row.org_id };
 }
 
-export async function signOut(): Promise<void> {
+export async function signOut(embedded?: boolean): Promise<void> {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   if (token) {
@@ -940,8 +1363,9 @@ export async function signOut(): Promise<void> {
     head = new Headers();
   }
   const isHttps = isHttpsRequest(head);
+  const partitioned = shouldUsePartitionedCookie(head, embedded);
   jar.set(SESSION_COOKIE, "", {
-    ...sessionCookieOptions(isHttps, new Date(0)),
+    ...sessionCookieOptions(isHttps, new Date(0), partitioned),
     maxAge: 0,
   });
 }
