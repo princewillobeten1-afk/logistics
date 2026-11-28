@@ -4,9 +4,11 @@ import test from "node:test";
 import { NextRequest } from "next/server";
 
 import {
+  applyAuthCookiesToResponse,
   isHttpsRequest,
   requestPasswordReset,
   resetPassword,
+  resolveCookieCandidates,
   sessionCookieOptions,
   shouldUsePartitionedCookie,
   signIn,
@@ -516,4 +518,73 @@ test("shouldUsePartitionedCookie and sessionCookieOptions use Lax on top-level V
   });
   assert.equal(shouldUsePartitionedCookie(embeddedIframeHeaders, false), true);
 });
+
+test("applyAuthCookiesToResponse clears legacy Partitioned cookie before setting live SameSite=Lax cookie", () => {
+  const headers = new Headers();
+  const expires = new Date(Date.now() + 3600_000);
+  applyAuthCookiesToResponse(headers, {
+    token: "v1.payload.sig",
+    options: sessionCookieOptions(true, expires, false),
+  });
+
+  const setCookies = headers.getSetCookie();
+  assert.equal(setCookies.length, 2);
+  assert.match(setCookies[0], /^logistics_session=;/);
+  assert.match(setCookies[0], /Max-Age=0/);
+  assert.match(setCookies[0], /Partitioned/);
+  assert.match(setCookies[1], /^logistics_session=v1\.payload\.sig;/);
+  assert.match(setCookies[1], /SameSite=Lax/);
+  assert.doesNotMatch(setCookies[1], /Partitioned/);
+
+  const iframeHeaders = new Headers();
+  applyAuthCookiesToResponse(iframeHeaders, {
+    token: "v1.iframe.sig",
+    options: sessionCookieOptions(true, expires, true),
+  });
+  const iframeCookies = iframeHeaders.getSetCookie();
+  assert.equal(iframeCookies.length, 1);
+  assert.match(iframeCookies[0], /SameSite=None/);
+  assert.match(iframeCookies[0], /Partitioned/);
+});
+
+test("signIn evaluates multiple continuity cookies when a stale duplicate cookie coexists", async () => {
+  await withEnv(
+    {
+      VERCEL: "1",
+      SESSION_SECRET: "test-vercel-multi-continuity",
+    },
+    async () => {
+      resetLocalStoreForTests();
+      const signup = await signUp({
+        companyName: "MultiCookie Freight",
+        name: "Bola Ade",
+        email: "bola@multicookie.ng",
+        password: "StrongPassword!123",
+      });
+      assert.equal(signup.ok, true);
+      if (!signup.ok || !signup.continuityCookie) return;
+
+      resetLocalStoreForTests();
+
+      const res = await signIn("bola@multicookie.ng", "StrongPassword!123", {
+        continuityToken: ["stale_invalid_token", signup.continuityCookie.value],
+      });
+      assert.equal(res.ok, true);
+      if (res.ok) {
+        assert.equal(res.user.email, "bola@multicookie.ng");
+      }
+    },
+  );
+});
+
+test("resolveCookieCandidates preserves valid v1/la1 tokens even when duplicate stale cookies share the same name", () => {
+  const candidates = resolveCookieCandidates(
+    "other=1; logistics_session=v1.firstValid; logistics_session=stale_opaque_second",
+    [{ name: "logistics_session", value: "stale_opaque_second" }],
+    "logistics_session",
+  );
+  assert.deepEqual(candidates, ["v1.firstValid", "stale_opaque_second"]);
+});
+
+
 

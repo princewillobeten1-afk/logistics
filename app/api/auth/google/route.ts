@@ -2,11 +2,13 @@ import { headers } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 import firebaseConfig from "@/firebase-applet-config.json";
 import { recordAudit } from "@/lib/audit";
-import { SESSION_COOKIE, signInWithGoogle } from "@/lib/auth";
+import { applyAuthCookiesToResponse, signInWithGoogle } from "@/lib/auth";
 import {
   sanitizeAuthRedirectTarget,
   verifySameOriginMutation,
 } from "@/lib/request-origin";
+
+export const dynamic = "force-dynamic";
 
 type LookupUser = {
   localId?: string;
@@ -130,7 +132,7 @@ export async function POST(req: NextRequest) {
         name: account.name,
         companyName: body.companyName ?? null,
       },
-      { ip, userAgent, embedded: body.embedded === true },
+      { ip, userAgent, embedded: body.embedded === true, setCookieJar: false },
     );
   } catch (err) {
     console.error("[auth/google] signInWithGoogle failed", err);
@@ -170,24 +172,21 @@ export async function POST(req: NextRequest) {
 
   const redirectTo = sanitizeAuthRedirectTarget(body.next);
 
-  const response = NextResponse.json({
-    ok: true,
-    redirectTo,
-    user: {
-      email: result.user.email,
-      name: result.user.name,
-      orgName: result.user.orgName,
-      role: result.user.role,
+  const response = NextResponse.json(
+    {
+      ok: true,
+      redirectTo,
+      user: {
+        email: result.user.email,
+        name: result.user.name,
+        orgName: result.user.orgName,
+        role: result.user.role,
+      },
     },
-  });
+    { headers: { "Cache-Control": "no-store" } },
+  );
 
-  if (result.cookie) {
-    response.cookies.set(
-      SESSION_COOKIE,
-      result.cookie.token,
-      result.cookie.options,
-    );
-  }
+  applyAuthCookiesToResponse(response.headers, result.cookie);
 
   return response;
 }

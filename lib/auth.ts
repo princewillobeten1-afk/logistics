@@ -419,6 +419,57 @@ export async function verifyActiveSessionToken(
   return null;
 }
 
+export function extractCookieValues(
+  cookieHeader: string | null | undefined,
+  name: string,
+): string[] {
+  if (!cookieHeader) return [];
+  const results: string[] = [];
+  for (const part of cookieHeader.split(";")) {
+    const eqIdx = part.indexOf("=");
+    if (eqIdx <= 0) continue;
+    const key = part.slice(0, eqIdx).trim();
+    if (key !== name) continue;
+    let rawVal = part.slice(eqIdx + 1).trim();
+    if (rawVal.startsWith('"') && rawVal.endsWith('"') && rawVal.length >= 2) {
+      rawVal = rawVal.slice(1, -1);
+    }
+    try {
+      rawVal = decodeURIComponent(rawVal);
+    } catch {
+      // Keep raw value if not percent-encoded
+    }
+    if (rawVal) results.push(rawVal);
+  }
+  return results;
+}
+
+export function resolveCookieCandidates(
+  cookieHeader: string | null | undefined,
+  entries: Array<{ name: string; value: string }>,
+  cookieName: string,
+): string[] {
+  const seen = new Set<string>();
+  const ordered: string[] = [];
+  const add = (raw: string | undefined) => {
+    const v = raw?.trim();
+    if (!v || seen.has(v)) return;
+    seen.add(v);
+    if (v.startsWith("v1.") || v.startsWith("la1.")) {
+      ordered.unshift(v);
+    } else {
+      ordered.push(v);
+    }
+  };
+  for (const v of extractCookieValues(cookieHeader, cookieName)) {
+    add(v);
+  }
+  for (const item of entries) {
+    add(item.value);
+  }
+  return ordered;
+}
+
 /**
  * The signed-in user, or null.
  *
@@ -426,15 +477,42 @@ export async function verifyActiveSessionToken(
  * queries a page makes resolve the session once rather than a dozen times.
  */
 export const currentUser = cache(async (): Promise<SessionUser | null> => {
-  const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  return verifyActiveSessionToken(token);
+  const jar = await cookies();
+  let rawCookieHeader: string | null = null;
+  try {
+    rawCookieHeader = (await headers()).get("cookie");
+  } catch {
+    rawCookieHeader = null;
+  }
+  const candidates = resolveCookieCandidates(
+    rawCookieHeader,
+    jar.getAll(SESSION_COOKIE),
+    SESSION_COOKIE,
+  );
+  for (const token of candidates) {
+    const user = await verifyActiveSessionToken(token);
+    if (user) return user;
+  }
+  return null;
 });
 
 /** For pages. Sends anyone without a session to the sign-in form. */
 export async function requireUser(): Promise<SessionUser> {
   const user = await currentUser();
   if (!user) {
-    const hadCookie = Boolean((await cookies()).get(SESSION_COOKIE)?.value);
+    const jar = await cookies();
+    let rawCookieHeader: string | null = null;
+    try {
+      rawCookieHeader = (await headers()).get("cookie");
+    } catch {
+      rawCookieHeader = null;
+    }
+    const hadCookie =
+      resolveCookieCandidates(
+        rawCookieHeader,
+        jar.getAll(SESSION_COOKIE),
+        SESSION_COOKIE,
+      ).length > 0;
     redirect(hadCookie ? "/login?expired=1" : "/login");
   }
   return user;
@@ -625,15 +703,25 @@ export function shouldUsePartitionedCookie(
   return hostname.endsWith(".run.app");
 }
 
+export type SessionCookieOptions = {
+  httpOnly: boolean;
+  sameSite: "none" | "lax" | "strict";
+  secure: boolean;
+  partitioned: boolean;
+  path: string;
+  expires?: Date;
+  maxAge?: number;
+};
+
 export function sessionCookieOptions(
   isHttps: boolean,
   expires: Date,
   partitioned = false,
-) {
+): SessionCookieOptions {
   const crossSite = isHttps && partitioned;
   return {
     httpOnly: true, // unreadable from JavaScript, so XSS cannot lift it
-    sameSite: (crossSite ? "none" : "lax") as "none" | "lax",
+    sameSite: crossSite ? "none" : "lax",
     secure: isHttps,
     partitioned: crossSite,
     path: "/",
@@ -644,11 +732,11 @@ export function sessionCookieOptions(
 export function continuityCookieOptions(
   isHttps: boolean,
   partitioned = false,
-) {
+): SessionCookieOptions {
   const crossSite = isHttps && partitioned;
   return {
     httpOnly: true,
-    sameSite: (crossSite ? "none" : "lax") as "none" | "lax",
+    sameSite: crossSite ? "none" : "lax",
     secure: isHttps,
     partitioned: crossSite,
     path: "/api/auth",
@@ -656,15 +744,96 @@ export function continuityCookieOptions(
   };
 }
 
+export function formatSetCookieHeader(
+  name: string,
+  value: string,
+  options: SessionCookieOptions,
+): string {
+  const parts = [`${name}=${value}`, `Path=${options.path || "/"}`];
+  if (typeof options.maxAge === "number") {
+    parts.push(`Max-Age=${Math.max(0, Math.floor(options.maxAge))}`);
+  }
+  if (options.expires) {
+    parts.push(`Expires=${options.expires.toUTCString()}`);
+  }
+  if (options.httpOnly) {
+    parts.push("HttpOnly");
+  }
+  if (options.secure) {
+    parts.push("Secure");
+  }
+  if (options.sameSite) {
+    const sameSiteLabel =
+      options.sameSite === "none"
+        ? "None"
+        : options.sameSite === "strict"
+          ? "Strict"
+          : "Lax";
+    parts.push(`SameSite=${sameSiteLabel}`);
+  }
+  if (options.partitioned && options.secure) {
+    parts.push("Partitioned");
+  }
+  return parts.join("; ");
+}
+
 export type SessionCookieMeta = {
   token: string;
-  options: ReturnType<typeof sessionCookieOptions>;
+  options: SessionCookieOptions;
 };
 
 export type ContinuityCookieMeta = {
   value: string;
-  options: ReturnType<typeof continuityCookieOptions>;
+  options: SessionCookieOptions;
 };
+
+/**
+ * Writes auth Set-Cookie headers onto a Response in safe order:
+ * when setting an unpartitioned HTTPS cookie (e.g., top-level Vercel domain),
+ * expires any legacy Partitioned cookie of the same name FIRST so CHIPS-enabled
+ * browsers (Safari/Chrome) do not retain and resend a stale duplicate cookie.
+ */
+export function applyAuthCookiesToResponse(
+  responseHeaders: Headers,
+  cookie?: SessionCookieMeta,
+  continuityCookie?: ContinuityCookieMeta,
+): void {
+  if (cookie) {
+    if (cookie.options.secure && !cookie.options.partitioned) {
+      responseHeaders.append(
+        "Set-Cookie",
+        formatSetCookieHeader(SESSION_COOKIE, "", {
+          ...sessionCookieOptions(true, new Date(0), true),
+          maxAge: 0,
+        }),
+      );
+    }
+    responseHeaders.append(
+      "Set-Cookie",
+      formatSetCookieHeader(SESSION_COOKIE, cookie.token, cookie.options),
+    );
+  }
+  if (continuityCookie) {
+    if (continuityCookie.options.secure && !continuityCookie.options.partitioned) {
+      responseHeaders.append(
+        "Set-Cookie",
+        formatSetCookieHeader(LOCAL_ACCT_COOKIE, "", {
+          ...continuityCookieOptions(true, true),
+          expires: new Date(0),
+          maxAge: 0,
+        }),
+      );
+    }
+    responseHeaders.append(
+      "Set-Cookie",
+      formatSetCookieHeader(
+        LOCAL_ACCT_COOKIE,
+        continuityCookie.value,
+        continuityCookie.options,
+      ),
+    );
+  }
+}
 
 /**
  * Issues a session and sets the cookie. Shared by sign-in and sign-up so a
@@ -673,7 +842,12 @@ export type ContinuityCookieMeta = {
  */
 export async function startSessionWithCookie(
   row: SessionRow,
-  meta: { ip?: string | null; userAgent?: string | null; embedded?: boolean },
+  meta: {
+    ip?: string | null;
+    userAgent?: string | null;
+    embedded?: boolean;
+    setCookieJar?: boolean;
+  },
 ): Promise<{ user: SessionUser; cookie: SessionCookieMeta }> {
   const expires = new Date(Date.now() + SESSION_DAYS * 86_400_000);
   const usingLocal = isUsingLocalStore();
@@ -699,10 +873,12 @@ export async function startSessionWithCookie(
   const partitioned = shouldUsePartitionedCookie(head, meta.embedded);
   const options = sessionCookieOptions(isHttps, expires, partitioned);
 
-  try {
-    (await cookies()).set(SESSION_COOKIE, token, options);
-  } catch {
-    // Route Handlers also apply session cookie directly onto NextResponse.
+  if (meta.setCookieJar !== false) {
+    try {
+      (await cookies()).set(SESSION_COOKIE, token, options);
+    } catch {
+      // Route Handlers apply session cookies directly onto NextResponse.
+    }
   }
 
   return {
@@ -756,7 +932,8 @@ export async function signIn(
     ip?: string | null;
     userAgent?: string | null;
     embedded?: boolean;
-    continuityToken?: string | null;
+    setCookieJar?: boolean;
+    continuityToken?: string | string[] | null;
   } = {},
 ): Promise<LoginResult> {
   await ensureIdentitySchemaCompat();
@@ -792,27 +969,35 @@ export async function signIn(
 
   // Serverless local-store fallback: if this cold Vercel Lambda doesn't yet
   // have the user in /tmp, verify against the AES-256-GCM continuity cookie.
-  if (!row && isUsingLocalStore() && meta.continuityToken) {
-    const sealed = unsealLocalAccountSnapshot(meta.continuityToken);
-    if (
-      sealed &&
-      sealed.eml.toLowerCase() === cleanEmail.toLowerCase() &&
-      !isLocalSessionRevoked("", sealed.uid, sealed.iat)
-    ) {
-      row = {
-        id: sealed.uid,
-        org_id: sealed.oid,
-        org_name: sealed.onm,
-        email: sealed.eml,
-        name: sealed.nam,
-        role: sealed.rol,
-        departments: ["ALL"],
-        branch_codes: ["ALL"],
-        active: true,
-        org_active: true,
-        password_hash: sealed.pwh,
-      };
-      hydratedFromContinuity = true;
+  const continuityCandidates = Array.isArray(meta.continuityToken)
+    ? meta.continuityToken
+    : meta.continuityToken
+      ? [meta.continuityToken]
+      : [];
+  if (!row && isUsingLocalStore() && continuityCandidates.length > 0) {
+    for (const candidate of continuityCandidates) {
+      const sealed = unsealLocalAccountSnapshot(candidate);
+      if (
+        sealed &&
+        sealed.eml.toLowerCase() === cleanEmail.toLowerCase() &&
+        !isLocalSessionRevoked("", sealed.uid, sealed.iat)
+      ) {
+        row = {
+          id: sealed.uid,
+          org_id: sealed.oid,
+          org_name: sealed.onm,
+          email: sealed.eml,
+          name: sealed.nam,
+          role: sealed.rol,
+          departments: ["ALL"],
+          branch_codes: ["ALL"],
+          active: true,
+          org_active: true,
+          password_hash: sealed.pwh,
+        };
+        hydratedFromContinuity = true;
+        break;
+      }
     }
   }
 
@@ -859,7 +1044,12 @@ export async function signIn(
 
 export async function signInWithGoogle(
   input: { email: string; name?: string | null; companyName?: string | null },
-  meta: { ip?: string | null; userAgent?: string | null; embedded?: boolean } = {},
+  meta: {
+    ip?: string | null;
+    userAgent?: string | null;
+    embedded?: boolean;
+    setCookieJar?: boolean;
+  } = {},
 ): Promise<LoginResult> {
   await ensureIdentitySchemaCompat();
   const email = input.email.trim().toLowerCase();
@@ -1107,7 +1297,12 @@ async function seedNewOrgDefaults(
 
 export async function signUp(
   input: { companyName: string; name: string; email: string; password: string },
-  meta: { ip?: string | null; userAgent?: string | null; embedded?: boolean } = {},
+  meta: {
+    ip?: string | null;
+    userAgent?: string | null;
+    embedded?: boolean;
+    setCookieJar?: boolean;
+  } = {},
 ): Promise<SignUpResult> {
   await ensureIdentitySchemaCompat();
   const companyName = input.companyName.trim();
@@ -1351,16 +1546,20 @@ export async function resetPassword(token: string, newPassword: string): Promise
 
 export async function signOut(embedded?: boolean): Promise<void> {
   const jar = await cookies();
-  const token = jar.get(SESSION_COOKIE)?.value;
-  if (token) {
-    // Delete the row, not just the cookie: a copied token must stop working.
-    await identityQuery("DELETE FROM sessions WHERE token = $1", [token]);
-  }
   let head: Headers;
   try {
     head = await headers();
   } catch {
     head = new Headers();
+  }
+  const tokens = resolveCookieCandidates(
+    head.get("cookie"),
+    jar.getAll(SESSION_COOKIE),
+    SESSION_COOKIE,
+  );
+  for (const token of tokens) {
+    // Delete the row, not just the cookie: a copied token must stop working.
+    await identityQuery("DELETE FROM sessions WHERE token = $1", [token]);
   }
   const isHttps = isHttpsRequest(head);
   const partitioned = shouldUsePartitionedCookie(head, embedded);

@@ -1,11 +1,18 @@
 import { headers } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 import { recordAudit } from "@/lib/audit";
-import { LOCAL_ACCT_COOKIE, SESSION_COOKIE, signIn } from "@/lib/auth";
+import {
+  applyAuthCookiesToResponse,
+  LOCAL_ACCT_COOKIE,
+  resolveCookieCandidates,
+  signIn,
+} from "@/lib/auth";
 import {
   sanitizeAuthRedirectTarget,
   verifySameOriginMutation,
 } from "@/lib/request-origin";
+
+export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   if (!verifySameOriginMutation(req)) {
@@ -42,7 +49,11 @@ export async function POST(req: NextRequest) {
   const ip =
     head.get("x-forwarded-for")?.split(",")[0]?.trim() ?? head.get("x-real-ip");
   const userAgent = head.get("user-agent");
-  const continuityToken = req.cookies.get(LOCAL_ACCT_COOKIE)?.value;
+  const continuityTokens = resolveCookieCandidates(
+    req.headers.get("cookie"),
+    req.cookies.getAll(LOCAL_ACCT_COOKIE),
+    LOCAL_ACCT_COOKIE,
+  );
 
   let result;
   try {
@@ -50,7 +61,8 @@ export async function POST(req: NextRequest) {
       ip,
       userAgent,
       embedded,
-      continuityToken,
+      setCookieJar: false,
+      continuityToken: continuityTokens,
     });
   } catch (err) {
     console.error("[auth/login] signIn failed", err);
@@ -88,31 +100,25 @@ export async function POST(req: NextRequest) {
     userAgent,
   });
 
-  const response = NextResponse.json({
-    ok: true,
-    redirectTo,
-    user: {
-      email: result.user.email,
-      name: result.user.name,
-      orgName: result.user.orgName,
-      role: result.user.role,
+  const response = NextResponse.json(
+    {
+      ok: true,
+      redirectTo,
+      user: {
+        email: result.user.email,
+        name: result.user.name,
+        orgName: result.user.orgName,
+        role: result.user.role,
+      },
     },
-  });
+    { headers: { "Cache-Control": "no-store" } },
+  );
 
-  if (result.cookie) {
-    response.cookies.set(
-      SESSION_COOKIE,
-      result.cookie.token,
-      result.cookie.options,
-    );
-  }
-  if (result.continuityCookie) {
-    response.cookies.set(
-      LOCAL_ACCT_COOKIE,
-      result.continuityCookie.value,
-      result.continuityCookie.options,
-    );
-  }
+  applyAuthCookiesToResponse(
+    response.headers,
+    result.cookie,
+    result.continuityCookie,
+  );
 
   return response;
 }

@@ -102,18 +102,16 @@ export function middleware(request: NextRequest) {
         (hostname.endsWith(".run.app") ||
           hostname.endsWith(".vercel.app") ||
           request.nextUrl.protocol === "https:"));
-    const isPartitioned =
-      isHttps &&
-      (hostname.endsWith(".run.app") ||
-        request.headers.get("sec-fetch-dest")?.trim().toLowerCase() === "iframe");
-    res.cookies.set(SESSION_COOKIE, "", {
-      httpOnly: true,
-      sameSite: isPartitioned ? "none" : "lax",
-      secure: isHttps,
-      partitioned: isPartitioned,
-      path: "/",
-      maxAge: 0,
-    });
+    res.headers.append(
+      "Set-Cookie",
+      `${SESSION_COOKIE}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly${isHttps ? "; Secure" : ""}; SameSite=Lax`,
+    );
+    if (isHttps) {
+      res.headers.append(
+        "Set-Cookie",
+        `${SESSION_COOKIE}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; Secure; SameSite=None; Partitioned`,
+      );
+    }
     return res;
   }
 

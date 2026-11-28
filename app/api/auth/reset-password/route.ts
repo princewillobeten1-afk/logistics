@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { recordAudit } from "@/lib/audit";
-import { LOCAL_ACCT_COOKIE, resetPassword } from "@/lib/auth";
+import {
+  continuityCookieOptions,
+  formatSetCookieHeader,
+  isHttpsRequest,
+  LOCAL_ACCT_COOKIE,
+  resetPassword,
+} from "@/lib/auth";
 import { verifySameOriginMutation } from "@/lib/request-origin";
 
 export async function POST(req: NextRequest) {
@@ -68,13 +74,31 @@ export async function POST(req: NextRequest) {
     entityType: "user",
   });
 
-  const response = NextResponse.json({
-    ok: true,
-    redirectTo: "/login?reset=1",
-  });
-  response.cookies.set(LOCAL_ACCT_COOKIE, "", {
-    path: "/api/auth",
-    maxAge: 0,
-  });
+  const response = NextResponse.json(
+    {
+      ok: true,
+      redirectTo: "/login?reset=1",
+    },
+    { headers: { "Cache-Control": "no-store" } },
+  );
+  const isHttps = isHttpsRequest(req.headers);
+  response.headers.append(
+    "Set-Cookie",
+    formatSetCookieHeader(LOCAL_ACCT_COOKIE, "", {
+      ...continuityCookieOptions(isHttps, false),
+      expires: new Date(0),
+      maxAge: 0,
+    }),
+  );
+  if (isHttps) {
+    response.headers.append(
+      "Set-Cookie",
+      formatSetCookieHeader(LOCAL_ACCT_COOKIE, "", {
+        ...continuityCookieOptions(true, true),
+        expires: new Date(0),
+        maxAge: 0,
+      }),
+    );
+  }
   return response;
 }

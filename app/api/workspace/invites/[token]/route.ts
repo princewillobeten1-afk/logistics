@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { SESSION_COOKIE } from "@/lib/auth";
+import { applyAuthCookiesToResponse } from "@/lib/auth";
 import { isSameOriginMutation } from "@/lib/intelligence/access";
 import {
   acceptTeamInvitation,
@@ -58,9 +58,10 @@ export async function POST(
     return NextResponse.json({ error: result.error }, { status: 400 });
   }
 
-  const res = NextResponse.json({ ok: true, user: result.user }, { status: 201 });
-  if (result.cookie) {
-    res.cookies.set(SESSION_COOKIE, result.cookie.token, result.cookie.options);
-  }
+  const res = NextResponse.json(
+    { ok: true, user: result.user },
+    { status: 201, headers: { "Cache-Control": "no-store" } },
+  );
+  applyAuthCookiesToResponse(res.headers, result.cookie);
   return res;
 }

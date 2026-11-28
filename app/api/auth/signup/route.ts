@@ -1,8 +1,10 @@
 import { headers } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 import { recordAudit } from "@/lib/audit";
-import { LOCAL_ACCT_COOKIE, SESSION_COOKIE, signUp } from "@/lib/auth";
+import { applyAuthCookiesToResponse, signUp } from "@/lib/auth";
 import { verifySameOriginMutation } from "@/lib/request-origin";
+
+export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   if (!verifySameOriginMutation(req)) {
@@ -53,7 +55,7 @@ export async function POST(req: NextRequest) {
   try {
     result = await signUp(
       { companyName, name, email, password },
-      { ip, userAgent, embedded },
+      { ip, userAgent, embedded, setCookieJar: false },
     );
   } catch (err) {
     console.error("[auth/signup] signUp failed", err);
@@ -90,31 +92,25 @@ export async function POST(req: NextRequest) {
     userAgent,
   });
 
-  const response = NextResponse.json({
-    ok: true,
-    redirectTo: "/",
-    user: {
-      email: result.user.email,
-      name: result.user.name,
-      orgName: result.user.orgName,
-      role: result.user.role,
+  const response = NextResponse.json(
+    {
+      ok: true,
+      redirectTo: "/",
+      user: {
+        email: result.user.email,
+        name: result.user.name,
+        orgName: result.user.orgName,
+        role: result.user.role,
+      },
     },
-  });
+    { headers: { "Cache-Control": "no-store" } },
+  );
 
-  if (result.cookie) {
-    response.cookies.set(
-      SESSION_COOKIE,
-      result.cookie.token,
-      result.cookie.options,
-    );
-  }
-  if (result.continuityCookie) {
-    response.cookies.set(
-      LOCAL_ACCT_COOKIE,
-      result.continuityCookie.value,
-      result.continuityCookie.options,
-    );
-  }
+  applyAuthCookiesToResponse(
+    response.headers,
+    result.cookie,
+    result.continuityCookie,
+  );
 
   return response;
 }
