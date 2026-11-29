@@ -1475,7 +1475,7 @@ export async function requestPasswordReset(
 
   const mailRes = await sendMailDetail({
     to: row.email,
-    subject: "Reset your Control Tower password",
+    subject: "Reset your LogisOps password",
     text:
       `${row.name ? `Hi ${row.name},\n\n` : ""}` +
       `Someone requested a password reset for this account. If that was you, ` +

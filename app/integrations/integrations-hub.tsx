@@ -861,7 +861,7 @@ export function IntegrationsHub({
   loading="lazy"
 ></iframe>
 
-<!-- Forward website orders automatically to Control Tower -->
+<!-- Forward website orders automatically to LogisOps -->
 <script>
 async function forwardOrderToControlTower(order) {
   await fetch("${ingestEndpoint}", {
@@ -1421,7 +1421,7 @@ print(resp.json())`,
                       placeholder="https://yourcompany.com/webhooks/control-tower"
                     />
                     <em>
-                      Control Tower signs every autonomous booking, route plan, and
+                      LogisOps signs every autonomous booking, route plan, and
                       exception update with HMAC-SHA256 and POSTs it back to your site.
                     </em>
                   </label>
@@ -2373,7 +2373,7 @@ print(resp.json())`,
             </div>
             <div className="panel-body">
               <p className="int-outcome-summary">
-                Whenever Control Tower autonomously books a carrier, assigns a vehicle,
+                Whenever LogisOps autonomously books a carrier, assigns a vehicle,
                 flags an exception, or receives an approval decision, we POST a signed JSON
                 envelope to your configured outbound webhook URL. Verify authenticity by
                 computing HMAC-SHA256 of the raw request body with your connector webhook

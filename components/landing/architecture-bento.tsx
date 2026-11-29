@@ -71,7 +71,7 @@ export function ArchitectureBento() {
           <h3>Every leg verified before a tender leaves the tower.</h3>
           <p className="lp-bento-media-copy">
             At Rotterdam Maasvlakte (above), live berth discharge scans flow
-            straight into Control Tower—locking rail slots and storm buffers
+            straight into LogisOps—locking rail slots and storm buffers
             before your driver leaves the gate.
           </p>
           <div className="lp-bento-telemetry-strip">

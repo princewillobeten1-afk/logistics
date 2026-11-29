@@ -30,7 +30,7 @@ export default async function IntegrationsPage() {
           <h1>System integrations</h1>
           <p>
             Connect your company website, live PostgreSQL database, ERP/WMS/TMS/GPS API, or
-            full database export. Control Tower imports your master data and orders
+            full database export. LogisOps imports your master data and orders
             automatically, then takes over route planning, carrier scoring, fleet dispatch,
             and status callbacks end-to-end.
           </p>

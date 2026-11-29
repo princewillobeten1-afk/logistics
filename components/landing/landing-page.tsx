@@ -88,8 +88,8 @@ export function LandingPage({ isAuthenticated }: LandingPageProps) {
           <Link href="/" className="lp-brand">
             <span className="lp-brand-mark">
               <Image
-                src="/images/landing/control-tower-logo.jpg"
-                alt="Control Tower logo"
+                src="/images/landing/logisops-logo.jpg"
+                alt="LogisOps logo"
                 width={32}
                 height={32}
                 priority
@@ -97,7 +97,7 @@ export function LandingPage({ isAuthenticated }: LandingPageProps) {
                 referrerPolicy="no-referrer"
               />
             </span>
-            <span>Control Tower</span>
+            <span>LogisOps</span>
           </Link>
 
           <nav className="lp-nav" aria-label="Primary navigation">
@@ -247,7 +247,7 @@ export function LandingPage({ isAuthenticated }: LandingPageProps) {
                   },
                 }}
               >
-                Control Tower unifies your ERP orders, carrier rate cards, live
+                LogisOps unifies your ERP orders, carrier rate cards, live
                 GPS, and weather hazards on one operational plane—scoring
                 contracted backup lanes in seconds and executing recoveries
                 strictly inside your approved spend ceilings.
@@ -311,7 +311,7 @@ export function LandingPage({ isAuthenticated }: LandingPageProps) {
                   When weather closes a corridor or a vessel berths late,
                   disconnected portals push teams into reactive spot tenders and
                   missed receiving windows. Compare legacy exception handling
-                  with Control Tower across three real lanes.
+                  with LogisOps across three real lanes.
                 </p>
               </div>
             </div>
@@ -599,15 +599,15 @@ export function LandingPage({ isAuthenticated }: LandingPageProps) {
             <Link href="/" className="lp-brand">
               <span className="lp-brand-mark lp-brand-mark-sm">
                 <Image
-                  src="/images/landing/control-tower-logo.jpg"
-                  alt="Control Tower logo"
+                  src="/images/landing/logisops-logo.jpg"
+                  alt="LogisOps logo"
                   width={26}
                   height={26}
                   className="lp-brand-mark-img"
                   referrerPolicy="no-referrer"
                 />
               </span>
-              <span>Control Tower</span>
+              <span>LogisOps</span>
             </Link>
             <p>Deterministic freight orchestration and policy-gated recovery.</p>
           </div>
@@ -623,7 +623,7 @@ export function LandingPage({ isAuthenticated }: LandingPageProps) {
             <Link href="/signup">Create Workspace</Link>
           </div>
 
-          <p className="lp-footer-copy">© 2026 Control Tower</p>
+          <p className="lp-footer-copy">© 2026 LogisOps</p>
         </div>
       </footer>
     </div>

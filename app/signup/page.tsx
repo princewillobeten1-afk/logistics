@@ -1,10 +1,11 @@
+import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
 import { SignUpForm } from "./form";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Create your workspace · Control Tower" };
+export const metadata = { title: "Create your workspace · LogisOps" };
 
 export default async function SignUpPage() {
   const user = await currentUser();
@@ -16,7 +17,19 @@ export default async function SignUpPage() {
       <div className="auth-shell">
         <aside className="auth-showcase" aria-label="Workspace features">
           <div className="auth-showcase-head">
-            <span>Control Tower</span>
+            <div className="lp-auth-logo-lock">
+              <span className="lp-brand-mark lp-brand-mark-sm">
+                <Image
+                  src="/images/landing/logisops-logo.jpg"
+                  alt="LogisOps logo"
+                  width={26}
+                  height={26}
+                  className="lp-brand-mark-img"
+                  referrerPolicy="no-referrer"
+                />
+              </span>
+              <span>LogisOps</span>
+            </div>
             <h2>Launch Your Operations Floor</h2>
             <p>
               Set up a dedicated multi-tenant workspace for your logistics
@@ -54,7 +67,24 @@ export default async function SignUpPage() {
 
         <div className="auth-card">
           <div className="auth-brand">
-            <span>Control Tower</span>
+            <div className="lp-auth-brand-row">
+              <div className="lp-auth-logo-lock">
+                <span className="lp-brand-mark lp-brand-mark-sm">
+                  <Image
+                    src="/images/landing/logisops-logo.jpg"
+                    alt="LogisOps logo"
+                    width={24}
+                    height={24}
+                    className="lp-brand-mark-img"
+                    referrerPolicy="no-referrer"
+                  />
+                </span>
+                <span>LogisOps</span>
+              </div>
+              <Link href="/" className="auth-link">
+                ← Back to overview
+              </Link>
+            </div>
             <h1>Create your workspace</h1>
           </div>
           <p className="auth-lede">

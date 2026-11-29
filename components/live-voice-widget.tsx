@@ -557,7 +557,7 @@ export function LiveVoiceWidget() {
                     : muted
                       ? "Microphone muted"
                       : "Listening — ask about shipments, exceptions, or routes"
-                : "Start a live two-way voice session with your Control Tower"}
+                : "Start a live two-way voice session with LogisOps"}
           </span>
 
           <div className="voice-controls-row">
@@ -668,7 +668,7 @@ export function LiveVoiceWidget() {
             onChange={(e) => setTextInput(e.target.value)}
             placeholder={
               sessionMode === "text"
-                ? "Ask Control Tower Copilot…"
+                ? "Ask LogisOps Copilot…"
                 : "Or type into the live voice session…"
             }
             maxLength={500}

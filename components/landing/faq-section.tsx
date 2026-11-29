@@ -31,7 +31,7 @@ const FAQ_ITEMS: FaqItem[] = [
   {
     id: "reroute-speed",
     category: "Autonomous Technology",
-    question: "How fast does Control Tower catch and reroute a stalled load?",
+    question: "How fast does LogisOps catch and reroute a stalled load?",
     answer:
       "Within seconds of a GPS stall, EDI 214 delay notice, or driver check-in. The solver evaluates alternate modes and scores your contracted backup carriers immediately—booking any recovery that clears your spend and SLA rules.",
   },
@@ -40,7 +40,7 @@ const FAQ_ITEMS: FaqItem[] = [
     category: "Spend Policies",
     question: "Can an automated reroute ever book freight above our budget?",
     answer:
-      "No. Every recovery tender passes through versioned spend ceilings and deadline floors before funds commit. If the winning quote costs a dollar over cap, Control Tower pauses execution and routes it to an approver.",
+      "No. Every recovery tender passes through versioned spend ceilings and deadline floors before funds commit. If the winning quote costs a dollar over cap, LogisOps pauses execution and routes it to an approver.",
   },
   {
     id: "audit-trail",
@@ -73,7 +73,7 @@ const FAQ_ITEMS: FaqItem[] = [
   {
     id: "onboarding-timeline",
     category: "System Integrations",
-    question: "How quickly can we test Control Tower without disrupting live lanes?",
+    question: "How quickly can we test LogisOps without disrupting live lanes?",
     answer:
       "Connect one order feed or CSV rate card on day one and shadow-score live tenders alongside your current TMS. Most teams switch on policy-gated autonomous recovery within two weeks.",
   },

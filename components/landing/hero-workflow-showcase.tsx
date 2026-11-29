@@ -334,7 +334,7 @@ export function HeroWorkflowShowcase() {
 
   return (
     <div className="lp-stage-frame">
-      <div className="lp-stage-dark" aria-label="Interactive Control Tower workflow preview">
+      <div className="lp-stage-dark" aria-label="Interactive LogisOps workflow preview">
         {/* Clean Minimalist Top Tab Rail */}
         <div className="lp-stage-header">
           <div className="lp-stage-tabs" role="tablist" aria-label="Autonomous workflow stages">
@@ -871,7 +871,7 @@ export function HeroWorkflowShowcase() {
                         <code>{currentPrompt.userMessage}</code>
                       </div>
                       <div className="lp-dispatch-msg is-reply">
-                        <span>Control Tower response</span>
+                        <span>LogisOps response</span>
                         <p>{currentPrompt.reply}</p>
                         <div className="lp-dispatch-audit">{currentPrompt.auditAction}</div>
                       </div>

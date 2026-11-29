@@ -74,7 +74,7 @@ const ECOSYSTEMS: IntegrationEcosystem[] = [
     label: "EDI & Rate Cards",
     headline: "Ingest EDI X12 tenders and carrier rate sheets without writing parsers.",
     summary:
-      "Drop in carrier CSVs or stream EDI 204 tenders and 214 status updates out of the box. Control Tower pulls lane rates, fuel surcharges, and equipment rules with dry-run validation before you go live.",
+      "Drop in carrier CSVs or stream EDI 204 tenders and 214 status updates out of the box. LogisOps pulls lane rates, fuel surcharges, and equipment rules with dry-run validation before you go live.",
     connectors: [
       { name: "EDI X12 204", protocol: "Load Tender" },
       { name: "EDI X12 214", protocol: "Shipment Status" },

@@ -23,7 +23,7 @@ export default async function ApiDocsPage() {
           <h1>ERP &amp; TMS API documentation</h1>
           <p>
             Reference documentation and production code snippets for integrating external ERP,
-            TMS, WMS, storefront, and fleet telematics platforms with Control Tower.
+            TMS, WMS, storefront, and fleet telematics platforms with LogisOps.
           </p>
         </div>
         <div className="docs-page-head-actions">

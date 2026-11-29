@@ -4,7 +4,7 @@ import { inspectTeamInvitation } from "@/lib/workspace-admin";
 import { AcceptInviteForm } from "./accept-form";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Workspace Invitation · Control Tower" };
+export const metadata = { title: "Workspace Invitation · LogisOps" };
 
 export default async function InvitePage({
   params,
@@ -22,15 +22,15 @@ export default async function InvitePage({
             <div className="lp-auth-logo-lock">
               <span className="lp-brand-mark lp-brand-mark-sm">
                 <Image
-                  src="/images/landing/control-tower-logo.jpg"
-                  alt="Control Tower logo"
+                  src="/images/landing/logisops-logo.jpg"
+                  alt="LogisOps logo"
                   width={26}
                   height={26}
                   className="lp-brand-mark-img"
                   referrerPolicy="no-referrer"
                 />
               </span>
-              <span>Control Tower</span>
+              <span>LogisOps</span>
             </div>
             <h2>Private Company Workspace</h2>
             <p>
@@ -47,15 +47,15 @@ export default async function InvitePage({
               <div className="lp-auth-logo-lock">
                 <span className="lp-brand-mark lp-brand-mark-sm">
                   <Image
-                    src="/images/landing/control-tower-logo.jpg"
-                    alt="Control Tower logo"
+                    src="/images/landing/logisops-logo.jpg"
+                    alt="LogisOps logo"
                     width={24}
                     height={24}
                     className="lp-brand-mark-img"
                     referrerPolicy="no-referrer"
                   />
                 </span>
-                <span>Control Tower</span>
+                <span>LogisOps</span>
               </div>
               <Link href="/login" className="auth-link">
                 Sign in →

@@ -122,7 +122,7 @@ export function TopBar() {
   let group = exact?.group ?? "Operations";
   let parentHref: string | null = null;
   let parentLabel: string | null = null;
-  let currentLabel = exact?.label ?? "Control Tower";
+  let currentLabel = exact?.label ?? "LogisOps";
 
   if (!exact && pathname.startsWith("/shipments/")) {
     group = "Operations";

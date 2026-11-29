@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
   if (connector.status === "PAUSED") {
     return NextResponse.json(
       {
-        error: `Connector '${connector.name}' is currently paused in Control Tower.`,
+        error: `Connector '${connector.name}' is currently paused in LogisOps.`,
       },
       { status: 403 },
     );

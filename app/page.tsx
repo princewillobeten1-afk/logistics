@@ -22,7 +22,7 @@ export default async function Overview() {
     return (
       <>
         <div className="page-head">
-          <h1>Control Tower</h1>
+          <h1>LogisOps</h1>
         </div>
         <Offline error={error instanceof Error ? error.message : String(error)} />
       </>

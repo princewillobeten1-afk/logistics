@@ -293,10 +293,10 @@ export function ControlTowerDashboard({
 
   return (
     <div className="ct-workspace">
-      {/* 1. Executive Control Tower Header */}
+      {/* 1. Executive LogisOps Header */}
       <div className="ct-hero-row">
         <div className="ct-greeting">
-          <h1>Control Tower</h1>
+          <h1>LogisOps</h1>
           <p>
             Operations overview &middot; Signed in as{" "}
             <span className="ct-greeting-name">{firstName}</span>

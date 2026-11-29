@@ -38,11 +38,15 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "Logistics Control Tower",
-  description: "Enterprise logistics operations, fleet planning, and dispatch control tower.",
+  title: "LogisOps",
+  description: "LogisOps enterprise logistics operations, fleet planning, and dispatch platform.",
+  icons: {
+    icon: "/images/landing/logisops-logo.jpg",
+    apple: "/images/landing/logisops-logo.jpg",
+  },
   openGraph: {
-    title: "Logistics Control Tower",
-    description: "Enterprise logistics operations, fleet planning, and dispatch control tower.",
+    title: "LogisOps",
+    description: "LogisOps enterprise logistics operations, fleet planning, and dispatch platform.",
   },
 };
 

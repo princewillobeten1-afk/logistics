@@ -123,7 +123,7 @@ function BrandEmblem() {
   return (
     <span className="brand-mark brand-mark-logo" aria-hidden="true">
       <Image
-        src="/images/landing/control-tower-logo.jpg"
+        src="/images/landing/logisops-logo.jpg"
         alt=""
         width={28}
         height={28}
@@ -280,7 +280,7 @@ export function NavShell({
           <div className="brand-lockup">
             <BrandEmblem />
             <div className="brand-text">
-              <span>{tierLabel ? `Control Tower · ${tierLabel.split(" · ")[0]}` : "Control Tower"}</span>
+              <span>{tierLabel ? `LogisOps · ${tierLabel.split(" · ")[0]}` : "LogisOps"}</span>
               <strong>{orgName || "Workspace"}</strong>
             </div>
           </div>
@@ -294,7 +294,7 @@ export function NavShell({
         <div className="brand-lockup">
           <BrandEmblem />
           <div className="brand-text">
-            <span>Control Tower</span>
+            <span>LogisOps</span>
             <strong>{orgName || "Workspace"}</strong>
           </div>
         </div>
@@ -335,7 +335,7 @@ export function NavShell({
                 <div className="brand-lockup">
                   <BrandEmblem />
                   <div className="brand-text">
-                    <span>Control Tower</span>
+                    <span>LogisOps</span>
                     <strong>{orgName || "Workspace"}</strong>
                   </div>
                 </div>

@@ -63,7 +63,7 @@ export const AUTONOMY_MODE_META: Record<
   SYNC_ONLY: {
     label: "Sync Only",
     description:
-      "Normalizes and mirrors external records into Control Tower without triggering autonomous planning or bookings.",
+      "Normalizes and mirrors external records into LogisOps without triggering autonomous planning or bookings.",
   },
 };
 
@@ -75,7 +75,7 @@ export const SYSTEM_CONNECTOR_TEMPLATES: SystemConnectorTemplate[] = [
     category: "WEBSITE",
     defaultConnectionMode: "WEBSITE_EMBED",
     summary:
-      "Connect your company website, booking portal, or online store via webhook, live Pull API, or a 1-line embed widget so Control Tower takes over every order automatically.",
+      "Connect your company website, booking portal, or online store via webhook, live Pull API, or a 1-line embed widget so LogisOps takes over every order automatically.",
     formats: ["JSON", "CSV", "NDJSON"],
     defaultAutonomy: "FULL_AUTONOMOUS",
     supportedEvents: [
@@ -426,7 +426,7 @@ export const SYSTEM_CONNECTOR_TEMPLATES: SystemConnectorTemplate[] = [
     vendor: "Samsara & Telematics",
     category: "TELEMATICS",
     summary:
-      "Streams real-time vehicle GPS coordinates, speed, reefer temperature alerts, and breakdown exceptions into the Control Tower map and agents.",
+      "Streams real-time vehicle GPS coordinates, speed, reefer temperature alerts, and breakdown exceptions into the LogisOps map and agents.",
     formats: ["JSON"],
     defaultAutonomy: "FULL_AUTONOMOUS",
     supportedEvents: ["TELEMETRY", "EXCEPTION"],

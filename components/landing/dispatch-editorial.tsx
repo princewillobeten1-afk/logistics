@@ -102,7 +102,7 @@ const PHOTO_STORIES: PhotoStory[] = [
     alt: "Aerial view of automated gantry cranes transferring deep-sea containers onto electric railcars at a coastal freight terminal",
     photoLabel: "Port-to-Rail Quay · Morning Berth Transfer",
     title: "Cutting 4.2 hours of port rail dwell with live berth triggers",
-    body: "Above: ship-to-shore cranes transferring deep-sea boxes straight onto electric railcars. The moment an EDI 315 discharge notice lands, Control Tower holds the rail slot and syncs drayage—wiping out the overnight yard fees profiled in Issue #41.",
+    body: "Above: ship-to-shore cranes transferring deep-sea boxes straight onto electric railcars. The moment an EDI 315 discharge notice lands, LogisOps holds the rail slot and syncs drayage—wiping out the overnight yard fees profiled in Issue #41.",
     meta: "Short-Sea & Rail · Issue #41 · 4.2h average dwell saved",
   },
   {
@@ -167,7 +167,7 @@ export function DispatchEditorialSection() {
               carrier rankings, and authorize above-cap exceptions in seconds.
             </p>
             <p>
-              Every Tuesday, <strong>The Control Tower Dispatch</strong> distills
+              Every Tuesday, <strong>The LogisOps Dispatch</strong> distills
               production shift handovers like this one into concise, visual field
               briefings for operations and supply chain leaders.
             </p>
@@ -184,7 +184,7 @@ export function DispatchEditorialSection() {
         {/* Right Column: Interactive Newsletter Issue Preview + Subscription */}
         <aside
           className="lp-newsletter-panel"
-          aria-label="Inside the Control Tower Dispatch newsletter"
+          aria-label="Inside the LogisOps Dispatch newsletter"
         >
           <div className="lp-newsletter-head">
             <span className="lp-sub-label">Inside Issue #42</span>
@@ -249,7 +249,7 @@ export function DispatchEditorialSection() {
                   <Check size={16} />
                 </div>
                 <div>
-                  <strong>Subscribed to Control Tower Dispatch</strong>
+                  <strong>Subscribed to LogisOps Dispatch</strong>
                   <p>
                     Issue #43 will be delivered to <span>{subscribedEmail}</span> with
                     full {currentDigest.tabLabel.toLowerCase()} coverage.

@@ -4,7 +4,7 @@ import { currentUser } from "@/lib/auth";
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Control Tower · Autonomous Freight Operations",
+  title: "LogisOps · Autonomous Freight Operations",
   description:
     "Deterministic corridor planning, 6-factor carrier scoring, and policy-gated autonomous freight recovery.",
 };

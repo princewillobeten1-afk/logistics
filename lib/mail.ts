@@ -47,7 +47,7 @@ function transporter(): Transporter | null {
 const FROM =
   process.env.RESEND_FROM?.trim() ||
   process.env.SMTP_FROM?.trim() ||
-  "Control Tower <no-reply@localhost>";
+  "LogisOps <no-reply@localhost>";
 
 export type MailSendResult = {
   ok: boolean;

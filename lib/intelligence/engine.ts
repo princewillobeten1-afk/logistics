@@ -895,7 +895,7 @@ export function buildBiSnapshot(
       provenance: "VERIFIED",
       formula: "(Total shipments − overdue or EXCEPTION shipments) ÷ Total shipments",
       recommendedAction:
-        "Triage open exceptions in Control Tower and dispatch backup carriers on overdue corridors.",
+        "Triage open exceptions in LogisOps and dispatch backup carriers on overdue corridors.",
       deepLink: "/exceptions",
     });
   }

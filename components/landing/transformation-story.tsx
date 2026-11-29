@@ -92,7 +92,7 @@ const SCENARIOS: TransformationScenario[] = [
     beforeSummary:
       "A feeder vessel discharges six hours late. Port EDI notices sit unread in shared inboxes, sending the contracted drayage truck to an empty quay.",
     afterSummary:
-      "Control Tower ingests the EDI 315 berth update immediately, shifts the drayage pickup window in advance, and preserves the outbound Berlin rail reservation.",
+      "LogisOps ingests the EDI 315 berth update immediately, shifts the drayage pickup window in advance, and preserves the outbound Berlin rail reservation.",
     beforeTimeline: [
       {
         time: "06:30 AM",
@@ -124,7 +124,7 @@ const SCENARIOS: TransformationScenario[] = [
         time: "06:32 AM",
         title: "Drayage slot aligns before vehicle dispatch",
         detail:
-          "Control Tower shifts truck pickup to verified crane release and locks capacity on the 14:10 electric rail shuttle.",
+          "LogisOps shifts truck pickup to verified crane release and locks capacity on the 14:10 electric rail shuttle.",
       },
       {
         time: "06:33 AM",
@@ -177,7 +177,7 @@ const SCENARIOS: TransformationScenario[] = [
         time: "04:50 PM",
         title: "Contracted backups ranked in milliseconds",
         detail:
-          "Control Tower evaluates every pre-negotiated carrier across six weighted factors, surfacing a $2,780 road-and-rail express option.",
+          "LogisOps evaluates every pre-negotiated carrier across six weighted factors, surfacing a $2,780 road-and-rail express option.",
       },
       {
         time: "04:51 PM",
@@ -213,7 +213,7 @@ const PAIN_SOLUTIONS = [
       "GPS beacons, port EDI updates, and highway weather alerts sit in separate tabs—so your team hears about a stalled lane when an angry buyer calls.",
     solutionTitle: "GPS, EDI, and weather fused on one live clock",
     solutionDetail:
-      "Control Tower watches vehicle telemetry, berth notices, and storm polygons together—flagging SLA risks hours before dock cutoffs break.",
+      "LogisOps watches vehicle telemetry, berth notices, and storm polygons together—flagging SLA risks hours before dock cutoffs break.",
   },
   {
     number: "02",
@@ -316,12 +316,12 @@ export function TransformationStory({ isAuthenticated }: { isAuthenticated: bool
             </div>
           </article>
 
-          {/* AFTER: Transformation with Control Tower */}
+          {/* AFTER: Transformation with LogisOps */}
           <article className="lp-story-card is-after">
             <div className="lp-story-card-head">
               <div className="lp-story-state-label is-ok">
                 <ShieldCheck size={15} aria-hidden="true" />
-                <span>Control Tower · Deterministic &amp; Policy-Gated</span>
+                <span>LogisOps · Deterministic &amp; Policy-Gated</span>
               </div>
               <h3>Proactive hazard detection, auditable scoring, and capped recovery</h3>
               <p>{scenario.afterSummary}</p>
@@ -379,7 +379,7 @@ export function TransformationStory({ isAuthenticated }: { isAuthenticated: bool
                 <p>{row.painDetail}</p>
               </div>
               <div className="lp-solution-col">
-                <span className="lp-solution-tag">How Control Tower Solves It</span>
+                <span className="lp-solution-tag">How LogisOps Solves It</span>
                 <h4>{row.solutionTitle}</h4>
                 <p>{row.solutionDetail}</p>
               </div>

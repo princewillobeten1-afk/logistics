@@ -212,8 +212,8 @@ export interface WebhookEventRow {
 export const WEBHOOK_EVENTS: WebhookEventRow[] = [
   {
     event: "order.created",
-    trigger: "External order ingested and registered in Control Tower",
-    typicalErpAction: "Store Control Tower orderReference & shipmentReference on the ERP order",
+    trigger: "External order ingested and registered in LogisOps",
+    typicalErpAction: "Store LogisOps orderReference & shipmentReference on the ERP order",
   },
   {
     event: "shipment.booked",
@@ -395,7 +395,7 @@ export const INTEGRATION_RECIPES: RecipeDefinition[] = [
     systems: "ERP + WMS + TMS Master Snapshot",
     contentType: "application/json",
     summary:
-      "Send a multi-table JSON object containing warehouses, carriers, fleet, drivers, customers, inventory, and orders in one call. Control Tower automatically unwraps and processes tables in dependency order before running autonomous takeover on every order.",
+      "Send a multi-table JSON object containing warehouses, carriers, fleet, drivers, customers, inventory, and orders in one call. LogisOps automatically unwraps and processes tables in dependency order before running autonomous takeover on every order.",
     responseSample: JSON.stringify(
       {
         ok: true,
@@ -450,7 +450,7 @@ export const INTEGRATION_RECIPES: RecipeDefinition[] = [
     systems: "Samsara · Geotab · Project44 · Motive",
     contentType: "application/json",
     summary:
-      "Stream real-time GPS coordinates, speed, and refrigerated cargo temperature readings so Control Tower updates live map tracking and triggers automatic exception alerts on delays or temperature breaches.",
+      "Stream real-time GPS coordinates, speed, and refrigerated cargo temperature readings so LogisOps updates live map tracking and triggers automatic exception alerts on delays or temperature breaches.",
     responseSample: JSON.stringify(
       {
         ok: true,
@@ -674,7 +674,7 @@ const response = await fetch("${endpoint}", {
 });
 
 if (!response.ok) {
-  throw new Error(\`Control Tower ingest failed (\${response.status}): \${await response.text()}\`);
+  throw new Error(\`LogisOps ingest failed (\${response.status}): \${await response.text()}\`);
 }
 
 const result = await response.json();
@@ -694,7 +694,7 @@ const response = await fetch("${endpoint}", {
 });
 
 if (!response.ok) {
-  throw new Error(\`Control Tower ingest failed (\${response.status}): \${await response.text()}\`);
+  throw new Error(\`LogisOps ingest failed (\${response.status}): \${await response.text()}\`);
 }
 
 const result = await response.json();

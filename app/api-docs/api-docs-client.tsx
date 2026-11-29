@@ -337,7 +337,7 @@ export function ApiDocsClient({
               <p>
                 Send orders, EDI X12 204/214 payloads, telematics pings, or whole-database JSON
                 snapshots to <code className="docs-inline-code">POST /api/v1/ingest</code>, or let
-                Control Tower pull directly from a read-only PostgreSQL database or HTTPS feed.
+                LogisOps pull directly from a read-only PostgreSQL database or HTTPS feed.
               </p>
             </div>
 
@@ -347,7 +347,7 @@ export function ApiDocsClient({
                 <span>Step 3 · Verify signed callbacks</span>
               </div>
               <p>
-                Configure an HTTPS callback URL on the connector. As Control Tower plans routes,
+                Configure an HTTPS callback URL on the connector. As LogisOps plans routes,
                 assigns carriers and fleet units, and books shipments, it pushes HMAC-SHA256
                 signed status events back to your ERP or TMS.
               </p>
@@ -574,7 +574,7 @@ export function ApiDocsClient({
             <div>
               <h2>Canonical entities &amp; autonomous takeover order</h2>
               <p>
-                When a multi-table JSON object or SQL dump arrives, Control Tower automatically
+                When a multi-table JSON object or SQL dump arrives, LogisOps automatically
                 sorts records into dependency order—loading facilities, carriers, fleet, drivers,
                 and customers before planning and booking orders.
               </p>
@@ -586,7 +586,7 @@ export function ApiDocsClient({
               <thead>
                 <tr>
                   <th>Canonical Entity</th>
-                  <th>Control Tower Domain</th>
+                  <th>LogisOps Domain</th>
                   <th>Common ERP / TMS Sources</th>
                   <th>Autonomous Platform Action</th>
                 </tr>
@@ -644,7 +644,7 @@ export function ApiDocsClient({
                   <td><code className="docs-inline-code">reference</code></td>
                   <td>string (optional)</td>
                   <td>
-                    Exact Control Tower shipment reference (e.g., <code className="docs-inline-code">LG-90412</code>).
+                    Exact LogisOps shipment reference (e.g., <code className="docs-inline-code">LG-90412</code>).
                     Returns up to 1 matching shipment.
                   </td>
                 </tr>
@@ -709,7 +709,7 @@ export function ApiDocsClient({
             <div>
               <h2>Outbound webhooks &amp; signature verification</h2>
               <p>
-                Whenever Control Tower books a shipment, queues a spend approval, or syncs master
+                Whenever LogisOps books a shipment, queues a spend approval, or syncs master
                 data, it sends an HTTPS <code className="docs-inline-code">POST</code> callback to
                 your connector&apos;s configured webhook URL signed with your{" "}
                 <code className="docs-inline-code">whsec_…</code> secret.
@@ -821,7 +821,7 @@ export function ApiDocsClient({
             <div>
               <h2>Zero-config field aliases &amp; HTTP status reference</h2>
               <p>
-                Control Tower recognizes standard ERP, TMS, EDI, and e-commerce column names out of
+                LogisOps recognizes standard ERP, TMS, EDI, and e-commerce column names out of
                 the box. For proprietary column names, attach a custom{" "}
                 <code className="docs-inline-code">fieldMapping</code> dictionary on the connector
                 or test it first with <code className="docs-inline-code">POST /api/integrations/preview-map</code>.

@@ -247,7 +247,7 @@ function buildSpecialistSystemInstruction(agent: CoreAgentDefinition): string {
   const domain = getDomainById(agent.domainId);
   const subRoles = domain ? domain.subRoles.join(", ") : "";
   return [
-    `You are the "${agent.name}" (agent id: "${agent.id}") in an AI Logistics Control Tower Operations Platform.`,
+    `You are the "${agent.name}" (agent id: "${agent.id}") in LogisOps, an AI Logistics Operations Platform.`,
     domain ? `Domain: #${domain.number} ${domain.name} (${subRoles}).` : "",
     `Primary Role: ${agent.primaryRole}`,
     `Core Capabilities: ${agent.capabilities.join("; ")}.`,
@@ -538,7 +538,7 @@ export async function runShipmentAssistantWithGemini({
   }>({
     thinkingDepth: "LOW",
     systemInstruction: [
-      "You are the Shipment Management & Exception Copilot inside the Control Tower shipment detail view.",
+      "You are the Shipment Management & Exception Copilot inside the LogisOps shipment detail view.",
       "Answer operator questions concisely and accurately using the shipment record, state events, legs, carrier quotes, and open exceptions.",
       "You are read-only: explain clearly and suggest the single best next operational step.",
       "Never fabricate quotes, events, or carrier names.",

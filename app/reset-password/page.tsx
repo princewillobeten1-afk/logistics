@@ -1,7 +1,8 @@
+import Image from "next/image";
 import Link from "next/link";
 import { ResetPasswordForm } from "./form";
 
-export const metadata = { title: "Set a new password · Control Tower" };
+export const metadata = { title: "Set a new password · LogisOps" };
 
 export default async function ResetPasswordPage({
   searchParams,
@@ -16,7 +17,19 @@ export default async function ResetPasswordPage({
       <div className="auth-shell">
         <aside className="auth-showcase" aria-label="Security notice">
           <div className="auth-showcase-head">
-            <span>Control Tower</span>
+            <div className="lp-auth-logo-lock">
+              <span className="lp-brand-mark lp-brand-mark-sm">
+                <Image
+                  src="/images/landing/logisops-logo.jpg"
+                  alt="LogisOps logo"
+                  width={26}
+                  height={26}
+                  className="lp-brand-mark-img"
+                  referrerPolicy="no-referrer"
+                />
+              </span>
+              <span>LogisOps</span>
+            </div>
             <h2>Choose a New Password</h2>
             <p>
               Use a strong passphrase of at least 10 characters. All active
@@ -27,7 +40,24 @@ export default async function ResetPasswordPage({
 
         <div className="auth-card">
           <div className="auth-brand">
-            <span>Control Tower</span>
+            <div className="lp-auth-brand-row">
+              <div className="lp-auth-logo-lock">
+                <span className="lp-brand-mark lp-brand-mark-sm">
+                  <Image
+                    src="/images/landing/logisops-logo.jpg"
+                    alt="LogisOps logo"
+                    width={24}
+                    height={24}
+                    className="lp-brand-mark-img"
+                    referrerPolicy="no-referrer"
+                  />
+                </span>
+                <span>LogisOps</span>
+              </div>
+              <Link href="/" className="auth-link">
+                ← Back to overview
+              </Link>
+            </div>
             <h1>Set a new password</h1>
           </div>
           {cleanToken ? (

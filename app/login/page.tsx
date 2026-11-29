@@ -6,7 +6,7 @@ import { sanitizeAuthRedirectTarget } from "@/lib/request-origin";
 import { LoginForm } from "./form";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Sign in · Control Tower" };
+export const metadata = { title: "Sign in · LogisOps" };
 
 export default async function LoginPage({
   searchParams,
@@ -30,15 +30,15 @@ export default async function LoginPage({
             <div className="lp-auth-logo-lock">
               <span className="lp-brand-mark lp-brand-mark-sm">
                 <Image
-                  src="/images/landing/control-tower-logo.jpg"
-                  alt="Control Tower logo"
+                  src="/images/landing/logisops-logo.jpg"
+                  alt="LogisOps logo"
                   width={26}
                   height={26}
                   className="lp-brand-mark-img"
                   referrerPolicy="no-referrer"
                 />
               </span>
-              <span>Control Tower</span>
+              <span>LogisOps</span>
             </div>
             <h2>Autonomous Logistics Operations</h2>
             <p>
@@ -81,15 +81,15 @@ export default async function LoginPage({
               <div className="lp-auth-logo-lock">
                 <span className="lp-brand-mark lp-brand-mark-sm">
                   <Image
-                    src="/images/landing/control-tower-logo.jpg"
-                    alt="Control Tower logo"
+                    src="/images/landing/logisops-logo.jpg"
+                    alt="LogisOps logo"
                     width={24}
                     height={24}
                     className="lp-brand-mark-img"
                     referrerPolicy="no-referrer"
                   />
                 </span>
-                <span>Control Tower</span>
+                <span>LogisOps</span>
               </div>
               <Link href="/" className="auth-link">
                 ← Back to overview
