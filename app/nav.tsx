@@ -22,6 +22,7 @@ import {
   Menu,
   MessageSquare,
   Package,
+  PhoneCall,
   Plug,
   RotateCcw,
   Route,
@@ -30,6 +31,7 @@ import {
   Ship,
   SlidersHorizontal,
   Truck,
+  User,
   Users,
   Warehouse,
   X,
@@ -46,6 +48,7 @@ const ICONS: Record<string, ReactNode> = {
   "/returns": <RotateCcw size={15} strokeWidth={1.75} aria-hidden="true" />,
   "/exceptions": <AlertTriangle size={15} strokeWidth={1.75} aria-hidden="true" />,
   "/approvals": <ShieldCheck size={15} strokeWidth={1.75} aria-hidden="true" />,
+  "/voice-agent": <PhoneCall size={15} strokeWidth={1.75} aria-hidden="true" />,
   "/carriers": <Ship size={15} strokeWidth={1.75} aria-hidden="true" />,
   "/fleet": <Truck size={15} strokeWidth={1.75} aria-hidden="true" />,
   "/warehouses": <Warehouse size={15} strokeWidth={1.75} aria-hidden="true" />,
@@ -59,6 +62,7 @@ const ICONS: Record<string, ReactNode> = {
   "/queue": <Layers size={15} strokeWidth={1.75} aria-hidden="true" />,
   "/integrations": <Plug size={15} strokeWidth={1.75} aria-hidden="true" />,
   "/api-docs": <BookOpen size={15} strokeWidth={1.75} aria-hidden="true" />,
+  "/profile": <User size={15} strokeWidth={1.75} aria-hidden="true" />,
   "/settings": <Settings size={15} strokeWidth={1.75} aria-hidden="true" />,
 };
 
@@ -77,6 +81,7 @@ const SECTIONS: { group: string; defaultOpen: boolean; items: { href: string; la
       { href: "/returns", label: "Returns & RMA" },
       { href: "/exceptions", label: "Exceptions" },
       { href: "/approvals", label: "Approvals" },
+      { href: "/voice-agent", label: "Voice Agent" },
     ],
   },
   {
@@ -93,8 +98,8 @@ const SECTIONS: { group: string; defaultOpen: boolean; items: { href: string; la
     defaultOpen: false,
     items: [
       { href: "/customers", label: "Customers" },
-      { href: "/support", label: "Support inbox" },
-      { href: "/track", label: "Customer support" },
+      { href: "/support", label: "Customer Support Hub" },
+      { href: "/track", label: "Customer Portal Preview" },
     ],
   },
   {
@@ -114,6 +119,7 @@ const SECTIONS: { group: string; defaultOpen: boolean; items: { href: string; la
       { href: "/api-docs", label: "API Docs" },
       { href: "/activity", label: "Activity" },
       { href: "/queue", label: "Work queue" },
+      { href: "/profile", label: "Profile" },
       { href: "/settings", label: "Settings" },
     ],
   },

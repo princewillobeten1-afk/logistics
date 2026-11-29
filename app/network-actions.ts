@@ -79,6 +79,7 @@ function revalidateNetworkPaths() {
   revalidatePath("/warehouses");
   revalidatePath("/fleet");
   revalidatePath("/customers");
+  revalidatePath("/profile");
   revalidatePath("/map");
   revalidatePath("/planning");
   revalidatePath("/");
@@ -426,6 +427,111 @@ export async function createCustomerAction(input: {
     return { ok: true, message: `Customer ${code} (${name}) saved.` };
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : "Could not add customer." };
+  }
+}
+
+export async function updateCustomerProfileAction(input: {
+  id: string;
+  code: string;
+  name: string;
+  slaHours: number | null;
+  paymentTerms: string;
+  defaultCurrency: string;
+  active: boolean;
+  contacts: Array<{
+    name?: string;
+    email?: string;
+    phone?: string;
+    role?: string;
+  }>;
+}): Promise<ActionResult> {
+  const user = await requireUser();
+  if (!may(user.role, "EDIT_SHIPMENT")) {
+    return { ok: false, message: "Your role cannot modify customer profiles." };
+  }
+
+  const id = input.id.trim();
+  const code = input.code.trim().toUpperCase();
+  const name = input.name.trim();
+  if (!id || !code || !name) {
+    return { ok: false, message: "Customer ID, code, and company name are required." };
+  }
+
+  const sla =
+    input.slaHours !== null && Number.isFinite(input.slaHours) && input.slaHours > 0
+      ? Math.min(8760, Math.round(input.slaHours))
+      : null;
+  const paymentTerms = input.paymentTerms.trim().slice(0, 60) || "Net 30";
+  const defaultCurrency =
+    input.defaultCurrency.trim().toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3) || "NGN";
+  const active = Boolean(input.active);
+
+  const sanitizedContacts = (Array.isArray(input.contacts) ? input.contacts : [])
+    .map((c) => ({
+      name: typeof c.name === "string" ? c.name.trim().slice(0, 120) : "",
+      email: typeof c.email === "string" ? c.email.trim().slice(0, 160) : "",
+      phone: typeof c.phone === "string" ? c.phone.trim().slice(0, 60) : "",
+      role: typeof c.role === "string" ? c.role.trim().slice(0, 40) : "",
+    }))
+    .filter((c) => c.name || c.email || c.phone)
+    .map((c) => ({
+      ...(c.name ? { name: c.name } : {}),
+      ...(c.email ? { email: c.email } : {}),
+      ...(c.phone ? { phone: c.phone } : {}),
+      ...(c.role ? { role: c.role } : {}),
+    }))
+    .slice(0, 12);
+
+  try {
+    const updated = await query<{ id: string }>(
+      `UPDATE customers
+          SET name = $1,
+              sla_hours = $2,
+              payment_terms = $3,
+              default_currency = $4,
+              contacts = $5::jsonb,
+              active = $6
+        WHERE id = $7
+        RETURNING id`,
+      [
+        name,
+        sla,
+        paymentTerms,
+        defaultCurrency,
+        JSON.stringify(sanitizedContacts),
+        active,
+        id,
+      ],
+    );
+
+    if (updated.length === 0) {
+      return { ok: false, message: "Customer profile was not found in this workspace." };
+    }
+
+    await recordAudit({
+      actor: user.email,
+      actorType: "USER",
+      action: "CUSTOMER_PROFILE_UPDATED",
+      orgId: user.orgId,
+      entityType: `customer:${code}`,
+      after: {
+        name,
+        slaHours: sla,
+        paymentTerms,
+        defaultCurrency,
+        active,
+        contactsCount: sanitizedContacts.length,
+      },
+    });
+
+    revalidateNetworkPaths();
+    revalidatePath(`/customers/${encodeURIComponent(code)}`);
+    return { ok: true, message: `Updated ${code} (${name}) profile.` };
+  } catch (error) {
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : "Could not update customer profile.",
+    };
   }
 }
 

@@ -99,12 +99,30 @@ type LocalRateLimitRow = {
   expires_at_ms: number;
 };
 
+type LocalPlatformTicket = {
+  id: string;
+  ticket_ref: string;
+  status: string;
+  category: string;
+  priority: string;
+  contact_name: string | null;
+  contact_email: string;
+  org_id: string | null;
+  org_name: string | null;
+  user_id: string | null;
+  page_path: string;
+  summary: string;
+  transcript: Array<{ role: string; text: string; at?: string }>;
+  created_at: Date;
+};
+
 type LocalStore = {
   orgs: LocalOrg[];
   users: LocalUser[];
   sessions: LocalSession[];
   resets: LocalReset[];
   invitations: LocalInvitation[];
+  platformSupportTickets: LocalPlatformTicket[];
   tacticsByOrg: Record<string, Record<string, unknown>>;
   configsByOrg: Record<string, Record<string, unknown>>;
   thirdPartyClientsByOrg: Record<string, Array<Record<string, unknown>>>;
@@ -207,6 +225,13 @@ function reviveLocalStore(raw: unknown): LocalStore {
           created_at: new Date(inv.created_at),
         }))
       : [],
+    platformSupportTickets: Array.isArray(parsed.platformSupportTickets)
+      ? parsed.platformSupportTickets.map((t) => ({
+          ...t,
+          transcript: Array.isArray(t.transcript) ? t.transcript : [],
+          created_at: new Date(t.created_at),
+        }))
+      : [],
     tacticsByOrg:
       parsed.tacticsByOrg && typeof parsed.tacticsByOrg === "object"
         ? parsed.tacticsByOrg
@@ -278,6 +303,7 @@ function getLocalStore(): LocalStore {
       sessions: [],
       resets: [],
       invitations: [],
+      platformSupportTickets: [],
       tacticsByOrg: {},
       configsByOrg: {},
       thirdPartyClientsByOrg: {},
@@ -417,6 +443,10 @@ function localQuery(
     const orgId = String(params[params.length - 1] ?? "");
     const org = store.orgs.find((o) => o.id === orgId);
     if (!org) return ok([], 0);
+    if (/^\s*UPDATE organisations\s+SET\s+name\s*=\s*\$1/i.test(sql)) {
+      const nextName = String(params[0] ?? "").trim();
+      if (nextName) org.name = nextName;
+    }
     if (/webhook_token\s*=\s*\$1/i.test(sql)) {
       org.webhook_token = params[0] != null ? String(params[0]) : org.webhook_token;
     }
@@ -548,6 +578,38 @@ function localQuery(
         created_at: u.created_at ?? new Date(),
       }));
     return ok(members as unknown as Record<string, unknown>[]);
+  }
+
+  if (/FROM users\s+WHERE id = \$1 AND org_id = \$2/i.test(sql)) {
+    const userId = String(params[0] ?? "");
+    const orgId = String(params[1] ?? "");
+    const user = store.users.find((u) => u.id === userId && u.org_id === orgId);
+    if (!user) return ok([]);
+    return ok([
+      {
+        id: user.id,
+        org_id: user.org_id,
+        email: user.email,
+        name: user.name,
+        role: user.role,
+        active: user.active,
+        departments: user.departments ?? [],
+        branch_codes: user.branch_codes ?? [],
+        last_login_at: user.last_login_at,
+        created_at: user.created_at ?? new Date(),
+      } as unknown as Record<string, unknown>,
+    ]);
+  }
+
+  if (/UPDATE users SET name = \$1\s+WHERE id = \$2 AND org_id = \$3/i.test(sql)) {
+    const nextName = params[0] != null ? String(params[0]).trim() : null;
+    const userId = String(params[1] ?? "");
+    const orgId = String(params[2] ?? "");
+    const user = store.users.find((u) => u.id === userId && u.org_id === orgId);
+    if (!user) return ok([], 0);
+    user.name = nextName || null;
+    saveLocalStore(store);
+    return ok([user as unknown as Record<string, unknown>], 1);
   }
 
   if (/UPDATE users SET role = \$1/i.test(sql)) {
@@ -729,6 +791,60 @@ function localQuery(
       }
     }
     return ok([]);
+  }
+
+  // Platform-level support escalation tickets (system-level, separate from tenant customer inbox)
+  if (/INSERT\s+INTO\s+platform_support_tickets/i.test(sql)) {
+    let parsedTranscript: Array<{ role: string; text: string; at?: string }> = [];
+    const rawT = params[10];
+    if (typeof rawT === "string") {
+      try {
+        const arr = JSON.parse(rawT);
+        if (Array.isArray(arr)) parsedTranscript = arr;
+      } catch {
+        parsedTranscript = [];
+      }
+    } else if (Array.isArray(rawT)) {
+      parsedTranscript = rawT;
+    }
+
+    const row: LocalPlatformTicket = {
+      id: randomUUID(),
+      ticket_ref: String(params[0] ?? ""),
+      status: String(params[1] ?? "OPEN"),
+      category: String(params[2] ?? "GENERAL"),
+      priority: String(params[3] ?? "NORMAL"),
+      contact_name: params[4] != null ? String(params[4]) : null,
+      contact_email: String(params[5] ?? ""),
+      org_id: params[6] != null ? String(params[6]) : null,
+      org_name: params[7] != null ? String(params[7]) : null,
+      user_id: params[8] != null ? String(params[8]) : null,
+      page_path: String(params[9] ?? "/"),
+      summary: String(params[11] ?? ""),
+      transcript: parsedTranscript,
+      created_at: new Date(),
+    };
+    store.platformSupportTickets.unshift(row);
+    if (store.platformSupportTickets.length > 500) {
+      store.platformSupportTickets = store.platformSupportTickets.slice(0, 500);
+    }
+    saveLocalStore(store);
+    return ok([row as unknown as Record<string, unknown>], 1);
+  }
+
+  if (/FROM\s+platform_support_tickets\b/i.test(sql)) {
+    const userId = params[0] != null ? String(params[0]) : null;
+    const orgId = params[1] != null ? String(params[1]) : null;
+    const limit = Math.max(1, Math.min(Number(params[2] ?? 10), 50));
+    const rows = store.platformSupportTickets
+      .filter((t) => {
+        if (userId && t.user_id === userId) return true;
+        if (orgId && t.org_id === orgId) return true;
+        return false;
+      })
+      .sort((a, b) => b.created_at.getTime() - a.created_at.getTime())
+      .slice(0, limit);
+    return ok(rows as unknown as Record<string, unknown>[]);
   }
 
   // DDL no-ops in local store mode
@@ -993,6 +1109,277 @@ function localQuery(
     found.updated_at = new Date();
     saveLocalStore(store);
     return ok([found], 1);
+  }
+
+  // Tenant-scoped Supply Chain Voice Agent: voice_calls, voice_automation_rules, twilio_voice_configs
+  if (/FROM voice_calls\b/i.test(sql)) {
+    let rows = [...seed.voiceCalls];
+    if (/WHERE id = \$1\b/i.test(sql)) {
+      const id = String(params[0] ?? "");
+      rows = rows.filter((c) => c.id === id);
+    } else if (/WHERE twilio_call_sid = \$1\b/i.test(sql)) {
+      const sid = String(params[0] ?? "");
+      rows = rows.filter((c) => c.twilio_call_sid === sid);
+    } else {
+      rows.sort((a, b) => b.created_at.getTime() - a.created_at.getTime());
+      const limitMatch = sql.match(/LIMIT\s+\$(\d+)/i);
+      const limitVal = limitMatch
+        ? Number(params[Number(limitMatch[1]) - 1] ?? 100)
+        : 100;
+      rows = rows.slice(0, Math.max(1, Math.min(limitVal, 250)));
+    }
+    return ok(rows as unknown as Record<string, unknown>[]);
+  }
+
+  if (/INSERT INTO voice_calls\b/i.test(sql)) {
+    const parseJsonArr = <T,>(raw: unknown): T[] => {
+      if (Array.isArray(raw)) return raw as T[];
+      if (typeof raw === "string") {
+        try {
+          const parsed = JSON.parse(raw);
+          return Array.isArray(parsed) ? (parsed as T[]) : [];
+        } catch {
+          return [];
+        }
+      }
+      return [];
+    };
+    const parseJsonObj = (raw: unknown): Record<string, unknown> | null => {
+      if (!raw) return null;
+      if (typeof raw === "string") {
+        try {
+          const parsed = JSON.parse(raw);
+          return parsed && typeof parsed === "object"
+            ? (parsed as Record<string, unknown>)
+            : null;
+        } catch {
+          return null;
+        }
+      }
+      return typeof raw === "object" ? (raw as Record<string, unknown>) : null;
+    };
+    const now = new Date();
+    const rec = {
+      id: String(params[0] ?? `vc-${randomUUID().slice(0, 10)}`),
+      org_id: scopedOrgId,
+      direction: (String(params[1] ?? "OUTBOUND").toUpperCase() === "INBOUND"
+        ? "INBOUND"
+        : "OUTBOUND") as "INBOUND" | "OUTBOUND",
+      party_role: String(params[2] ?? "WAREHOUSE").toUpperCase() as
+        | "WAREHOUSE"
+        | "SUPPLIER"
+        | "CUSTOMER"
+        | "CARRIER"
+        | "DRIVER",
+      counterparty_name: String(params[3] ?? "Counterparty"),
+      phone_number: params[4] != null ? String(params[4]) : null,
+      shipment_id: params[5] != null ? String(params[5]) : null,
+      shipment_reference: params[6] != null ? String(params[6]) : null,
+      warehouse_code: params[7] != null ? String(params[7]) : null,
+      objective: String(params[8] ?? ""),
+      trigger_source: String(params[9] ?? "MANUAL").toUpperCase() as
+        | "MANUAL"
+        | "AGENT_AUTO"
+        | "INBOUND_TWILIO"
+        | "STUDIO",
+      rule_key: params[10] != null ? String(params[10]) : null,
+      policy_gate: String(params[11] ?? "AUTO_APPROVED").toUpperCase() as
+        | "AUTO_APPROVED"
+        | "PENDING_APPROVAL"
+        | "APPROVED"
+        | "REJECTED",
+      policy_reason: params[12] != null ? String(params[12]) : null,
+      approval_id: params[13] != null ? String(params[13]) : null,
+      status: String(params[14] ?? "QUEUED").toUpperCase() as
+        | "QUEUED"
+        | "AWAITING_APPROVAL"
+        | "DIALING"
+        | "IN_PROGRESS"
+        | "COMPLETED"
+        | "FAILED"
+        | "REJECTED",
+      transport: (String(params[15] ?? "LIVE_STUDIO").toUpperCase() === "TWILIO_PSTN"
+        ? "TWILIO_PSTN"
+        : "LIVE_STUDIO") as "TWILIO_PSTN" | "LIVE_STUDIO",
+      twilio_call_sid: params[16] != null ? String(params[16]) : null,
+      voice_name: String(params[17] ?? "Zephyr"),
+      duration_sec: Number(params[18] ?? 0) || 0,
+      transcript: parseJsonArr<{ speaker: string; text: string; at: string }>(params[19]),
+      outcome: parseJsonObj(params[20]),
+      applied_updates: parseJsonArr<string>(params[21]),
+      follow_up_agents: parseJsonArr<string>(params[22]),
+      created_by: params[23] != null ? String(params[23]) : null,
+      decided_by: null,
+      created_at: now,
+      updated_at: now,
+      completed_at: null,
+    };
+    seed.voiceCalls.unshift(rec);
+    if (seed.voiceCalls.length > 300) {
+      seed.voiceCalls = seed.voiceCalls.slice(0, 300);
+    }
+    saveLocalStore(store);
+    return ok([rec as unknown as Record<string, unknown>], 1);
+  }
+
+  if (/UPDATE voice_calls\b/i.test(sql)) {
+    const id = String(params[0] ?? "");
+    const existing = seed.voiceCalls.find((c) => c.id === id);
+    if (!existing) return ok([], 0);
+    const patchRaw = params[1];
+    let patch: Record<string, unknown> = {};
+    if (typeof patchRaw === "string") {
+      try {
+        patch = JSON.parse(patchRaw) as Record<string, unknown>;
+      } catch {
+        patch = {};
+      }
+    } else if (patchRaw && typeof patchRaw === "object") {
+      patch = patchRaw as Record<string, unknown>;
+    }
+    if (typeof patch.status === "string") {
+      existing.status = patch.status as typeof existing.status;
+    }
+    if (typeof patch.policy_gate === "string") {
+      existing.policy_gate = patch.policy_gate as typeof existing.policy_gate;
+    }
+    if (typeof patch.policy_reason === "string" || patch.policy_reason === null) {
+      existing.policy_reason = patch.policy_reason as string | null;
+    }
+    if (typeof patch.approval_id === "string" || patch.approval_id === null) {
+      existing.approval_id = patch.approval_id as string | null;
+    }
+    if (typeof patch.transport === "string") {
+      existing.transport = patch.transport as typeof existing.transport;
+    }
+    if (typeof patch.twilio_call_sid === "string" || patch.twilio_call_sid === null) {
+      existing.twilio_call_sid = patch.twilio_call_sid as string | null;
+    }
+    if (typeof patch.duration_sec === "number" && Number.isFinite(patch.duration_sec)) {
+      existing.duration_sec = Math.max(0, Math.round(patch.duration_sec));
+    }
+    if (Array.isArray(patch.transcript)) {
+      existing.transcript = patch.transcript as typeof existing.transcript;
+    }
+    if (patch.outcome !== undefined) {
+      existing.outcome =
+        patch.outcome && typeof patch.outcome === "object"
+          ? (patch.outcome as Record<string, unknown>)
+          : null;
+    }
+    if (Array.isArray(patch.applied_updates)) {
+      existing.applied_updates = patch.applied_updates.map(String);
+    }
+    if (Array.isArray(patch.follow_up_agents)) {
+      existing.follow_up_agents = patch.follow_up_agents.map(String);
+    }
+    if (typeof patch.decided_by === "string" || patch.decided_by === null) {
+      existing.decided_by = patch.decided_by as string | null;
+    }
+    if (typeof patch.objective === "string") {
+      existing.objective = patch.objective;
+    }
+    if (patch.completed_at) {
+      existing.completed_at = new Date(String(patch.completed_at));
+    }
+    existing.updated_at = new Date();
+    saveLocalStore(store);
+    return ok([existing as unknown as Record<string, unknown>], 1);
+  }
+
+  if (/FROM voice_automation_rules\b/i.test(sql)) {
+    const rows = [...seed.voiceRules].sort((a, b) => a.name.localeCompare(b.name));
+    return ok(rows as unknown as Record<string, unknown>[]);
+  }
+
+  if (/INSERT INTO voice_automation_rules\b/i.test(sql)) {
+    const ruleKey = String(params[0] ?? "");
+    const now = new Date();
+    const existingIdx = seed.voiceRules.findIndex((r) => r.rule_key === ruleKey);
+    const rec = {
+      id: existingIdx >= 0 ? seed.voiceRules[existingIdx].id : `vr-${randomUUID().slice(0, 8)}`,
+      org_id: scopedOrgId,
+      rule_key: ruleKey,
+      name: String(params[1] ?? ""),
+      description: String(params[2] ?? ""),
+      party_role: String(params[3] ?? "WAREHOUSE").toUpperCase() as
+        | "WAREHOUSE"
+        | "SUPPLIER"
+        | "CUSTOMER"
+        | "CARRIER"
+        | "DRIVER",
+      trigger_event: String(params[4] ?? ""),
+      autonomy_mode: (String(params[5] ?? "AUTO_CALL").toUpperCase() === "REQUIRE_APPROVAL"
+        ? "REQUIRE_APPROVAL"
+        : "AUTO_CALL") as "AUTO_CALL" | "REQUIRE_APPROVAL",
+      enabled: params[6] !== false,
+      script_focus: String(params[7] ?? ""),
+      updated_at: now,
+    };
+    if (existingIdx >= 0) {
+      seed.voiceRules[existingIdx] = rec;
+    } else {
+      seed.voiceRules.push(rec);
+    }
+    saveLocalStore(store);
+    return ok([rec as unknown as Record<string, unknown>], 1);
+  }
+
+  if (/UPDATE voice_automation_rules\b/i.test(sql)) {
+    const ruleKey = String(params[0] ?? "");
+    const found = seed.voiceRules.find((r) => r.rule_key === ruleKey);
+    if (!found) return ok([], 0);
+    if (typeof params[1] === "boolean") found.enabled = params[1];
+    if (typeof params[2] === "string") {
+      found.autonomy_mode =
+        params[2].toUpperCase() === "REQUIRE_APPROVAL" ? "REQUIRE_APPROVAL" : "AUTO_CALL";
+    }
+    if (typeof params[3] === "string" && params[3].trim()) {
+      found.script_focus = params[3].trim();
+    }
+    found.updated_at = new Date();
+    saveLocalStore(store);
+    return ok([found as unknown as Record<string, unknown>], 1);
+  }
+
+  if (/FROM twilio_voice_configs\b/i.test(sql)) {
+    return seed.twilioVoiceConfig
+      ? ok([seed.twilioVoiceConfig as unknown as Record<string, unknown>])
+      : ok([]);
+  }
+
+  if (/INSERT INTO twilio_voice_configs\b/i.test(sql)) {
+    const rec = {
+      org_id: scopedOrgId,
+      account_sid: params[0] != null ? String(params[0]) : null,
+      auth_token_sealed: params[1] != null ? String(params[1]) : null,
+      from_number: params[2] != null ? String(params[2]) : null,
+      default_voice: String(params[3] ?? "Zephyr"),
+      enabled: Boolean(params[4]),
+      updated_at: new Date(),
+    };
+    seed.twilioVoiceConfig = rec;
+    saveLocalStore(store);
+    return ok([rec as unknown as Record<string, unknown>], 1);
+  }
+
+  if (/DELETE FROM twilio_voice_configs\b/i.test(sql)) {
+    seed.twilioVoiceConfig = null;
+    saveLocalStore(store);
+    return ok([], 1);
+  }
+
+  if (/UPDATE approvals SET state = \$1, decided_by = \$2, decided_at = now\(\) WHERE id = \$3/i.test(sql)) {
+    const nextState = String(params[0] ?? "APPROVED") as "APPROVED" | "REJECTED";
+    const decidedBy = String(params[1] ?? "operator");
+    const appId = String(params[2] ?? "");
+    const app = seed.approvals.find((a) => a.id === appId && a.state === "PENDING");
+    if (!app) return ok([], 0);
+    app.state = nextState;
+    app.decided_by = decidedBy;
+    app.decided_at = new Date();
+    saveLocalStore(store);
+    return ok([{ id: app.id, state: app.state }], 1);
   }
 
   // Tenant-scoped workspace business configuration & feature entitlements
@@ -2339,6 +2726,23 @@ function localQuery(
   }
 
   // 21. Orders, Documents, Customs, Exceptions
+  if (/FROM orders o[\s\S]*WHERE o\.customer_id = \$1/i.test(sql)) {
+    const custId = String(params[0] ?? "");
+    const limit = Number(params[1] ?? 20);
+    const cust = seed.customers.find((c) => c.id === custId);
+    if (!cust) return ok([]);
+    const codeUpper = cust.code.toUpperCase();
+    const nameLower = cust.name.toLowerCase();
+    const matched = seed.orders
+      .filter(
+        (o) =>
+          o.customer.toLowerCase() === nameLower ||
+          o.customer.toUpperCase() === codeUpper,
+      )
+      .slice(0, limit);
+    return ok(matched as unknown as Record<string, unknown>[]);
+  }
+
   if (/FROM orders o/i.test(sql)) {
     return ok(seed.orders as unknown as Record<string, unknown>[]);
   }
@@ -2876,6 +3280,32 @@ function localQuery(
     return ok([], 0);
   }
 
+  if (/UPDATE\s+channel_connections\s+SET\s+config\s*=\s*\$1/i.test(sql)) {
+    let nextConfig: Record<string, unknown> = {};
+    if (typeof params[0] === "string") {
+      try {
+        nextConfig = JSON.parse(params[0]) as Record<string, unknown>;
+      } catch {
+        nextConfig = {};
+      }
+    } else if (params[0] && typeof params[0] === "object") {
+      nextConfig = params[0] as Record<string, unknown>;
+    }
+    const nextEnabled = Boolean(params[1]);
+    const chName = extractWhereChannel(sql, params) || String(params[2] ?? "WIDGET").toUpperCase();
+    const ch = seed.channels.find((c) => c.channel === chName);
+    if (ch) {
+      ch.config = { ...(ch.config ?? {}), ...nextConfig };
+      ch.state = "VERIFIED";
+      ch.verified_at = ch.verified_at ?? new Date();
+      ch.last_error = null;
+      ch.enabled = nextEnabled;
+      saveLocalStore(store);
+      return ok([sanitizeChannelForDashboard(ch) as unknown as Record<string, unknown>], 1);
+    }
+    return ok([], 0);
+  }
+
   if (/UPDATE\s+channel_connections\s+SET\s+credentials\s*=\s*\$1/i.test(sql)) {
     const rawCreds = params[0];
     const credStr =
@@ -3332,6 +3762,38 @@ function localQuery(
     seed.customers.unshift(rec);
     saveLocalStore(store);
     return ok([{ id: rec.id, code: rec.code, name: rec.name }], 1);
+  }
+
+  if (/UPDATE customers\s+SET/i.test(sql)) {
+    const name = String(params[0] ?? "").trim();
+    const slaHours = params[1] != null && Number.isFinite(Number(params[1])) ? Number(params[1]) : null;
+    const paymentTerms = params[2] != null ? String(params[2]).trim() || null : null;
+    const defaultCurrency = String(params[3] ?? "NGN").trim().toUpperCase() || "NGN";
+    let contacts: { name?: string; email?: string; phone?: string; role?: string }[] = [];
+    if (typeof params[4] === "string") {
+      try {
+        const parsed = JSON.parse(params[4]);
+        if (Array.isArray(parsed)) contacts = parsed;
+      } catch {
+        // ignore
+      }
+    } else if (Array.isArray(params[4])) {
+      contacts = params[4] as { name?: string; email?: string; phone?: string; role?: string }[];
+    }
+    const active = params[5] !== undefined ? Boolean(params[5]) : true;
+    const idOrCode = String(params[6] ?? "");
+    const existing = seed.customers.find(
+      (c) => c.id === idOrCode || c.code.toUpperCase() === idOrCode.toUpperCase(),
+    );
+    if (!existing) return ok([], 0);
+    if (name) existing.name = name;
+    existing.sla_hours = slaHours;
+    existing.payment_terms = paymentTerms;
+    existing.default_currency = defaultCurrency;
+    existing.contacts = contacts;
+    existing.active = active;
+    saveLocalStore(store);
+    return ok([{ id: existing.id, code: existing.code, name: existing.name }], 1);
   }
 
   if (/INSERT INTO locations/i.test(sql)) {
@@ -4396,6 +4858,7 @@ export function resetLocalStoreForTests(): void {
     sessions: [],
     resets: [],
     invitations: [],
+    platformSupportTickets: [],
     tacticsByOrg: {},
     configsByOrg: {},
     thirdPartyClientsByOrg: {},

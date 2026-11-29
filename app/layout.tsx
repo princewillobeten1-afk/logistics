@@ -6,7 +6,7 @@ import { NavShell } from "@/app/nav";
 import { AccountBar } from "@/app/account-bar";
 import { TopBar } from "@/app/top-bar";
 import { MapsQuotaBanner } from "@/components/maps-quota-banner";
-import { CustomerSupportWidget } from "@/components/customer-support-widget";
+import { LogisOpsHelpWidget } from "@/components/logisops-help-widget";
 import { MotionProvider } from "@/components/motion-provider";
 import { OnboardingModal } from "@/components/onboarding-modal";
 import { currentUser, requireUser } from "@/lib/auth";
@@ -83,6 +83,7 @@ export default async function RootLayout({
         <MotionProvider>
           <MapsQuotaBanner />
           {children}
+          <LogisOpsHelpWidget user={null} />
         </MotionProvider>
       </body>
     </html>
@@ -137,7 +138,14 @@ export default async function RootLayout({
               </main>
             </div>
           </div>
-          <CustomerSupportWidget />
+          <LogisOpsHelpWidget
+            user={{
+              name: user.name,
+              email: user.email,
+              orgName: user.orgName,
+              role: user.role,
+            }}
+          />
           <OnboardingModal
             userId={user.id}
             userName={user.name}

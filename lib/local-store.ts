@@ -434,6 +434,69 @@ export interface IntegrationEventRecord {
   created_at: Date;
 }
 
+export interface VoiceCallRecord {
+  id: string;
+  org_id: string;
+  direction: "INBOUND" | "OUTBOUND";
+  party_role: "WAREHOUSE" | "SUPPLIER" | "CUSTOMER" | "CARRIER" | "DRIVER";
+  counterparty_name: string;
+  phone_number: string | null;
+  shipment_id: string | null;
+  shipment_reference: string | null;
+  warehouse_code: string | null;
+  objective: string;
+  trigger_source: "MANUAL" | "AGENT_AUTO" | "INBOUND_TWILIO" | "STUDIO";
+  rule_key: string | null;
+  policy_gate: "AUTO_APPROVED" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED";
+  policy_reason: string | null;
+  approval_id: string | null;
+  status:
+    | "QUEUED"
+    | "AWAITING_APPROVAL"
+    | "DIALING"
+    | "IN_PROGRESS"
+    | "COMPLETED"
+    | "FAILED"
+    | "REJECTED";
+  transport: "TWILIO_PSTN" | "LIVE_STUDIO";
+  twilio_call_sid: string | null;
+  voice_name: string;
+  duration_sec: number;
+  transcript: Array<{ speaker: string; text: string; at: string }>;
+  outcome: Record<string, unknown> | null;
+  applied_updates: string[];
+  follow_up_agents: string[];
+  created_by: string | null;
+  decided_by: string | null;
+  created_at: Date;
+  updated_at: Date;
+  completed_at: Date | null;
+}
+
+export interface VoiceAutomationRuleRecord {
+  id: string;
+  org_id: string;
+  rule_key: string;
+  name: string;
+  description: string;
+  party_role: "WAREHOUSE" | "SUPPLIER" | "CUSTOMER" | "CARRIER" | "DRIVER";
+  trigger_event: string;
+  autonomy_mode: "AUTO_CALL" | "REQUIRE_APPROVAL";
+  enabled: boolean;
+  script_focus: string;
+  updated_at: Date;
+}
+
+export interface TwilioVoiceConfigRecord {
+  org_id: string;
+  account_sid: string | null;
+  auth_token_sealed: string | null;
+  from_number: string | null;
+  default_voice: string;
+  enabled: boolean;
+  updated_at: Date;
+}
+
 export interface OperationalState {
   locations: LocationRecord[];
   warehouses: WarehouseRecord[];
@@ -466,6 +529,9 @@ export interface OperationalState {
   migrations: MigrationRecord[];
   integrationConnectors: IntegrationConnectorRecord[];
   integrationEvents: IntegrationEventRecord[];
+  voiceCalls: VoiceCallRecord[];
+  voiceRules: VoiceAutomationRuleRecord[];
+  twilioVoiceConfig: TwilioVoiceConfigRecord | null;
 }
 
 function defaultChannelSlots(): ChannelConnectionRecord[] {
@@ -550,6 +616,9 @@ export function createEmptyOperationalState(): OperationalState {
     migrations: [],
     integrationConnectors: [],
     integrationEvents: [],
+    voiceCalls: [],
+    voiceRules: [],
+    twilioVoiceConfig: null,
   };
 }
 
@@ -693,5 +762,28 @@ export function reviveOperationalStateDates(
           created_at: new Date(e.created_at),
         }))
       : [],
+    voiceCalls: Array.isArray(raw.voiceCalls)
+      ? raw.voiceCalls.map((c) => ({
+          ...c,
+          transcript: Array.isArray(c.transcript) ? c.transcript : [],
+          applied_updates: Array.isArray(c.applied_updates) ? c.applied_updates : [],
+          follow_up_agents: Array.isArray(c.follow_up_agents) ? c.follow_up_agents : [],
+          created_at: new Date(c.created_at),
+          updated_at: new Date(c.updated_at),
+          completed_at: c.completed_at ? new Date(c.completed_at) : null,
+        }))
+      : [],
+    voiceRules: Array.isArray(raw.voiceRules)
+      ? raw.voiceRules.map((r) => ({
+          ...r,
+          updated_at: new Date(r.updated_at),
+        }))
+      : [],
+    twilioVoiceConfig: raw.twilioVoiceConfig
+      ? {
+          ...raw.twilioVoiceConfig,
+          updated_at: new Date(raw.twilioVoiceConfig.updated_at),
+        }
+      : null,
   };
 }

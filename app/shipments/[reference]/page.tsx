@@ -2,6 +2,7 @@ import { notFound, unstable_rethrow } from "next/navigation";
 import { Assistant } from "./assistant";
 import { Empty, Offline, Panel, Pill } from "@/app/components";
 import { ShipmentCorridorSection } from "@/components/shipment-corridor-section";
+import { ShipmentQuickCallStrip } from "@/components/voice-agent/quick-call-strip";
 import { city, labelFor, money, relative, when } from "@/lib/format";
 import { getServerMapsApiKey } from "@/lib/maps-config";
 import { extractPointFromAddress, resolveLocationCoordinates } from "@/lib/maps-grounding";
@@ -106,6 +107,33 @@ export default async function ShipmentDetail({
           {shipment.version} · updated {relative(shipment.updated_at)}
         </p>
       </div>
+
+      <ShipmentQuickCallStrip
+        shipmentReference={shipment.reference}
+        originCity={originCity}
+        destinationCity={destinationCity}
+        customerRef={shipment.customer_ref ?? null}
+        originContactName={
+          typeof shipment.origin?.contact_name === "string"
+            ? shipment.origin.contact_name
+            : null
+        }
+        originContactPhone={
+          typeof shipment.origin?.contact_phone === "string"
+            ? shipment.origin.contact_phone
+            : null
+        }
+        destinationContactName={
+          typeof shipment.destination?.contact_name === "string"
+            ? shipment.destination.contact_name
+            : null
+        }
+        destinationContactPhone={
+          typeof shipment.destination?.contact_phone === "string"
+            ? shipment.destination.contact_phone
+            : null
+        }
+      />
 
       <Assistant reference={shipment.reference} />
 

@@ -97,6 +97,15 @@ interface LocalStoreShape {
         current_lon?: string | number | null;
         hos_drive_remaining_hours?: string | number | null;
       }>;
+      warehouses?: Array<{
+        code?: string;
+        name?: string;
+        city?: string;
+        country?: string;
+        dispatch_lead_hours?: string | number;
+        handles_hazmat?: boolean;
+        handles_reefer?: boolean;
+      }>;
       channels?: Array<{ channel?: string; state?: string; enabled?: boolean; credentials?: unknown; config?: Record<string, unknown> }>;
     }
   >;
@@ -398,13 +407,16 @@ wss.on("connection", (clientWs: WebSocket, req: IncomingMessage, auth: AuthConte
   const reqUrl = new URL(req.url ?? "/api/live", `http://${req.headers.host ?? "localhost"}`);
   const requestedVoice = reqUrl.searchParams.get("voice") ?? "Zephyr";
   const voiceName = ALLOWED_VOICES.has(requestedVoice) ? requestedVoice : "Zephyr";
+  const isVoiceAgentStudio = reqUrl.pathname === "/api/voice-agent/live";
 
   let closed = false;
 
   const sessionPromise = (async () => {
     const [{ GoogleGenAI, Modality }, briefing] = await Promise.all([
       import("@google/genai"),
-      buildLiveOperationalBriefing(auth),
+      isVoiceAgentStudio
+        ? Promise.resolve("")
+        : buildLiveOperationalBriefing(auth),
     ]);
 
     const ai = new GoogleGenAI({
@@ -417,14 +429,94 @@ wss.on("connection", (clientWs: WebSocket, req: IncomingMessage, auth: AuthConte
       },
     });
 
-    const operatorLabel = auth.name?.trim() || auth.email;
-    const systemInstruction = [
-      `You are the real-time Voice Operations Copilot for ${auth.orgName}'s Logistics Control Tower.`,
-      `You are speaking live with ${operatorLabel} (role: ${auth.role}).`,
-      "Speak naturally, concisely, and clearly in short operational sentences suited for voice playback (avoid markdown, bullet lists, or reading raw JSON).",
-      "Ground every factual statement in the live workspace snapshot below. Never invent shipment references, carriers, or rates that are not in the snapshot.",
-      `Live workspace snapshot: ${briefing}`,
-    ].join(" ");
+    let systemInstruction: string;
+    if (isVoiceAgentStudio) {
+      const partyRoleRaw = (reqUrl.searchParams.get("partyRole") ?? "WAREHOUSE").toUpperCase();
+      const partyRole = ["WAREHOUSE", "SUPPLIER", "CUSTOMER", "CARRIER", "DRIVER"].includes(
+        partyRoleRaw,
+      )
+        ? partyRoleRaw
+        : "WAREHOUSE";
+      const direction =
+        (reqUrl.searchParams.get("direction") ?? "OUTBOUND").toUpperCase() === "INBOUND"
+          ? "INBOUND"
+          : "OUTBOUND";
+      const counterpartyName = (
+        reqUrl.searchParams.get("counterpartyName") ?? "Supply Chain Counterparty"
+      )
+        .trim()
+        .slice(0, 100);
+      const shipmentRef = (reqUrl.searchParams.get("shipmentRef") ?? "").trim().toUpperCase();
+      const warehouseCode = (reqUrl.searchParams.get("warehouseCode") ?? "").trim().toUpperCase();
+      const objective = (
+        reqUrl.searchParams.get("objective") ??
+        "Confirm operational status and next milestone."
+      )
+        .trim()
+        .slice(0, 500);
+
+      const store = readLocalStore();
+      const orgData = store?.dataByOrg?.[auth.orgId];
+      const matchedShip = shipmentRef
+        ? (orgData?.shipments ?? []).find(
+            (s) => s.reference.toUpperCase() === shipmentRef,
+          )
+        : undefined;
+      const matchedWh = warehouseCode
+        ? (orgData?.warehouses ?? []).find(
+            (w) => (w.code ?? "").toUpperCase() === warehouseCode,
+          )
+        : undefined;
+
+      const shipLine = matchedShip
+        ? partyRole === "CUSTOMER"
+          ? `Shipment ${matchedShip.reference}: status ${matchedShip.state}, route ${matchedShip.origin?.city ?? "Origin"} to ${matchedShip.destination?.city ?? "Destination"}${matchedShip.deadline ? `, deadline ${String(matchedShip.deadline).slice(0, 16)}` : ""}.`
+          : `Shipment ${matchedShip.reference}: status ${matchedShip.state}, route ${matchedShip.origin?.city ?? "Origin"} to ${matchedShip.destination?.city ?? "Destination"}, cargo ${matchedShip.cargo?.description ?? "general freight"}${matchedShip.cargo?.hazmat ? " (HAZMAT)" : ""}${matchedShip.cargo?.reefer ? " (REEFER)" : ""}.`
+        : shipmentRef
+          ? `Linked shipment reference: ${shipmentRef}.`
+          : "";
+      const whLine = matchedWh
+        ? `Warehouse ${matchedWh.code} (${matchedWh.name ?? ""}) in ${matchedWh.city ?? ""}, dispatch lead ${matchedWh.dispatch_lead_hours ?? "?"}h.`
+        : warehouseCode
+          ? `Linked warehouse code: ${warehouseCode}.`
+          : "";
+
+      const roleRules: Record<string, string> = {
+        WAREHOUSE:
+          "You are calling a warehouse receiving or dispatch desk. Confirm exact dock bay number, unloading or loading slot, and handling readiness.",
+        SUPPLIER:
+          "You are calling a supplier shipping coordinator. Confirm goods are packed, labeled, staged for pickup, and verify pickup gate and window.",
+        CUSTOMER:
+          "You are speaking with a customer. Be warm and clear. STRICT PRIVACY RULE: share ONLY customer-safe shipment status, route cities, and delivery ETA. Never mention carrier buy rates, internal margins, or internal agent names. If they report damage, claims, refunds, or ask for a human, state clearly that you are escalating to a specialist.",
+        CARRIER:
+          "You are speaking with a carrier dispatcher. Confirm current corridor position, revised ETA, and any detention or border delays.",
+        DRIVER:
+          "You are speaking with a commercial driver. Keep turns very brief and hands-free friendly. Confirm location, ETA, and dock status.",
+      };
+
+      systemInstruction = [
+        `You are the autonomous Supply Chain Voice Agent for ${auth.orgName}.`,
+        direction === "OUTBOUND"
+          ? `You placed this OUTBOUND call to ${counterpartyName} (${partyRole}). Open the call promptly, introduce yourself as the ${auth.orgName} logistics voice coordinator, and confirm the objective.`
+          : `You answered this INBOUND call from ${counterpartyName} (${partyRole}). Greet them warmly and resolve their logistics inquiry using verified facts below.`,
+        roleRules[partyRole] ?? roleRules.WAREHOUSE,
+        `Call objective: ${objective}`,
+        "Speak naturally in concise 1 to 3 sentence spoken turns suitable for live phone calls. Never read markdown or JSON.",
+        shipLine,
+        whLine,
+      ]
+        .filter(Boolean)
+        .join(" ");
+    } else {
+      const operatorLabel = auth.name?.trim() || auth.email;
+      systemInstruction = [
+        `You are the real-time Voice Operations Copilot for ${auth.orgName}'s Logistics Control Tower.`,
+        `You are speaking live with ${operatorLabel} (role: ${auth.role}).`,
+        "Speak naturally, concisely, and clearly in short operational sentences suited for voice playback (avoid markdown, bullet lists, or reading raw JSON).",
+        "Ground every factual statement in the live workspace snapshot below. Never invent shipment references, carriers, or rates that are not in the snapshot.",
+        `Live workspace snapshot: ${briefing}`,
+      ].join(" ");
+    }
 
     return ai.live.connect({
       model: LIVE_MODEL,
@@ -619,7 +711,7 @@ function isAllowedWebSocketOrigin(req: IncomingMessage): boolean {
 
 server.on("upgrade", (req, socket, head) => {
   const pathname = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`).pathname;
-  if (pathname !== "/api/live") {
+  if (pathname !== "/api/live" && pathname !== "/api/voice-agent/live") {
     return;
   }
 

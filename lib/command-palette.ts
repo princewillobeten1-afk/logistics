@@ -97,6 +97,14 @@ export const COMMAND_ITEMS: CommandItem[] = [
     group: "Operations",
     keywords: ["spend", "policy", "authorize", "review", "sign-off"],
   },
+  {
+    id: "route-voice-agent",
+    label: "Voice Agent",
+    description: "Autonomous inbound & outbound calls with warehouses, suppliers, customers, and carriers",
+    href: "/voice-agent",
+    group: "Operations",
+    keywords: ["voice", "call", "phone", "twilio", "supplier", "warehouse", "dial"],
+  },
 
   // Network
   {
@@ -135,19 +143,19 @@ export const COMMAND_ITEMS: CommandItem[] = [
   },
   {
     id: "route-support",
-    label: "Support Inbox",
-    description: "Operator triage queue for customer inquiries and AI handoffs",
+    label: "Customer Support Hub",
+    description: "Manage end-customer Website Chat, WhatsApp, and Telegram bots, sandbox, and inbox",
     href: "/support",
     group: "Customer",
-    keywords: ["tickets", "inbox", "helpdesk", "handoff"],
+    keywords: ["tickets", "inbox", "helpdesk", "handoff", "whatsapp", "telegram", "widget", "bots"],
   },
   {
     id: "route-track",
-    label: "Customer Support Portal",
-    description: "Public shipment lookup and customer self-service status view",
+    label: "Customer Portal Preview",
+    description: "Preview your customers' self-service shipment lookup and tracking view",
     href: "/track",
     group: "Customer",
-    keywords: ["portal", "lookup", "status"],
+    keywords: ["portal", "lookup", "status", "tracking"],
   },
 
   // Records
@@ -208,6 +216,14 @@ export const COMMAND_ITEMS: CommandItem[] = [
     href: "/queue",
     group: "System",
     keywords: ["jobs", "workers", "dead letter", "retries"],
+  },
+  {
+    id: "route-profile",
+    label: "Profile & Customer Details",
+    description: "Operator identity, company workspace profile, and full customer directory",
+    href: "/profile",
+    group: "System",
+    keywords: ["profile", "account", "user", "customer details", "contacts", "company"],
   },
   {
     id: "route-settings",

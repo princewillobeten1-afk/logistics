@@ -34,7 +34,8 @@ export type CoreAgentId =
   | "financial-management"
   | "logistics-analytics"
   | "workflow-automation"
-  | "human-escalation";
+  | "human-escalation"
+  | "voice-agent";
 
 export interface CoreAgentDefinition {
   id: CoreAgentId;
@@ -528,6 +529,27 @@ export const CORE_AGENTS: CoreAgentDefinition[] = [
       "Surface any exceptions, expired approvals, or customer escalations requiring immediate human sign-off.",
     ],
   },
+  {
+    id: "voice-agent",
+    number: 16,
+    name: "Supply Chain Voice Agent",
+    domainId: "customer_experience",
+    secondaryDomainIds: ["order_warehouse", "carrier_vendor", "automation"],
+    primaryRole:
+      "Independently handles inbound and outbound voice calls with customers, suppliers, warehouses, carriers, and drivers, coordinating directly with planning, warehouse, and exception agents.",
+    capabilities: [
+      "Proactive outbound warehouse dock & supplier pickup confirmation calls",
+      "Autonomous inbound voice triage with role-scoped privacy guardrails",
+      "Post-call outcome extraction, milestone updates, and follow-up agent dispatch",
+    ],
+    targetRoute: "/voice-agent",
+    targetLabel: "Voice Agent",
+    thinkingDepth: "LOW",
+    quickPrompts: [
+      "Scan active shipments and warehouses and place routine arrival or pickup confirmation calls.",
+      "Review pending high-stakes outbound call approvals and recent voice call outcomes.",
+    ],
+  },
 ];
 
 export interface AgentRunStructuredResult {
@@ -567,7 +589,8 @@ export type BackendWorkflow =
   | "finance.cost_audit"
   | "analytics.executive_digest"
   | "automation.email_document_sync"
-  | "approvals.escalation_gate";
+  | "approvals.escalation_gate"
+  | "voice.dispatch_call";
 
 export const BACKEND_WORKFLOW_AGENT_MAP: Record<BackendWorkflow, CoreAgentId> = {
   "background.orchestrate": "orchestrator",
@@ -585,6 +608,7 @@ export const BACKEND_WORKFLOW_AGENT_MAP: Record<BackendWorkflow, CoreAgentId> = 
   "analytics.executive_digest": "logistics-analytics",
   "automation.email_document_sync": "workflow-automation",
   "approvals.escalation_gate": "human-escalation",
+  "voice.dispatch_call": "voice-agent",
 };
 
 export function getAgentForBackendWorkflow(workflow: BackendWorkflow): CoreAgentDefinition {
@@ -686,6 +710,12 @@ const ORCHESTRATOR_KEYWORD_RULES: Array<{
     agentId: "shipment-tracking",
     pattern: /track|milestone|telemetry|eta|in[- ]transit/i,
     defaultSubtask: "Monitor active shipment tracking milestones and ETA confidence.",
+  },
+  {
+    agentId: "voice-agent",
+    pattern: /\b(call|phone|dial|voice|ring|telephone|twilio|confirm dock|pickup call|supplier call|warehouse call)\b/i,
+    defaultSubtask:
+      "Coordinate autonomous outbound/inbound supply chain voice calls with warehouses, suppliers, customers, or carriers.",
   },
 ];
 

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ArrowRight } from "lucide-react";
 import { Empty, Offline, Panel, Pill } from "@/app/components";
 import { AddCustomerForm } from "@/components/network-crud";
 import { PaginationBar } from "@/components/pagination-bar";
@@ -37,10 +38,9 @@ export default async function Customers({
       <div className="page-head">
         <h1>Customers</h1>
         <p>
-          Who the shipments are for, and the contractual SLA each one is
-          measured against. The SLA is not decoration — it sets how much slack a
-          lane has, and thin slack turns on-time performance from a preference
-          into a floor when carriers are scored.
+          Customer accounts, primary contacts, and contractual SLAs. Open any
+          customer profile to view and edit contacts, payment terms, orders,
+          shipments, and communication history.
         </p>
       </div>
 
@@ -97,49 +97,74 @@ export default async function Customers({
                 <thead>
                   <tr>
                     <th scope="col">Code</th>
-                    <th scope="col">Name</th>
+                    <th scope="col">Name &amp; Primary Contact</th>
                     <th scope="col">SLA</th>
                     <th scope="col">Terms</th>
                     <th scope="col">Shipments</th>
                     <th scope="col">Open</th>
                     <th scope="col">Late</th>
                     <th scope="col">Last shipment</th>
+                    <th scope="col">Profile</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {customers.map((c) => (
-                    <tr key={c.id}>
-                      <td className="ref">
-                        <Link href={`/customers/${encodeURIComponent(c.code)}`}>
-                          {c.code}
-                        </Link>
-                      </td>
-                      <td>
-                        {c.name}
-                        {!c.active ? (
-                          <span className="text-faint"> (inactive)</span>
-                        ) : null}
-                      </td>
-                      <td className="num">
-                        {c.sla_hours ? `${c.sla_hours} h` : "—"}
-                      </td>
-                      <td className="text-muted">
-                        {c.payment_terms ?? "—"}
-                      </td>
-                      <td className="num">{c.total}</td>
-                      <td className="num">{c.open}</td>
-                      <td className="num">
-                        {Number(c.late) > 0 ? (
-                          <Pill state="ALERT" />
-                        ) : (
-                          <span className="text-faint">0</span>
-                        )}
-                      </td>
-                      <td className="num text-faint">
-                        {c.last_shipment_at ? relative(c.last_shipment_at) : "never"}
-                      </td>
-                    </tr>
-                  ))}
+                  {customers.map((c) => {
+                    const primary = c.contacts?.[0];
+                    const detailHref = `/customers/${encodeURIComponent(c.code)}`;
+                    return (
+                      <tr key={c.id}>
+                        <td className="ref">
+                          <Link href={detailHref}>{c.code}</Link>
+                        </td>
+                        <td>
+                          <Link
+                            href={detailHref}
+                            style={{ fontWeight: 600, color: "var(--ink)" }}
+                          >
+                            {c.name}
+                          </Link>
+                          {!c.active ? (
+                            <span className="text-faint"> (inactive)</span>
+                          ) : null}
+                          {primary?.email || primary?.phone ? (
+                            <div className="text-xs text-faint">
+                              {[primary.name, primary.email, primary.phone]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </div>
+                          ) : null}
+                        </td>
+                        <td className="num">
+                          {c.sla_hours ? `${c.sla_hours} h` : "—"}
+                        </td>
+                        <td className="text-muted">
+                          {c.payment_terms ?? "—"}
+                        </td>
+                        <td className="num">{c.total}</td>
+                        <td className="num">{c.open}</td>
+                        <td className="num">
+                          {Number(c.late) > 0 ? (
+                            <Pill state="ALERT" />
+                          ) : (
+                            <span className="text-faint">0</span>
+                          )}
+                        </td>
+                        <td className="num text-faint">
+                          {c.last_shipment_at ? relative(c.last_shipment_at) : "never"}
+                        </td>
+                        <td>
+                          <Link
+                            href={detailHref}
+                            className="btn-ghost-sm row-center"
+                            style={{ width: "fit-content" }}
+                          >
+                            <span>View</span>
+                            <ArrowRight size={12} strokeWidth={2} aria-hidden="true" />
+                          </Link>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

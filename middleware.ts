@@ -33,6 +33,8 @@ const PUBLIC_PATHS = new Set([
   "/api/auth/forgot-password",
   "/api/auth/reset-password",
   "/api/auth/session",
+  "/api/platform-help",
+  "/api/platform-help/escalate",
   "/api/webhooks/whatsapp",
   "/api/webhooks/telegram",
   "/api/channels/telegram/sync",

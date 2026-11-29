@@ -63,7 +63,7 @@ test("all 15 agents gather domain operational context on empty and populated sto
 
 test("every backend workflow maps cleanly to a unique defined core agent", () => {
   const workflows = Object.keys(BACKEND_WORKFLOW_AGENT_MAP) as BackendWorkflow[];
-  assert.equal(workflows.length, 15);
+  assert.equal(workflows.length, 16);
   for (const wf of workflows) {
     const agent = getAgentForBackendWorkflow(wf);
     assert.ok(agent.id);

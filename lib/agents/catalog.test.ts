@@ -14,19 +14,20 @@ import {
   type BackendWorkflow,
 } from "./catalog";
 
-test("catalog defines all 11 operational domains and all 15 core agents", () => {
+test("catalog defines all 11 operational domains and all 16 core agents", () => {
   assert.equal(AGENT_DOMAINS.length, 11);
-  assert.equal(CORE_AGENTS.length, 15);
+  assert.equal(CORE_AGENTS.length, 16);
   assert.equal(CORE_AGENTS[0].id, "orchestrator");
   assert.equal(CORE_AGENTS[14].id, "human-escalation");
+  assert.equal(CORE_AGENTS[15].id, "voice-agent");
 
   const uniqueIds = new Set(CORE_AGENTS.map((a) => a.id));
-  assert.equal(uniqueIds.size, 15);
+  assert.equal(uniqueIds.size, 16);
 });
 
 test("filterAgentsByDomain covers primary and secondary domains cleanly", () => {
   const all = filterAgentsByDomain("all");
-  assert.equal(all.length, 15);
+  assert.equal(all.length, 16);
 
   const security = filterAgentsByDomain("security_compliance");
   assert.ok(security.some((a) => a.id === "workflow-automation"));
@@ -36,17 +37,19 @@ test("filterAgentsByDomain covers primary and secondary domains cleanly", () => 
   assert.equal(orchestration.length, 2);
 });
 
-test("all 15 core agents route to backend workflows and zero expose /agents frontend UI", () => {
+test("all 16 core agents route to backend workflows and zero expose /agents frontend UI", () => {
   assert.equal(getAgentsForRoute("/exceptions").map((a) => a.id)[0], "exception-resolution");
   assert.equal(getAgentsForRoute("/approvals").map((a) => a.id)[0], "human-escalation");
+  assert.equal(getAgentsForRoute("/voice-agent").map((a) => a.id)[0], "voice-agent");
   assert.equal(getAgentsForRoute("/analytics").length, 2);
   assert.ok(getAgentById("route-optimization"));
+  assert.ok(getAgentById("voice-agent"));
   assert.equal(CORE_AGENTS.some((a) => a.targetRoute === "/agents"), false);
 
   const workflows = Object.keys(BACKEND_WORKFLOW_AGENT_MAP) as BackendWorkflow[];
-  assert.equal(workflows.length, 15);
+  assert.equal(workflows.length, 16);
   const mappedAgents = new Set(workflows.map((wf) => getAgentForBackendWorkflow(wf).id));
-  assert.equal(mappedAgents.size, 15);
+  assert.equal(mappedAgents.size, 16);
 });
 
 test("selectOrchestratorSpecialists delegates cleanly across up to 4 matching domain specialists", () => {

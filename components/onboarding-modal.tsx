@@ -6,15 +6,24 @@ import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowLeft,
   ArrowRight,
+  BarChart3,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Command,
   Compass,
+  FileText,
+  Lightbulb,
   MapPin,
+  MessageSquare,
+  Mic,
   PackageCheck,
+  Plug,
+  Settings,
   ShieldCheck,
+  Ship,
   Truck,
+  Warehouse,
   X,
 } from "lucide-react";
 import {
@@ -68,6 +77,46 @@ function SlideVisual({ slideId }: { slideId: string }) {
           <div className="onb-route-node">
             <PackageCheck size={14} strokeWidth={2} />
             <span>Abuja Depot</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (slideId === "network-capacity") {
+    return (
+      <div className="onb-preview" aria-hidden="true">
+        <div className="onb-preview-head">
+          <span className="onb-preview-title">Network Readiness Checklist</span>
+          <span className="onb-preview-tag">3 Pillars</span>
+        </div>
+        <div className="onb-pipeline">
+          <div className="onb-pipe-step is-done">
+            <span className="onb-pipe-num">
+              <Ship size={13} strokeWidth={2} />
+            </span>
+            <div>
+              <strong>Approved Carriers</strong>
+              <span>12 carriers · 96.2% avg OTIF score</span>
+            </div>
+          </div>
+          <div className="onb-pipe-step is-active">
+            <span className="onb-pipe-num">
+              <Truck size={13} strokeWidth={2} />
+            </span>
+            <div>
+              <strong>Fleet &amp; Drivers</strong>
+              <span>18 active units · 84% corridor utilization</span>
+            </div>
+          </div>
+          <div className="onb-pipe-step">
+            <span className="onb-pipe-num">
+              <Warehouse size={13} strokeWidth={2} />
+            </span>
+            <div>
+              <strong>Warehouses &amp; Docks</strong>
+              <span>3 fulfillment hubs · Dock bays A &amp; B open</span>
+            </div>
           </div>
         </div>
       </div>
@@ -137,10 +186,106 @@ function SlideVisual({ slideId }: { slideId: string }) {
     );
   }
 
+  if (slideId === "intelligence-tactics") {
+    return (
+      <div className="onb-preview" aria-hidden="true">
+        <div className="onb-preview-head">
+          <span className="onb-preview-title">Corridor Margin &amp; Mode Shift</span>
+          <span className="onb-preview-tag">BI Simulation</span>
+        </div>
+        <div className="onb-preview-metrics">
+          <div>
+            <span>OTIF Benchmark</span>
+            <strong>97.6%</strong>
+          </div>
+          <div>
+            <span>Cost / km</span>
+            <strong>₦840</strong>
+          </div>
+          <div>
+            <span>Mode Shift Save</span>
+            <strong>-18%</strong>
+          </div>
+        </div>
+        <div className="onb-policy-card">
+          <div className="onb-policy-row">
+            <BarChart3 size={16} strokeWidth={2} />
+            <div>
+              <strong>Road → Rail Consolidation Scenario</strong>
+              <span>Simulated weekly savings across 42 southbound loads</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (slideId === "customer-comms") {
+    return (
+      <div className="onb-preview" aria-hidden="true">
+        <div className="onb-preview-head">
+          <span className="onb-preview-title">Dispatch Desk &amp; Portal</span>
+          <span className="onb-preview-tag">SHP-2041</span>
+        </div>
+        <div className="onb-pipeline">
+          <div className="onb-pipe-step is-done">
+            <span className="onb-pipe-num">
+              <FileText size={13} strokeWidth={2} />
+            </span>
+            <div>
+              <strong>BOL &amp; Customs Pack Ready</strong>
+              <span>Commercial invoice + signed POD archived</span>
+            </div>
+          </div>
+          <div className="onb-pipe-step is-active">
+            <span className="onb-pipe-num">
+              <MessageSquare size={13} strokeWidth={2} />
+            </span>
+            <div>
+              <strong>Customer Milestone Sent</strong>
+              <span>WhatsApp &amp; Email alert with /track lookup link</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (slideId === "integrations-voice") {
+    return (
+      <div className="onb-preview" aria-hidden="true">
+        <div className="onb-preview-head">
+          <span className="onb-preview-title">Connectors &amp; Voice Copilot</span>
+          <span className="onb-preview-tag">REST · Voice</span>
+        </div>
+        <div className="onb-pipeline">
+          <div className="onb-pipe-step is-done">
+            <span className="onb-pipe-num">
+              <Plug size={13} strokeWidth={2} />
+            </span>
+            <div>
+              <strong>ERP &amp; Carrier Webhooks</strong>
+              <span>HMAC-signed ingestion via /api/v1/ingest</span>
+            </div>
+          </div>
+          <div className="onb-pipe-step is-active">
+            <span className="onb-pipe-num">
+              <Mic size={13} strokeWidth={2} />
+            </span>
+            <div>
+              <strong>Live Voice Operations Query</strong>
+              <span>&ldquo;Summarize delayed shipments on LOS → ABV&rdquo;</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="onb-preview" aria-hidden="true">
       <div className="onb-preview-head">
-        <span className="onb-preview-title">Command Navigation</span>
+        <span className="onb-preview-title">Command Navigation &amp; Roles</span>
         <span className="onb-preview-tag">⌘K / /</span>
       </div>
       <div className="onb-cmd-mock">
@@ -158,6 +303,11 @@ function SlideVisual({ slideId }: { slideId: string }) {
             <Compass size={14} strokeWidth={1.85} />
             <span>Shipments Map</span>
             <kbd>/map</kbd>
+          </div>
+          <div className="onb-cmd-row">
+            <Settings size={14} strokeWidth={1.85} />
+            <span>Workspace Roles &amp; Tiers</span>
+            <kbd>/settings</kbd>
           </div>
         </div>
       </div>
@@ -417,6 +567,7 @@ export function OnboardingModal({
                   key={slide.id}
                   type="button"
                   role="tab"
+                  title={`${idx + 1}. ${slide.title}`}
                   aria-selected={idx === index}
                   aria-label={`Step ${idx + 1}: ${slide.title}`}
                   className="onb-progress-segment"
@@ -478,6 +629,13 @@ export function OnboardingModal({
                           </li>
                         ))}
                       </ul>
+
+                      {currentSlide.quickTip ? (
+                        <div className="onb-tip">
+                          <Lightbulb size={14} strokeWidth={2} aria-hidden="true" />
+                          <span>{currentSlide.quickTip}</span>
+                        </div>
+                      ) : null}
 
                       {currentSlide.primaryRoute !== "/" ? (
                         <div className="onb-inline-cta">

@@ -11,25 +11,27 @@ import {
 } from "./onboarding";
 
 describe("onboarding pure helpers", () => {
-  it("defines 4 well-formed slides with unique ids and valid routes", () => {
-    assert.equal(ONBOARDING_SLIDES.length, 4);
+  it("defines 8 well-formed slides with unique ids, quick tips, and valid routes", () => {
+    assert.equal(ONBOARDING_SLIDES.length, 8);
     const ids = new Set(ONBOARDING_SLIDES.map((s) => s.id));
-    assert.equal(ids.size, 4);
+    assert.equal(ids.size, 8);
     for (const slide of ONBOARDING_SLIDES) {
       assert.ok(slide.title.length > 5);
       assert.ok(slide.description.length > 10);
+      assert.ok(slide.quickTip.length > 10);
       assert.ok(slide.primaryRoute.startsWith("/"));
-      assert.ok(slide.highlights.length >= 2);
+      assert.ok(slide.highlights.length >= 3);
     }
   });
 
   it("clamps and steps slide indices safely within bounds", () => {
-    assert.equal(clampSlideIndex(-3, 4), 0);
-    assert.equal(clampSlideIndex(10, 4), 3);
-    assert.equal(nextSlideIndex(0, 4), 1);
-    assert.equal(nextSlideIndex(3, 4), 3);
-    assert.equal(prevSlideIndex(0, 4), 0);
-    assert.equal(prevSlideIndex(2, 4), 1);
+    const total = ONBOARDING_SLIDES.length;
+    assert.equal(clampSlideIndex(-3, total), 0);
+    assert.equal(clampSlideIndex(15, total), total - 1);
+    assert.equal(nextSlideIndex(0, total), 1);
+    assert.equal(nextSlideIndex(total - 1, total), total - 1);
+    assert.equal(prevSlideIndex(0, total), 0);
+    assert.equal(prevSlideIndex(5, total), 4);
   });
 
   it("resolves horizontal swipe gestures left and right", () => {

@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { ChevronRight } from "lucide-react";
 import { SignOutButton } from "@/app/sign-out-button";
 
 const ROLE_HINT: Record<string, string> = {
@@ -9,7 +11,7 @@ const ROLE_HINT: Record<string, string> = {
 
 function initialsFor(name: string | null, email: string): string {
   const source = (name || email).trim();
-  if (!source) return "CT";
+  if (!source) return "LO";
   const parts = source.split(/[\s._@-]+/).filter(Boolean);
   if (parts.length >= 2) {
     return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
@@ -17,8 +19,7 @@ function initialsFor(name: string | null, email: string): string {
   return source.slice(0, 2).toUpperCase();
 }
 
-/** Who you are signed in as, and how to stop being signed in. Sits at the
- *  bottom of the rail because it is reference, not navigation. */
+/** Who you are signed in as, linking to your workspace & customer profile. */
 export function AccountBar({
   email,
   name,
@@ -30,7 +31,11 @@ export function AccountBar({
 }) {
   return (
     <div className="account">
-      <div className="account-row">
+      <Link
+        href="/profile"
+        className="account-row account-link"
+        title="Open profile & customer details"
+      >
         <span className="account-avatar" aria-hidden="true">
           {initialsFor(name, email)}
         </span>
@@ -38,7 +43,13 @@ export function AccountBar({
           <strong>{name || email}</strong>
           {name ? <span className="account-email">{email}</span> : null}
         </div>
-      </div>
+        <ChevronRight
+          size={14}
+          strokeWidth={1.85}
+          aria-hidden="true"
+          className="account-chevron"
+        />
+      </Link>
       <div className="account-meta">
         <div className="account-role" title={ROLE_HINT[role] ?? role}>
           {role}

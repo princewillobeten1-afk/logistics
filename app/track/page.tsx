@@ -13,12 +13,11 @@ export default async function Track({
   return (
     <>
       <div className="page-head">
-        <h1>AI Customer Support Agent</h1>
+        <h1>Customer Portal Preview</h1>
         <p>
-          Customer-facing assistance across Website Chat, WhatsApp, and
-          Telegram. Tracks live shipments, accepts new order bookings, and
-          initiates fulfillment or issue resolution immediately while keeping
-          carrier buy rates and internal policy details private.
+          Preview the self-service tracking and chat experience that serves your
+          own shipping customers across Website Chat, WhatsApp, and Telegram —
+          strictly separate from LogisOps Help (bottom-right) for your team.
         </p>
       </div>
 

@@ -3,6 +3,7 @@ import { PaginationBar } from "@/components/pagination-bar";
 import { TableSearchBar } from "@/components/table-search-bar";
 import { InventoryReservationChart } from "@/components/warehouses/inventory-reservation-chart";
 import { ThirdPartyClientsPanel } from "@/components/warehouses/third-party-clients-panel";
+import { WarehouseQuickCallButton } from "@/components/voice-agent/quick-call-strip";
 import { currentUser, may } from "@/lib/auth";
 import { paginateArray } from "@/lib/pagination";
 import { listInventory, listShipments, listWarehouses } from "@/lib/queries";
@@ -181,6 +182,7 @@ export default async function Warehouses({
                     <th scope="col">On hand</th>
                     <th scope="col">Reserved</th>
                     <th scope="col">Handling</th>
+                    <th scope="col">Voice Agent</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -209,6 +211,13 @@ export default async function Warehouses({
                           ]
                             .filter(Boolean)
                             .join(" · ") || "standard"}
+                        </td>
+                        <td>
+                          <WarehouseQuickCallButton
+                            warehouseCode={w.code}
+                            warehouseName={w.name}
+                            city={w.city ?? ""}
+                          />
                         </td>
                       </tr>
                     );

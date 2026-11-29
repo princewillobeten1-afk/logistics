@@ -342,7 +342,7 @@ test("generateCorridorText works with NVIDIA Nemotron when GEMINI_API_KEY is uns
   }
 });
 
-test("all 15 core agents execute autonomously through NVIDIA Nemotron and record live model telemetry", async () => {
+test("all 16 core agents execute autonomously through NVIDIA Nemotron and record live model telemetry", async () => {
   const origFetch = globalThis.fetch;
   globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
     const reqBody = JSON.parse(String(init?.body ?? "{}")) as {
@@ -406,7 +406,7 @@ test("all 15 core agents execute autonomously through NVIDIA Nemotron and record
     await withEnv(
       { NVIDIA_API_KEY: "nvapi-agents-suite", GEMINI_API_KEY: undefined },
       async () => {
-        assert.equal(CORE_AGENTS.length, 15);
+        assert.equal(CORE_AGENTS.length, 16);
         await runWithOrgScope(ADMIN_USER.orgId, async () => {
           for (const agent of CORE_AGENTS) {
             const out = await executeAgentTask({

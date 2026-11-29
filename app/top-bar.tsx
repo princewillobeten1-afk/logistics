@@ -19,12 +19,13 @@ const ROUTE_META: Record<string, { group: string; label: string }> = {
   "/returns": { group: "Operations", label: "Returns & RMA" },
   "/exceptions": { group: "Operations", label: "Exceptions" },
   "/approvals": { group: "Operations", label: "Approvals" },
+  "/voice-agent": { group: "Operations", label: "Voice Agent" },
   "/carriers": { group: "Network", label: "Carriers" },
   "/fleet": { group: "Network", label: "Fleet" },
   "/warehouses": { group: "Network", label: "Warehouses" },
   "/customers": { group: "Customer", label: "Customers" },
-  "/support": { group: "Customer", label: "Support inbox" },
-  "/track": { group: "Customer", label: "Customer support" },
+  "/support": { group: "Customer", label: "Customer Support Hub" },
+  "/track": { group: "Customer", label: "Customer Portal Preview" },
   "/communications": { group: "Records", label: "Communications" },
   "/documents": { group: "Records", label: "Documents" },
   "/analytics": { group: "Records", label: "Analytics" },
@@ -32,6 +33,7 @@ const ROUTE_META: Record<string, { group: string; label: string }> = {
   "/api-docs": { group: "System", label: "API Docs" },
   "/activity": { group: "System", label: "Activity" },
   "/queue": { group: "System", label: "Work queue" },
+  "/profile": { group: "System", label: "Profile" },
   "/settings": { group: "System", label: "Settings" },
 };
 

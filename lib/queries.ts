@@ -669,7 +669,7 @@ export type CustomerRow = {
   sla_hours: number | null;
   payment_terms: string | null;
   default_currency: string;
-  contacts: { name?: string; email?: string; phone?: string }[];
+  contacts: { name?: string; email?: string; phone?: string; role?: string }[];
   active: boolean;
   total: string;
   open: string;
@@ -803,6 +803,21 @@ export async function customerMessages(customerId: string, limit = 25) {
        LEFT JOIN shipments s ON s.id = m.shipment_id
       WHERE m.customer_id = $1 OR s.customer_id = $1
       ORDER BY m.created_at DESC
+      LIMIT $2`,
+    [customerId, limit],
+  );
+}
+
+export async function customerOrders(customerId: string, limit = 20) {
+  return query<OrderRow>(
+    `SELECT o.id, o.reference, o.state, o.source, o.currency, o.ordered_at,
+            o.required_by, c.name AS customer, count(i.id)::text AS items
+       FROM orders o
+       LEFT JOIN customers c ON c.id = o.customer_id
+       LEFT JOIN order_items i ON i.order_id = o.id
+      WHERE o.customer_id = $1
+      GROUP BY o.id, c.name
+      ORDER BY o.ordered_at DESC
       LIMIT $2`,
     [customerId, limit],
   );
