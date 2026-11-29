@@ -1637,8 +1637,8 @@ print(resp.json())`,
                   <p>No external systems connected yet.</p>
                   <p className="hint">
                     Connect your company website, live PostgreSQL database, ERP/TMS/WMS
-                    API, or upload a full database export above. Once connected, Control
-                    Tower takes over planning, carrier selection, fleet dispatch, and
+                    API, or upload a full database export above. Once connected, LogisOps
+                    takes over planning, carrier selection, fleet dispatch, and
                     tracking automatically.
                   </p>
                 </div>
