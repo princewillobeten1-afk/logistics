@@ -7,6 +7,7 @@ import {
   resolveCookieCandidates,
   signIn,
 } from "@/lib/auth";
+import { resolvePostAuthRedirect } from "@/lib/qa/admin-guard";
 import {
   sanitizeAuthRedirectTarget,
   verifySameOriginMutation,
@@ -81,6 +82,7 @@ export async function POST(req: NextRequest) {
       actor: email,
       action: "LOGIN_FAILED",
       orgId: null,
+      after: { reason: result.error },
       ip,
       userAgent,
     });
@@ -100,10 +102,12 @@ export async function POST(req: NextRequest) {
     userAgent,
   });
 
+  const targetRedirect = resolvePostAuthRedirect(result.user, redirectTo);
+
   const response = NextResponse.json(
     {
       ok: true,
-      redirectTo,
+      redirectTo: targetRedirect,
       user: {
         email: result.user.email,
         name: result.user.name,

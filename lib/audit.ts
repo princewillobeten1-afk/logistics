@@ -1,5 +1,5 @@
 import { isIP } from "node:net";
-import { queryAs } from "./db";
+import { queryAs, recordPlatformAuthEvent } from "./db";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -68,12 +68,22 @@ export async function recordAudit(entry: {
 
   try {
     if (!entry.orgId) {
-      // A failed sign-in has no organisation, so it has no row to belong to.
-      // Recording it in the application log is the honest outcome — inventing
-      // an org for it would put one tenant's noise in another's audit trail.
+      // A failed sign-in has no organisation, so it does not belong in any
+      // customer workspace's audit trail. Record it into the platform-level
+      // telemetry log so the Platform Owner Console can monitor auth failures.
       console.warn(
         `audit: ${entry.action} by ${entry.actor} (no organisation resolved)`,
       );
+      await recordPlatformAuthEvent({
+        action: entry.action,
+        actor: entry.actor,
+        detail:
+          entry.after && typeof entry.after === "object" && "reason" in entry.after
+            ? String((entry.after as { reason?: unknown }).reason ?? "")
+            : null,
+        ip: safeIp,
+        userAgent: entry.userAgent ?? null,
+      });
       return;
     }
 

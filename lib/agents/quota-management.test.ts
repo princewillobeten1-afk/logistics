@@ -186,3 +186,66 @@ test("isQuotaErrorMessage detects Maps quota and billing failures without false 
   assert.equal(isQuotaErrorMessage("Shipment LG-79177 arrived at Abuja warehouse"), false);
   assert.equal(isQuotaErrorMessage("Carrier quote submitted for Lagos corridor"), false);
 });
+
+test("resolveActiveGeminiModel normalizes retired models to gemini-4-hydrogen", async () => {
+  const {
+    AGENT_GEMINI_FALLBACK_MODEL,
+    DEFAULT_GEMINI_MODEL,
+    generateAgentJson,
+    resolveActiveGeminiModel,
+    Type,
+  } = await import("./gemini-client");
+
+  assert.equal(DEFAULT_GEMINI_MODEL, "gemini-4-hydrogen");
+  assert.equal(resolveActiveGeminiModel("gemini-2.5-flash"), "gemini-4-hydrogen");
+  assert.equal(resolveActiveGeminiModel("gemini-1.5-pro"), "gemini-4-hydrogen");
+  assert.equal(resolveActiveGeminiModel("gemini-4-hydrogen"), "gemini-4-hydrogen");
+
+  const origFetch = globalThis.fetch;
+  const requestedUrls: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    requestedUrls.push(url);
+    if (requestedUrls.length === 1) {
+      return new Response(JSON.stringify({ error: { code: 404, status: "NOT_FOUND" } }), {
+        status: 404,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return new Response(
+      JSON.stringify({
+        candidates: [{ content: { parts: [{ text: '{"ok":true}' }] } }],
+        usageMetadata: { promptTokenCount: 18, candidatesTokenCount: 6 },
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  }) as typeof fetch;
+
+  const savedGemini = process.env.GEMINI_API_KEY;
+  const savedProvider = process.env.AI_PROVIDER;
+  try {
+    process.env.GEMINI_API_KEY = "test-gemini-key";
+    process.env.AI_PROVIDER = "gemini";
+    const res = await generateAgentJson<{ ok: boolean }>({
+      systemInstruction: "Test",
+      prompt: "Check fallback",
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: { ok: { type: Type.BOOLEAN } },
+        required: ["ok"],
+      },
+    });
+    assert.equal(res.data.ok, true);
+    assert.equal(res.meta.model, AGENT_GEMINI_FALLBACK_MODEL);
+    assert.equal(requestedUrls.length, 2);
+    assert.ok(requestedUrls[0].includes("gemini-4-hydrogen"));
+    assert.ok(requestedUrls[1].includes(AGENT_GEMINI_FALLBACK_MODEL));
+  } finally {
+    globalThis.fetch = origFetch;
+    if (savedGemini === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = savedGemini;
+    if (savedProvider === undefined) delete process.env.AI_PROVIDER;
+    else process.env.AI_PROVIDER = savedProvider;
+  }
+});
+

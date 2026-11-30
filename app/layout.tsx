@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import { Plus_Jakarta_Sans, Manrope, JetBrains_Mono } from "next/font/google";
 import { headers } from "next/headers";
 import "./globals.css";
 import { NavShell } from "@/app/nav";
@@ -11,25 +10,7 @@ import { MotionProvider } from "@/components/motion-provider";
 import { OnboardingModal } from "@/components/onboarding-modal";
 import { currentUser, requireUser } from "@/lib/auth";
 import { getWorkspaceNavAdaptation } from "@/lib/business-config/store";
-
-const plusJakarta = Plus_Jakarta_Sans({
-  subsets: ["latin"],
-  variable: "--font-sans",
-  display: "swap",
-});
-
-const manrope = Manrope({
-  subsets: ["latin"],
-  weight: ["500", "600", "700"],
-  variable: "--font-display",
-  display: "swap",
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
-  variable: "--font-mono",
-  display: "swap",
-});
+import { isPlatformAdminUser } from "@/lib/qa/admin-guard";
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -70,7 +51,7 @@ export default async function RootLayout({
   children: React.ReactNode;
 }) {
   const pathname = (await headers()).get("x-pathname") ?? "";
-  const fontVars = `${plusJakarta.variable} ${manrope.variable} ${jetbrainsMono.variable}`;
+  const fontVars = "font-sans";
 
   const renderPublicShell = () => (
     <html lang="en" className={fontVars} suppressHydrationWarning>
@@ -104,6 +85,7 @@ export default async function RootLayout({
   }
 
   const navAdaptation = await getWorkspaceNavAdaptation(user.orgId);
+  const isPlatformAdmin = isPlatformAdminUser(user);
 
   return (
     <html lang="en" className={fontVars} suppressHydrationWarning>
@@ -123,16 +105,18 @@ export default async function RootLayout({
               orgName={user.orgName}
               tierLabel={navAdaptation.tierLabel}
               disabledHrefs={navAdaptation.disabledHrefs}
+              isPlatformAdmin={isPlatformAdmin}
               account={
                 <AccountBar
                   email={user.email}
                   name={user.name}
                   role={user.role}
+                  isPlatformAdmin={isPlatformAdmin}
                 />
               }
             />
             <div className="main-wrap">
-              <TopBar />
+              <TopBar isPlatformAdmin={isPlatformAdmin} />
               <main id="main-content" tabIndex={-1} className="main">
                 {children}
               </main>

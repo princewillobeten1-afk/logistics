@@ -24,7 +24,9 @@ interface StoredChannelRow {
 }
 
 export function sealTelegramCredentials(botToken: string): string {
-  return sealWebhookSecret(JSON.stringify({ bot_token: botToken.trim() }));
+  return sealWebhookSecret(JSON.stringify({ bot_token: botToken.trim() }), {
+    allowDerivedKey: true,
+  });
 }
 
 export function extractBotTokenFromStored(
@@ -184,82 +186,121 @@ export async function configureTelegramChannelInDb({
 }: {
   orgId: string;
   fields: Record<string, string>;
-}): Promise<{ ok: boolean; message: string; username?: string }> {
+}): Promise<{
+  ok: boolean;
+  message: string;
+  username?: string;
+  botName?: string;
+  sealedCredentials?: string;
+}> {
   return runWithOrgScope(orgId, async () => {
-    const existingRows = await query<StoredChannelRow>(
-      `SELECT channel, credentials, config, cursor, state, enabled
-         FROM channel_connections
-        WHERE channel = $1
-        LIMIT 1`,
-      ["TELEGRAM"],
-    );
-    const existing = existingRows[0];
-    const submittedToken = (fields.bot_token ?? "").trim();
-    const effectiveToken =
-      submittedToken ||
-      extractBotTokenFromStored(existing?.credentials, existing?.config) ||
-      "";
+    try {
+      const existingRows = await query<StoredChannelRow>(
+        `SELECT channel, credentials, config, cursor, state, enabled
+           FROM channel_connections
+          WHERE channel = $1
+          LIMIT 1`,
+        ["TELEGRAM"],
+      );
+      const existing = existingRows[0];
+      if (!existing) {
+        try {
+          await query(
+            `INSERT INTO channel_connections (channel, display_name)
+             VALUES ($1, $2)
+             ON CONFLICT DO NOTHING`,
+            ["TELEGRAM", "Telegram bot"],
+          );
+        } catch {
+          // Best-effort seed when row was absent
+        }
+      }
 
-    if (!effectiveToken) {
-      const msg = "Bot token is required.";
+      const submittedToken = (fields.bot_token ?? "").trim();
+      const effectiveToken =
+        submittedToken ||
+        extractBotTokenFromStored(existing?.credentials, existing?.config) ||
+        "";
+
+      if (!effectiveToken) {
+        const msg = "Bot token is required.";
+        await query(
+          `UPDATE channel_connections
+              SET last_error = $1, state = 'ERROR', enabled = false
+            WHERE channel = $2`,
+          [msg, "TELEGRAM"],
+        );
+        return { ok: false, message: msg };
+      }
+
+      const verified = await verifyTelegramBotToken(effectiveToken);
+      if (!verified.ok) {
+        await query(
+          `UPDATE channel_connections
+              SET last_error = $1, state = 'ERROR', enabled = false
+            WHERE channel = $2`,
+          [verified.error, "TELEGRAM"],
+        );
+        return { ok: false, message: verified.error };
+      }
+
+      // Ensure Telegram delivers updates to our built-in polling loop cleanly
+      await clearTelegramWebhookForPolling(effectiveToken);
+
+      const sealed = sealTelegramCredentials(effectiveToken);
+      const cleanConfig = {
+        username: verified.username,
+        bot_name: verified.firstName,
+        link: verified.username ? `https://t.me/${verified.username}` : undefined,
+        delivery: "polling",
+      };
+
       await query(
         `UPDATE channel_connections
-            SET last_error = $1, state = 'ERROR', enabled = false
-          WHERE channel = $2`,
-        [msg, "TELEGRAM"],
+            SET credentials = $1,
+                config = $2::jsonb,
+                state = $3,
+                verified_at = CASE WHEN $4::boolean THEN now() ELSE verified_at END,
+                last_error = $5,
+                enabled = CASE WHEN $6::boolean THEN true ELSE false END
+          WHERE channel = $7`,
+        [
+          Buffer.from(sealed, "utf8"),
+          JSON.stringify(cleanConfig),
+          "VERIFIED",
+          true,
+          null,
+          true,
+          "TELEGRAM",
+        ],
       );
+
+      return {
+        ok: true,
+        username: verified.username,
+        botName: verified.firstName,
+        sealedCredentials: sealed,
+        message: verified.username
+          ? `Connected as @${verified.username}. Live polling is active.`
+          : "Telegram bot verified and live.",
+      };
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Could not save Telegram bot credentials.";
+      try {
+        await query(
+          `UPDATE channel_connections
+              SET last_error = $1, state = 'ERROR', enabled = false
+            WHERE channel = $2`,
+          [msg, "TELEGRAM"],
+        );
+      } catch {
+        // Ignore secondary error write failure
+      }
       return { ok: false, message: msg };
     }
-
-    const verified = await verifyTelegramBotToken(effectiveToken);
-    if (!verified.ok) {
-      await query(
-        `UPDATE channel_connections
-            SET last_error = $1, state = 'ERROR', enabled = false
-          WHERE channel = $2`,
-        [verified.error, "TELEGRAM"],
-      );
-      return { ok: false, message: verified.error };
-    }
-
-    // Ensure Telegram delivers updates to our built-in polling loop cleanly
-    await clearTelegramWebhookForPolling(effectiveToken);
-
-    const sealed = sealTelegramCredentials(effectiveToken);
-    const cleanConfig = {
-      username: verified.username,
-      bot_name: verified.firstName,
-      link: verified.username ? `https://t.me/${verified.username}` : undefined,
-      delivery: "polling",
-    };
-
-    await query(
-      `UPDATE channel_connections
-          SET credentials = $1,
-              config = $2::jsonb,
-              state = $3,
-              verified_at = CASE WHEN $4 THEN now() ELSE verified_at END,
-              last_error = $5,
-              enabled = CASE WHEN $6 THEN true ELSE false END
-        WHERE channel = $7`,
-      [
-        Buffer.from(sealed, "utf8"),
-        JSON.stringify(cleanConfig),
-        "VERIFIED",
-        true,
-        null,
-        true,
-        "TELEGRAM",
-      ],
-    );
-
-    return {
-      ok: true,
-      username: verified.username,
-      message: verified.username
-        ? `Connected as @${verified.username}. Live polling is active.`
-        : "Telegram bot verified and live.",
-    };
   });
 }
 
@@ -322,9 +363,9 @@ async function processSingleTelegramOrg(
               SET credentials = $1,
                   config = $2::jsonb,
                   state = $3,
-                  verified_at = CASE WHEN $4 THEN now() ELSE verified_at END,
+                  verified_at = CASE WHEN $4::boolean THEN now() ELSE verified_at END,
                   last_error = $5,
-                  enabled = CASE WHEN $6 THEN true ELSE false END
+                  enabled = CASE WHEN $6::boolean THEN true ELSE false END
             WHERE channel = $7`,
           [
             Buffer.from(sealed, "utf8"),

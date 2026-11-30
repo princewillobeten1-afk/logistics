@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 import { recordAudit } from "@/lib/audit";
 import { applyAuthCookiesToResponse, signUp } from "@/lib/auth";
+import { resolvePostAuthRedirect } from "@/lib/qa/admin-guard";
 import { verifySameOriginMutation } from "@/lib/request-origin";
 
 export const dynamic = "force-dynamic";
@@ -95,7 +96,7 @@ export async function POST(req: NextRequest) {
   const response = NextResponse.json(
     {
       ok: true,
-      redirectTo: "/",
+      redirectTo: resolvePostAuthRedirect(result.user, "/"),
       user: {
         email: result.user.email,
         name: result.user.name,

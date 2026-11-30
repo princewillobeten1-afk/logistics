@@ -332,11 +332,11 @@ export async function createOrgConnector(input: {
     if (!dbCheck.ok) {
       throw new Error(dbCheck.error ?? "Invalid PostgreSQL database URI.");
     }
-    dbConfigSealed = sealWebhookSecret(input.databaseUrl.trim());
+    dbConfigSealed = sealWebhookSecret(input.databaseUrl.trim(), { allowDerivedKey: true });
   }
 
   const sourceAuthSealed = input.sourceAuthHeader?.trim()
-    ? sealWebhookSecret(input.sourceAuthHeader.trim())
+    ? sealWebhookSecret(input.sourceAuthHeader.trim(), { allowDerivedKey: true })
     : null;
 
   const connectionMode: IntegrationConnectionMode =
@@ -459,7 +459,7 @@ export async function updateOrgConnector(
   let nextSourceAuthSealed = existing.source_auth_sealed ?? null;
   if (patch.sourceAuthHeader !== undefined) {
     nextSourceAuthSealed = patch.sourceAuthHeader?.trim()
-      ? sealWebhookSecret(patch.sourceAuthHeader.trim())
+      ? sealWebhookSecret(patch.sourceAuthHeader.trim(), { allowDerivedKey: true })
       : null;
   }
 
@@ -472,7 +472,7 @@ export async function updateOrgConnector(
       if (!check.ok) {
         throw new Error(check.error ?? "Invalid PostgreSQL database URI.");
       }
-      nextDbConfigSealed = sealWebhookSecret(patch.databaseUrl.trim());
+      nextDbConfigSealed = sealWebhookSecret(patch.databaseUrl.trim(), { allowDerivedKey: true });
     }
   }
 

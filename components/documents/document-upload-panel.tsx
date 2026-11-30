@@ -25,13 +25,19 @@ export function DocumentUploadPanel({
   const [kind, setKind] = useState<string>("BOL");
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [message, setMessage] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
+  const [message, setMessage] = useState<{
+    tone: "ok" | "err";
+    text: string;
+  } | null>(null);
 
   async function handleUpload(e: React.FormEvent) {
     e.preventDefault();
     setMessage(null);
     if (!file) {
-      setMessage({ tone: "err", text: "Choose a file (PDF, PNG, JPEG, CSV, TXT, or JSON)." });
+      setMessage({
+        tone: "err",
+        text: "Choose a file (PDF, PNG, JPEG, CSV, TXT, or JSON).",
+      });
       return;
     }
 
@@ -68,26 +74,25 @@ export function DocumentUploadPanel({
   }
 
   return (
-    <form onSubmit={handleUpload} className="space-y-3">
-      {message && (
-        <div
-          className={`rounded-md border px-3 py-2 text-xs ${
-            message.tone === "ok"
-              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-              : "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300"
-          }`}
-        >
+    <form onSubmit={handleUpload} className="ws-panel-stack">
+      {message ? (
+        <div role="status" className="biz-notice" data-tone={message.tone}>
           {message.text}
         </div>
-      )}
+      ) : null}
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-        <label className="block space-y-1 text-xs">
-          <span className="font-medium text-[var(--fg-muted)]">Document type</span>
+      <div className="va-doc-upload-grid">
+        <div className="ws-field">
+          <div className="ws-field-head">
+            <label htmlFor="doc-upload-kind" className="ws-field-label">
+              Document type
+            </label>
+          </div>
           <select
+            id="doc-upload-kind"
             value={kind}
             onChange={(e) => setKind(e.target.value)}
-            className="w-full rounded border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-sm"
+            className="ws-select"
           >
             {KINDS.map((k) => (
               <option key={k} value={k}>
@@ -95,43 +100,55 @@ export function DocumentUploadPanel({
               </option>
             ))}
           </select>
-        </label>
+        </div>
 
-        <label className="block space-y-1 text-xs">
-          <span className="font-medium text-[var(--fg-muted)]">Shipment reference (optional)</span>
+        <div className="ws-field">
+          <div className="ws-field-head">
+            <label htmlFor="doc-upload-ref" className="ws-field-label">
+              Shipment reference
+            </label>
+            <span className="ws-field-hint">Optional</span>
+          </div>
           <input
+            id="doc-upload-ref"
             type="text"
             list="workspace-shipment-refs"
             value={shipmentRef}
             onChange={(e) => setShipmentRef(e.target.value)}
             placeholder="e.g. LG-10421"
-            className="w-full rounded border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-sm font-mono"
+            className="ws-input mono"
           />
           <datalist id="workspace-shipment-refs">
             {shipmentReferences.map((ref) => (
               <option key={ref} value={ref} />
             ))}
           </datalist>
-        </label>
+        </div>
 
-        <label className="block space-y-1 text-xs">
-          <span className="font-medium text-[var(--fg-muted)]">File (max 10 MB)</span>
+        <div className="ws-field">
+          <div className="ws-field-head">
+            <label htmlFor="doc-upload-file" className="ws-field-label">
+              File
+            </label>
+            <span className="ws-field-hint">Max 10 MB</span>
+          </div>
           <input
+            id="doc-upload-file"
             type="file"
             accept=".pdf,.png,.jpg,.jpeg,.csv,.txt,.json"
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            className="w-full rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-xs"
+            className="ws-input"
           />
-        </label>
+        </div>
 
-        <div className="flex items-end">
+        <div className="va-doc-upload-submit">
           <button
             type="submit"
             disabled={uploading}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded bg-[var(--accent)] px-3 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
+            className="ws-btn ws-btn-primary"
           >
-            <Upload className="h-3.5 w-3.5" />
-            {uploading ? "Uploading..." : "Upload to Vault"}
+            <Upload size={14} strokeWidth={2} aria-hidden="true" />
+            <span>{uploading ? "Uploading..." : "Upload to Vault"}</span>
           </button>
         </div>
       </div>

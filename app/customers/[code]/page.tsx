@@ -83,9 +83,6 @@ export default async function CustomerDetail({
           <ArrowLeft size={13} strokeWidth={2} aria-hidden="true" />
           <span>All customers</span>
         </Link>
-        <Link href="/profile" className="btn-ghost-sm row-center">
-          <span>Workspace profile</span>
-        </Link>
       </div>
 
       <div className="page-head">

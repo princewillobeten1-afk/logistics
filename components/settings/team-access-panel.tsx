@@ -1,17 +1,42 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy, Link2, ShieldCheck, UserPlus, UserX, RotateCcw } from "lucide-react";
-import { ClientWhen } from "@/components/client-time";
-import type { Role } from "@/lib/auth";
 import {
-  WORKSPACE_DEPARTMENTS,
-  type WorkspaceDepartment,
-} from "@/lib/departments";
+  UserPlus,
+  Copy,
+  Check,
+  ShieldCheck,
+  UserX,
+  RotateCcw,
+  Users,
+  Mail,
+  Building2,
+} from "lucide-react";
+import type { Role } from "@/lib/auth";
+import type { WorkspaceDepartment } from "@/lib/tenant-guard";
 import type {
-  WorkspaceInvitation,
   WorkspaceMember,
+  WorkspaceInvitation,
 } from "@/lib/workspace-admin";
+
+const ALL_DEPARTMENTS: { code: WorkspaceDepartment; label: string }[] = [
+  { code: "FLEET", label: "Fleet" },
+  { code: "WAREHOUSE", label: "Warehouse" },
+  { code: "FREIGHT", label: "Freight & Carriers" },
+  { code: "ORDERS", label: "Orders" },
+  { code: "SHIPMENTS", label: "Shipments" },
+  { code: "FINANCE", label: "Finance" },
+  { code: "CUSTOMERS", label: "Customer Service" },
+  { code: "COMPLIANCE", label: "Compliance & Customs" },
+  { code: "ANALYTICS", label: "Analytics & BI" },
+];
+
+const ROLE_LABELS: Record<Role, string> = {
+  ADMIN: "Admin — Full workspace & settings",
+  APPROVER: "Approver — Financial & exception sign-off",
+  DISPATCHER: "Operator — Assigned scope execution",
+  VIEWER: "Viewer — Read-only within scope",
+};
 
 interface Props {
   initialMembers: WorkspaceMember[];
@@ -20,25 +45,6 @@ interface Props {
   origin: string;
 }
 
-const ROLES: Role[] = ["ADMIN", "DISPATCHER", "APPROVER", "VIEWER"];
-
-const DEPT_LABELS: Record<WorkspaceDepartment, string> = {
-  FLEET: "Fleet",
-  WAREHOUSE: "Warehouse",
-  FREIGHT: "Freight & Carriers",
-  ORDERS: "Orders",
-  SHIPMENTS: "Shipments",
-  FINANCE: "Finance",
-  HR: "Human Resources",
-  CUSTOMERS: "Customers",
-  PROCUREMENT: "Procurement",
-  COMPLIANCE: "Compliance",
-  CUSTOMS: "Customs",
-  BI: "Business Intelligence",
-  ANALYTICS: "Analytics",
-  SUPPORT: "Support",
-};
-
 export function TeamAccessPanel({
   initialMembers,
   initialInvitations,
@@ -46,67 +52,71 @@ export function TeamAccessPanel({
   origin,
 }: Props) {
   const [members, setMembers] = useState<WorkspaceMember[]>(initialMembers);
-  const [invitations, setInvitations] = useState<WorkspaceInvitation[]>(initialInvitations);
+  const [invitations, setInvitations] =
+    useState<WorkspaceInvitation[]>(initialInvitations);
 
-  // Invite form state
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("DISPATCHER");
-  const [selectedDepts, setSelectedDepts] = useState<WorkspaceDepartment[]>([]);
-  const [branchesInput, setBranchesInput] = useState("");
+  const [departments, setDepartments] = useState<WorkspaceDepartment[]>([]);
+  const [branchInput, setBranchInput] = useState("");
   const [expiresHours, setExpiresHours] = useState(72);
-  const [creating, setCreating] = useState(false);
-  const [createdLink, setCreatedLink] = useState<string | null>(null);
-  const [copiedLink, setCopiedLink] = useState(false);
+  const [inviting, setInviting] = useState(false);
 
-  // Editing member state
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [latestInviteUrl, setLatestInviteUrl] = useState<string | null>(null);
+  const [copiedToken, setCopiedToken] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{
+    tone: "ok" | "err";
+    text: string;
+  } | null>(null);
+
+  const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
   const [editRole, setEditRole] = useState<Role>("DISPATCHER");
-  const [editDepts, setEditDepts] = useState<WorkspaceDepartment[]>([]);
+  const [editDepartments, setEditDepartments] = useState<WorkspaceDepartment[]>(
+    [],
+  );
   const [editBranches, setEditBranches] = useState("");
-  const [savingId, setSavingId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
+  const [savingMemberId, setSavingMemberId] = useState<string | null>(null);
 
-  const toggleDept = (
-    dept: WorkspaceDepartment,
+  function toggleDept(
     list: WorkspaceDepartment[],
-    setter: (next: WorkspaceDepartment[]) => void,
-  ) => {
-    if (list.includes(dept)) {
-      setter(list.filter((d) => d !== dept));
-    } else {
-      setter([...list, dept]);
-    }
-  };
+    code: WorkspaceDepartment,
+  ): WorkspaceDepartment[] {
+    return list.includes(code)
+      ? list.filter((d) => d !== code)
+      : [...list, code];
+  }
 
   async function refreshTeam() {
-    const res = await fetch("/api/workspace/team", { cache: "no-store" });
-    if (res.ok) {
-      const data = (await res.json()) as {
-        members: WorkspaceMember[];
-        invitations: WorkspaceInvitation[];
-      };
-      setMembers(data.members);
-      setInvitations(data.invitations);
-    }
+    const res = await fetch("/api/workspace/team");
+    if (!res.ok) return;
+    const data = (await res.json()) as {
+      members?: WorkspaceMember[];
+      invitations?: WorkspaceInvitation[];
+    };
+    if (data.members) setMembers(data.members);
+    if (data.invitations) setInvitations(data.invitations);
   }
 
   async function handleInvite(e: React.FormEvent) {
     e.preventDefault();
+    setInviting(true);
     setNotice(null);
-    setCreatedLink(null);
-    setCreating(true);
+    setLatestInviteUrl(null);
     try {
-      const branchCodes = branchesInput
+      const branchCodes = branchInput
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean);
       const res = await fetch("/api/workspace/invites", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Requested-With": "XMLHttpRequest",
+        },
         body: JSON.stringify({
           email,
           role,
-          departments: role === "ADMIN" ? [] : selectedDepts,
+          departments: role === "ADMIN" ? [] : departments,
           branchCodes: role === "ADMIN" ? [] : branchCodes,
           expiresInHours: expiresHours,
         }),
@@ -114,457 +124,616 @@ export function TeamAccessPanel({
       const data = (await res.json()) as {
         ok?: boolean;
         error?: string;
+        invitation?: WorkspaceInvitation;
         invitePath?: string;
       };
-      if (!res.ok || !data.ok) {
-        setNotice({ tone: "err", text: data.error ?? "Failed to create invitation." });
+      if (!res.ok || !data.ok || !data.invitation) {
+        setNotice({
+          tone: "err",
+          text: data.error ?? "Failed to create team invitation.",
+        });
         return;
       }
-      const fullUrl = `${origin.replace(/\/$/, "")}${data.invitePath ?? ""}`;
-      setCreatedLink(fullUrl);
+      const url = data.invitePath ? `${origin}${data.invitePath}` : null;
+      if (url) setLatestInviteUrl(url);
       setEmail("");
-      setSelectedDepts([]);
-      setBranchesInput("");
+      setDepartments([]);
+      setBranchInput("");
       setNotice({
         tone: "ok",
-        text: "Single-use workspace invitation created. Copy and share the link below.",
+        text: `Invitation created for ${data.invitation.email}. Share the one-time onboarding link below.`,
       });
       await refreshTeam();
     } catch {
-      setNotice({ tone: "err", text: "Network error creating invitation." });
+      setNotice({
+        tone: "err",
+        text: "Network error while creating invitation.",
+      });
     } finally {
-      setCreating(false);
+      setInviting(false);
     }
   }
 
-  function startEdit(member: WorkspaceMember) {
-    setEditingId(member.id);
-    setEditRole(member.role);
-    setEditDepts(member.departments);
-    setEditBranches(member.branchCodes.join(", "));
-    setNotice(null);
+  function startEditMember(m: WorkspaceMember) {
+    setEditingMemberId(m.id);
+    setEditRole(m.role);
+    setEditDepartments(m.departments);
+    setEditBranches(m.branchCodes.join(", "));
   }
 
-  async function saveMember(memberId: string, activeOverride?: boolean) {
-    setSavingId(memberId);
+  async function saveMemberAccess(userId: string) {
+    setSavingMemberId(userId);
     setNotice(null);
     try {
-      const payload: Record<string, unknown> = { userId: memberId };
-      if (activeOverride !== undefined) {
-        payload.active = activeOverride;
-      } else {
-        payload.role = editRole;
-        payload.departments = editRole === "ADMIN" ? [] : editDepts;
-        payload.branchCodes =
-          editRole === "ADMIN"
-            ? []
-            : editBranches
-                .split(",")
-                .map((s) => s.trim())
-                .filter(Boolean);
-      }
-
+      const branchCodes = editBranches
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
       const res = await fetch("/api/workspace/team", {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        headers: {
+          "Content-Type": "application/json",
+          "X-Requested-With": "XMLHttpRequest",
+        },
+        body: JSON.stringify({
+          userId,
+          role: editRole,
+          departments: editRole === "ADMIN" ? [] : editDepartments,
+          branchCodes: editRole === "ADMIN" ? [] : branchCodes,
+        }),
       });
       const data = (await res.json()) as { ok?: boolean; error?: string };
       if (!res.ok || !data.ok) {
-        setNotice({ tone: "err", text: data.error ?? "Could not update member." });
+        setNotice({
+          tone: "err",
+          text: data.error ?? "Could not update member access.",
+        });
         return;
       }
-      setEditingId(null);
-      setNotice({
-        tone: "ok",
-        text:
-          activeOverride === false
-            ? "Member deactivated and all active sessions revoked immediately."
-            : activeOverride === true
-              ? "Member reactivated."
-              : "Member access scope updated.",
-      });
+      setEditingMemberId(null);
+      setNotice({ tone: "ok", text: "Member access permissions updated." });
       await refreshTeam();
-    } catch {
-      setNotice({ tone: "err", text: "Network error updating member." });
     } finally {
-      setSavingId(null);
+      setSavingMemberId(null);
     }
   }
 
-  async function handleRevokeInvite(inviteId: string) {
+  async function toggleMemberStatus(m: WorkspaceMember) {
+    setSavingMemberId(m.id);
     setNotice(null);
-    const res = await fetch(`/api/workspace/invites?id=${encodeURIComponent(inviteId)}`, {
-      method: "DELETE",
-    });
+    try {
+      const nextActive = !m.active;
+      const res = await fetch("/api/workspace/team", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Requested-With": "XMLHttpRequest",
+        },
+        body: JSON.stringify({ userId: m.id, active: nextActive }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        setNotice({
+          tone: "err",
+          text: data.error ?? "Could not change member status.",
+        });
+        return;
+      }
+      setNotice({
+        tone: "ok",
+        text: !nextActive
+          ? `${m.email} deactivated and active sessions revoked.`
+          : `${m.email} reactivated.`,
+      });
+      await refreshTeam();
+    } finally {
+      setSavingMemberId(null);
+    }
+  }
+
+  async function revokeInvite(invitationId: string) {
+    setNotice(null);
+    const res = await fetch(
+      `/api/workspace/invites?id=${encodeURIComponent(invitationId)}`,
+      {
+        method: "DELETE",
+        headers: {
+          "X-Requested-With": "XMLHttpRequest",
+        },
+      },
+    );
     if (res.ok) {
       setNotice({ tone: "ok", text: "Invitation revoked." });
       await refreshTeam();
-    } else {
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
-      setNotice({ tone: "err", text: data.error ?? "Could not revoke invitation." });
     }
   }
 
-  async function copyCreatedLink() {
-    if (!createdLink) return;
-    try {
-      await navigator.clipboard.writeText(createdLink);
-      setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 2000);
-    } catch {
-      // Clipboard blocked in some iframe contexts
-    }
+  function copyLink(tokenOrUrl: string, fullUrl: string) {
+    navigator.clipboard.writeText(fullUrl);
+    setCopiedToken(tokenOrUrl);
+    setTimeout(() => setCopiedToken(null), 2000);
   }
 
   return (
-    <div className="space-y-6">
-      {notice && (
-        <div
-          className={`rounded-md border px-3.5 py-2.5 text-sm ${
-            notice.tone === "ok"
-              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-              : "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300"
-          }`}
-        >
+    <div className="ws-panel-stack">
+      {notice ? (
+        <div role="status" className="biz-notice" data-tone={notice.tone}>
           {notice.text}
         </div>
-      )}
+      ) : null}
 
-      {createdLink && (
-        <div className="rounded-md border border-[var(--border)] bg-[var(--surface-2,var(--bg))] p-3.5">
-          <div className="mb-1.5 flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--fg-muted)]">
-              <Link2 className="h-3.5 w-3.5" />
-              Single-Use Invite Link (shown once)
+      {latestInviteUrl ? (
+        <div className="ws-invite-banner">
+          <div className="ws-invite-banner-head">
+            <span className="ws-invite-banner-title">
+              One-Time Workspace Onboarding Link
             </span>
             <button
               type="button"
-              onClick={copyCreatedLink}
-              className="inline-flex items-center gap-1.5 rounded border border-[var(--border)] px-2.5 py-1 text-xs font-medium hover:bg-[var(--surface)]"
+              onClick={() => copyLink("latest", latestInviteUrl)}
+              className="ws-btn ws-btn-sm"
             >
-              {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              {copiedLink ? "Copied" : "Copy link"}
+              {copiedToken === "latest" ? (
+                <Check size={13} strokeWidth={2.2} aria-hidden="true" />
+              ) : (
+                <Copy size={13} strokeWidth={2} aria-hidden="true" />
+              )}
+              <span>{copiedToken === "latest" ? "Copied" : "Copy link"}</span>
             </button>
           </div>
-          <code className="block break-all font-mono text-xs text-[var(--fg)]">
-            {createdLink}
-          </code>
+          <code className="ws-invite-banner-code">{latestInviteUrl}</code>
         </div>
-      )}
+      ) : null}
 
-      {/* Invite Form */}
-      <form
-        onSubmit={handleInvite}
-        className="rounded-md border border-[var(--border)] p-4 space-y-4"
-      >
-        <div className="flex items-center gap-2 text-sm font-semibold">
-          <UserPlus className="h-4 w-4 text-[var(--accent)]" />
-          Invite Team Member to This Workspace
+      {/* 1. Invite New Team Member Form */}
+      <form onSubmit={handleInvite} className="ws-card">
+        <div className="ws-card-head">
+          <div className="ws-card-title-group">
+            <div className="ws-card-title">
+              <UserPlus size={16} strokeWidth={1.85} aria-hidden="true" />
+              <span>Invite Team Member to This Workspace</span>
+            </div>
+            <p className="ws-card-sub">
+              Generate a scoped onboarding link bound exclusively to this
+              organisation&apos;s tenant boundary.
+            </p>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          <label className="block space-y-1 text-xs">
-            <span className="font-medium text-[var(--fg-muted)]">Work email</span>
+        <div className="ws-form-grid-3">
+          <div className="ws-field">
+            <div className="ws-field-head">
+              <label htmlFor="team-invite-email" className="ws-field-label">
+                Work email
+              </label>
+            </div>
             <input
+              id="team-invite-email"
               type="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="dispatcher@company.com"
-              className="w-full rounded border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-sm"
+              placeholder="colleague@company.com"
+              className="ws-input"
             />
-          </label>
+          </div>
 
-          <label className="block space-y-1 text-xs">
-            <span className="font-medium text-[var(--fg-muted)]">Role</span>
+          <div className="ws-field">
+            <div className="ws-field-head">
+              <label htmlFor="team-invite-role" className="ws-field-label">
+                Role &amp; authority level
+              </label>
+            </div>
             <select
+              id="team-invite-role"
               value={role}
               onChange={(e) => setRole(e.target.value as Role)}
-              className="w-full rounded border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-sm"
+              className="ws-select"
             >
-              {ROLES.map((r) => (
+              {(Object.keys(ROLE_LABELS) as Role[]).map((r) => (
                 <option key={r} value={r}>
-                  {r}
+                  {ROLE_LABELS[r]}
                 </option>
               ))}
             </select>
-          </label>
+          </div>
 
-          <label className="block space-y-1 text-xs">
-            <span className="font-medium text-[var(--fg-muted)]">Expires in (hours)</span>
+          <div className="ws-field">
+            <div className="ws-field-head">
+              <label htmlFor="team-invite-expiry" className="ws-field-label">
+                Expires in (hours)
+              </label>
+            </div>
             <input
+              id="team-invite-expiry"
               type="number"
               min={1}
-              max={168}
+              max={720}
               value={expiresHours}
               onChange={(e) => setExpiresHours(Number(e.target.value) || 72)}
-              className="w-full rounded border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-sm tabular-nums"
+              className="ws-input mono"
             />
-          </label>
+          </div>
         </div>
 
-        {role !== "ADMIN" && (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div className="space-y-1.5">
-              <span className="block text-xs font-medium text-[var(--fg-muted)]">
-                Department access (leave all unchecked for workspace-wide member access)
-              </span>
-              <div className="grid grid-cols-3 gap-1.5">
-                {WORKSPACE_DEPARTMENTS.map((dept) => (
-                  <label
-                    key={dept}
-                    className="flex items-center gap-1.5 text-xs cursor-pointer select-none"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selectedDepts.includes(dept)}
-                      onChange={() => toggleDept(dept, selectedDepts, setSelectedDepts)}
-                    />
-                    <span>{DEPT_LABELS[dept]}</span>
-                  </label>
-                ))}
+        {role !== "ADMIN" ? (
+          <div className="ws-scope-grid">
+            <div className="ws-dept-section">
+              <div className="ws-field-head">
+                <span className="ws-field-label">Department access</span>
+                <span className="ws-field-hint">
+                  Leave unchecked for all workspace departments
+                </span>
+              </div>
+              <div className="ws-dept-grid">
+                {ALL_DEPARTMENTS.map((d) => {
+                  const checked = departments.includes(d.code);
+                  return (
+                    <label
+                      key={d.code}
+                      className="ws-dept-chip"
+                      data-checked={checked}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setDepartments((prev) => toggleDept(prev, d.code))
+                        }
+                      />
+                      <span>{d.label}</span>
+                    </label>
+                  );
+                })}
               </div>
             </div>
 
-            <label className="block space-y-1 text-xs">
-              <span className="font-medium text-[var(--fg-muted)]">
-                Branch / Warehouse scope (comma-separated codes or cities, e.g. LOS-WH1, ABUJA)
-              </span>
+            <div className="ws-field">
+              <div className="ws-field-head">
+                <label htmlFor="team-invite-branches" className="ws-field-label">
+                  Branch / Warehouse scope
+                </label>
+                <span className="ws-field-hint">
+                  Comma-separated codes · optional
+                </span>
+              </div>
               <input
+                id="team-invite-branches"
                 type="text"
-                value={branchesInput}
-                onChange={(e) => setBranchesInput(e.target.value)}
-                placeholder="All branches (leave blank) or WH-LAG, WH-ABJ"
-                className="w-full rounded border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-sm"
+                value={branchInput}
+                onChange={(e) => setBranchInput(e.target.value)}
+                placeholder="e.g. LOS-HQ, ABJ-WH1 (leave blank for all branches)"
+                className="ws-input mono"
               />
-            </label>
+              <span className="ws-field-subnote">
+                Restricts shipment, warehouse, and order visibility to specific
+                branch or facility codes.
+              </span>
+            </div>
           </div>
-        )}
+        ) : null}
 
-        <div className="flex items-center justify-between gap-2 pt-1">
-          <span className="text-xs text-[var(--fg-muted)]">
-            {role === "ADMIN"
-              ? "Workspace Administrators have full unrestricted access across all departments and branches."
-              : "One workspace per email. Invite links expire automatically and can only be accepted once."}
+        <div className="ws-card-foot">
+          <span className="ws-foot-note">
+            <Building2 size={13} strokeWidth={2} aria-hidden="true" />
+            <span>
+              Each email address can belong to only one workspace on the
+              platform.
+            </span>
           </span>
           <button
             type="submit"
-            disabled={creating}
-            className="inline-flex items-center gap-1.5 rounded bg-[var(--accent)] px-3.5 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
+            disabled={inviting}
+            className="ws-btn ws-btn-primary"
           >
-            <UserPlus className="h-3.5 w-3.5" />
-            {creating ? "Creating..." : "Create Invite Link"}
+            <UserPlus size={14} strokeWidth={2} aria-hidden="true" />
+            <span>
+              {inviting ? "Creating invite..." : "Create Invite Link"}
+            </span>
           </button>
         </div>
       </form>
 
-      {/* Active & Inactive Members Table */}
-      <div className="scroller" tabIndex={0} role="region" aria-label="Workspace members">
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Member</th>
-              <th scope="col">Role</th>
-              <th scope="col">Department scope</th>
-              <th scope="col">Branch scope</th>
-              <th scope="col">Status</th>
-              <th scope="col">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {members.map((m) => {
-              const isEditing = editingId === m.id;
-              return (
-                <tr key={m.id}>
-                  <td>
-                    <div className="font-medium">{m.name || m.email}</div>
-                    <div className="text-xs text-[var(--fg-muted)]">{m.email}</div>
-                  </td>
-                  <td className="ref">
-                    {isEditing ? (
-                      <select
-                        value={editRole}
-                        onChange={(e) => setEditRole(e.target.value as Role)}
-                        className="rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-xs"
-                      >
-                        {ROLES.map((r) => (
-                          <option key={r} value={r}>
-                            {r}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      m.role
-                    )}
-                  </td>
-                  <td className="text-xs">
-                    {isEditing && editRole !== "ADMIN" ? (
-                      <div className="grid grid-cols-2 gap-1">
-                        {WORKSPACE_DEPARTMENTS.map((dept) => (
-                          <label key={dept} className="flex items-center gap-1 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={editDepts.includes(dept)}
-                              onChange={() => toggleDept(dept, editDepts, setEditDepts)}
-                            />
-                            <span>{DEPT_LABELS[dept]}</span>
-                          </label>
-                        ))}
-                      </div>
-                    ) : m.role === "ADMIN" ? (
-                      <span className="text-[var(--fg-muted)]">All departments (Admin)</span>
-                    ) : m.departments.length > 0 ? (
-                      m.departments.map((d) => DEPT_LABELS[d]).join(", ")
-                    ) : (
-                      <span className="text-[var(--fg-muted)]">All departments</span>
-                    )}
-                  </td>
-                  <td className="text-xs font-mono">
-                    {isEditing && editRole !== "ADMIN" ? (
-                      <input
-                        type="text"
-                        value={editBranches}
-                        onChange={(e) => setEditBranches(e.target.value)}
-                        placeholder="WH-LAG, WH-ABJ"
-                        className="w-36 rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-xs"
-                      />
-                    ) : m.role === "ADMIN" ? (
-                      <span className="font-sans text-[var(--fg-muted)]">All branches</span>
-                    ) : m.branchCodes.length > 0 ? (
-                      m.branchCodes.join(", ")
-                    ) : (
-                      <span className="font-sans text-[var(--fg-muted)]">All branches</span>
-                    )}
-                  </td>
-                  <td className="text-xs">
-                    {m.active ? (
-                      <span className="font-medium text-emerald-600 dark:text-emerald-400">
-                        Active
-                      </span>
-                    ) : (
-                      <span className="font-medium text-rose-600 dark:text-rose-400">
-                        Deactivated
-                      </span>
-                    )}
-                  </td>
-                  <td>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {isEditing ? (
-                        <>
-                          <button
-                            type="button"
-                            disabled={savingId === m.id}
-                            onClick={() => saveMember(m.id)}
-                            className="rounded bg-[var(--accent)] px-2.5 py-1 text-xs font-medium text-white"
-                          >
-                            Save
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingId(null)}
-                            className="rounded border border-[var(--border)] px-2.5 py-1 text-xs"
-                          >
-                            Cancel
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => startEdit(m)}
-                            className="inline-flex items-center gap-1 rounded border border-[var(--border)] px-2 py-1 text-xs hover:bg-[var(--surface)]"
-                          >
-                            <ShieldCheck className="h-3.5 w-3.5" />
-                            Edit scope
-                          </button>
-                          {m.id !== currentUserId &&
-                            (m.active ? (
-                              <button
-                                type="button"
-                                disabled={savingId === m.id}
-                                onClick={() => saveMember(m.id, false)}
-                                className="inline-flex items-center gap-1 rounded border border-rose-500/40 px-2 py-1 text-xs text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
-                              >
-                                <UserX className="h-3.5 w-3.5" />
-                                Deactivate
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={savingId === m.id}
-                                onClick={() => saveMember(m.id, true)}
-                                className="inline-flex items-center gap-1 rounded border border-[var(--border)] px-2 py-1 text-xs"
-                              >
-                                <RotateCcw className="h-3.5 w-3.5" />
-                                Reactivate
-                              </button>
-                            ))}
-                        </>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      {/* 2. Active & Deactivated Team Members */}
+      <div className="ws-card ws-card-flush">
+        <div className="ws-table-head">
+          <div className="ws-card-title">
+            <Users size={16} strokeWidth={1.85} aria-hidden="true" />
+            <span>Workspace Team Members</span>
+          </div>
+          <span className="ws-card-meta">
+            {members.length} total · {members.filter((m) => m.active).length}{" "}
+            active
+          </span>
+        </div>
 
-      {/* Invitations History */}
-      {invitations.length > 0 && (
-        <div className="scroller" tabIndex={0} role="region" aria-label="Team invitations">
+        <div
+          className="scroller"
+          tabIndex={0}
+          role="region"
+          aria-label="Workspace team members"
+        >
           <table>
             <thead>
               <tr>
-                <th scope="col">Invited email</th>
+                <th scope="col">Member</th>
                 <th scope="col">Role</th>
-                <th scope="col">Scope</th>
+                <th scope="col">Departments</th>
+                <th scope="col">Branches</th>
                 <th scope="col">Status</th>
-                <th scope="col">Expires</th>
-                <th scope="col">Action</th>
+                <th scope="col">Actions</th>
               </tr>
             </thead>
             <tbody>
-              {invitations.map((inv) => (
-                <tr key={inv.id}>
-                  <td className="font-mono text-xs">{inv.email}</td>
-                  <td className="ref">{inv.role}</td>
-                  <td className="text-xs text-[var(--fg-muted)]">
-                    {inv.role === "ADMIN"
-                      ? "Full workspace"
-                      : [
-                          inv.departments.length > 0
-                            ? inv.departments.join(", ")
-                            : "All depts",
-                          inv.branchCodes.length > 0
-                            ? `Branches: ${inv.branchCodes.join(", ")}`
-                            : "All branches",
-                        ].join(" · ")}
-                  </td>
-                  <td className="text-xs font-medium">{inv.status}</td>
-                  <td className="num text-xs text-[var(--fg-muted)]">
-                    <ClientWhen date={inv.expiresAt} />
-                  </td>
-                  <td>
-                    {inv.status === "PENDING" ? (
-                      <button
-                        type="button"
-                        onClick={() => handleRevokeInvite(inv.id)}
-                        className="rounded border border-rose-500/40 px-2 py-1 text-xs text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
+              {members.map((m) => {
+                const isSelf = m.id === currentUserId;
+                const isEditing = editingMemberId === m.id;
+                const isBusy = savingMemberId === m.id;
+                return (
+                  <tr key={m.id}>
+                    <td>
+                      <div className="ws-member-name">
+                        <strong>{m.name ?? m.email}</strong>
+                        {isSelf ? (
+                          <span className="ws-self-tag">you</span>
+                        ) : null}
+                      </div>
+                      <div className="ws-member-email">{m.email}</div>
+                    </td>
+                    <td>
+                      {isEditing ? (
+                        <select
+                          aria-label={`Role for ${m.name ?? m.email}`}
+                          value={editRole}
+                          onChange={(e) => setEditRole(e.target.value as Role)}
+                          className="ws-select ws-select-sm"
+                        >
+                          {(Object.keys(ROLE_LABELS) as Role[]).map((r) => (
+                            <option key={r} value={r}>
+                              {r}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className="ref">{m.role}</span>
+                      )}
+                    </td>
+                    <td>
+                      {isEditing && editRole !== "ADMIN" ? (
+                        <div className="ws-inline-edit-dept">
+                          {ALL_DEPARTMENTS.map((d) => {
+                            const checked = editDepartments.includes(d.code);
+                            return (
+                              <label
+                                key={d.code}
+                                className="ws-dept-chip ws-dept-chip-sm"
+                                data-checked={checked}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() =>
+                                    setEditDepartments((prev) =>
+                                      toggleDept(prev, d.code),
+                                    )
+                                  }
+                                />
+                                <span>{d.label}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      ) : m.role === "ADMIN" || m.departments.length === 0 ? (
+                        <span className="text-muted">All departments</span>
+                      ) : (
+                        <div className="ws-scope-chips">
+                          {m.departments.map((dept) => (
+                            <span key={dept} className="ws-scope-chip">
+                              {dept}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </td>
+                    <td>
+                      {isEditing && editRole !== "ADMIN" ? (
+                        <input
+                          type="text"
+                          aria-label={`Branch scope for ${m.name ?? m.email}`}
+                          value={editBranches}
+                          onChange={(e) => setEditBranches(e.target.value)}
+                          placeholder="All branches"
+                          className="ws-input ws-input-sm mono"
+                        />
+                      ) : m.role === "ADMIN" || m.branchCodes.length === 0 ? (
+                        <span className="text-muted">All branches</span>
+                      ) : (
+                        <div className="ws-scope-chips">
+                          {m.branchCodes.map((b) => (
+                            <span key={b} className="ws-scope-chip mono">
+                              {b}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </td>
+                    <td>
+                      <span
+                        className="pill"
+                        data-tone={m.active ? "ok" : "crit"}
                       >
-                        Revoke
-                      </button>
-                    ) : (
-                      <span className="text-xs text-[var(--fg-muted)]">—</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
+                        {m.active ? "ACTIVE" : "DEACTIVATED"}
+                      </span>
+                    </td>
+                    <td>
+                      <div className="ws-inline-actions">
+                        {isEditing ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => saveMemberAccess(m.id)}
+                              className="ws-btn ws-btn-primary ws-btn-sm"
+                            >
+                              <Check
+                                size={13}
+                                strokeWidth={2.2}
+                                aria-hidden="true"
+                              />
+                              <span>Save</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingMemberId(null)}
+                              className="ws-btn ws-btn-sm"
+                            >
+                              <span>Cancel</span>
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => startEditMember(m)}
+                              className="ws-btn ws-btn-sm"
+                            >
+                              <ShieldCheck
+                                size={13}
+                                strokeWidth={2}
+                                aria-hidden="true"
+                              />
+                              <span>Permissions</span>
+                            </button>
+                            {!isSelf ? (
+                              m.active ? (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => toggleMemberStatus(m)}
+                                  className="ws-btn ws-btn-danger ws-btn-sm"
+                                >
+                                  <UserX
+                                    size={13}
+                                    strokeWidth={2}
+                                    aria-hidden="true"
+                                  />
+                                  <span>Revoke</span>
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => toggleMemberStatus(m)}
+                                  className="ws-btn ws-btn-sm"
+                                >
+                                  <RotateCcw
+                                    size={13}
+                                    strokeWidth={2}
+                                    aria-hidden="true"
+                                  />
+                                  <span>Reactivate</span>
+                                </button>
+                              )
+                            ) : null}
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
-      )}
+      </div>
+
+      {/* 3. Pending & Historical Invitations */}
+      {invitations.length > 0 ? (
+        <div className="ws-card ws-card-flush">
+          <div className="ws-table-head">
+            <div className="ws-card-title">
+              <Mail size={16} strokeWidth={1.85} aria-hidden="true" />
+              <span>Team Invitations</span>
+            </div>
+            <span className="ws-card-meta">
+              {invitations.filter((i) => i.status === "PENDING").length} pending
+            </span>
+          </div>
+
+          <div
+            className="scroller"
+            tabIndex={0}
+            role="region"
+            aria-label="Workspace invitations"
+          >
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Email</th>
+                  <th scope="col">Role</th>
+                  <th scope="col">Scope</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Expires</th>
+                  <th scope="col">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {invitations.map((inv) => (
+                  <tr key={inv.id}>
+                    <td className="ref">{inv.email}</td>
+                    <td className="ref">{inv.role}</td>
+                    <td className="text-muted">
+                      {inv.role === "ADMIN"
+                        ? "Full workspace"
+                        : [
+                            inv.departments.length
+                              ? inv.departments.join(", ")
+                              : "All depts",
+                            inv.branchCodes.length
+                              ? inv.branchCodes.join(", ")
+                              : "All branches",
+                          ].join(" · ")}
+                    </td>
+                    <td>
+                      <span
+                        className="pill"
+                        data-tone={
+                          inv.status === "ACCEPTED"
+                            ? "ok"
+                            : inv.status === "PENDING"
+                              ? "warn"
+                              : "neutral"
+                        }
+                      >
+                        {inv.status}
+                      </span>
+                    </td>
+                    <td className="num text-muted">
+                      {new Date(inv.expiresAt).toLocaleDateString()}
+                    </td>
+                    <td>
+                      {inv.status === "PENDING" ? (
+                        <div className="ws-inline-actions">
+                          <button
+                            type="button"
+                            onClick={() => revokeInvite(inv.id)}
+                            className="ws-btn ws-btn-danger ws-btn-sm"
+                          >
+                            <span>Revoke</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-faint">—</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

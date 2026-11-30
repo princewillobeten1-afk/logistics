@@ -1,4 +1,5 @@
 export type CommandGroup =
+  | "Platform Builder"
   | "Quick Actions"
   | "Operations"
   | "Network"
@@ -13,6 +14,7 @@ export interface CommandItem {
   href: string;
   group: CommandGroup;
   keywords: string[];
+  platformBuilderOnly?: boolean;
 }
 
 export const COMMAND_ITEMS: CommandItem[] = [
@@ -184,6 +186,35 @@ export const COMMAND_ITEMS: CommandItem[] = [
     keywords: ["charts", "otif", "kpi", "performance"],
   },
 
+  // Platform Builder (Owner Only)
+  {
+    id: "route-platform-admin",
+    label: "Owner Telemetry",
+    description: "Platform-wide customer signups, multi-layer failures, tenant directory, and AI/integration health",
+    href: "/platform-admin",
+    group: "Platform Builder",
+    keywords: ["owner", "platform admin", "signups", "failures", "tenants", "telemetry", "health"],
+    platformBuilderOnly: true,
+  },
+  {
+    id: "route-qa-centre",
+    label: "QA & Simulation Centre",
+    description: "16-module platform QA suite, AI evals, mock providers, bug tracker, and release readiness",
+    href: "/qa-centre",
+    group: "Platform Builder",
+    keywords: ["qa", "testing", "regression", "readiness", "bugs", "mocks"],
+    platformBuilderOnly: true,
+  },
+  {
+    id: "route-simulation",
+    label: "Simulation Lab",
+    description: "Fictional companies, end-to-end shipment scenarios, simulated APIs, voice calls & tenant isolation",
+    href: "/simulation",
+    group: "Platform Builder",
+    keywords: ["sandbox", "simulate", "test", "fictional", "demo", "security", "isolation", "mock"],
+    platformBuilderOnly: true,
+  },
+
   // System
   {
     id: "route-integrations",
@@ -219,11 +250,11 @@ export const COMMAND_ITEMS: CommandItem[] = [
   },
   {
     id: "route-profile",
-    label: "Profile & Customer Details",
-    description: "Operator identity, company workspace profile, and full customer directory",
+    label: "Profile",
+    description: "Operator identity, company workspace profile, and access permissions",
     href: "/profile",
     group: "System",
-    keywords: ["profile", "account", "user", "customer details", "contacts", "company"],
+    keywords: ["profile", "account", "user", "operator", "company"],
   },
   {
     id: "route-settings",
@@ -243,13 +274,18 @@ export function isShipmentReference(raw: string): boolean {
 export function filterCommandItems(
   rawQuery: string,
   items: CommandItem[] = COMMAND_ITEMS,
+  options?: { isPlatformAdmin?: boolean },
 ): CommandItem[] {
+  const allowedItems = options?.isPlatformAdmin
+    ? items
+    : items.filter((item) => !item.platformBuilderOnly);
+
   const q = rawQuery.trim().toLowerCase();
   if (!q) {
-    return items;
+    return allowedItems;
   }
 
-  const scored = items
+  const scored = allowedItems
     .map((item) => {
       const label = item.label.toLowerCase();
       const desc = item.description.toLowerCase();

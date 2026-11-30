@@ -56,7 +56,7 @@ const ALLOWED_INTERNAL_ROUTES = new Map<string, string>([
   ["/support", "Customer Support Hub"],
   ["/track", "Customer Portal Preview"],
   ["/settings", "Settings & Integrations"],
-  ["/profile", "Profile & Customer Details"],
+  ["/profile", "Profile"],
   ["/customers", "Customers"],
   ["/orders", "Orders"],
   ["/shipments", "Shipments"],

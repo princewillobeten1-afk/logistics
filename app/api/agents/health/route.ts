@@ -7,7 +7,7 @@ import {
 import { gatherOperationalContext } from "@/lib/agents/context";
 import {
   AGENT_GEMINI_FALLBACK_MODEL,
-  AGENT_GEMINI_MODEL,
+  getActiveModelName,
   getServerGeminiKey,
 } from "@/lib/agents/gemini-client";
 import { currentUser } from "@/lib/auth";
@@ -148,7 +148,7 @@ export async function GET() {
         {
           checkedAt: new Date().toISOString(),
           geminiConfigured,
-          primaryModel: AGENT_GEMINI_MODEL,
+          primaryModel: getActiveModelName(),
           fallbackModel: AGENT_GEMINI_FALLBACK_MODEL,
           summary: {
             totalAgents: agentChecks.length,

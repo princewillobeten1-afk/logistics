@@ -133,21 +133,21 @@ function formatDuration(sec: number): string {
   return `${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
 }
 
-function statusToneClass(status: VoiceCallDTO["status"]): string {
+function statusTone(status: VoiceCallDTO["status"]): "ok" | "warn" | "crit" | "info" | "neutral" {
   switch (status) {
     case "COMPLETED":
-      return "text-[var(--ok)]";
+      return "ok";
     case "AWAITING_APPROVAL":
     case "QUEUED":
     case "DIALING":
-      return "text-[var(--warn)]";
+      return "warn";
     case "IN_PROGRESS":
-      return "text-[var(--accent)]";
+      return "info";
     case "FAILED":
     case "REJECTED":
-      return "text-[var(--crit)]";
+      return "crit";
     default:
-      return "text-[var(--ink-2)]";
+      return "neutral";
   }
 }
 
@@ -1122,10 +1122,10 @@ export function VoiceAgentWorkspace({
   }, [calls, queueSearch, queueDirection, queueParty, queueStatus]);
 
   return (
-    <div className="space-y-5">
+    <div className="ws-panel-stack">
       {/* Header strip */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="page-head !mb-0">
+      <div className="va-header">
+        <div className="page-head">
           <h1>Supply Chain Voice Agent</h1>
           <p>
             Autonomous inbound and outbound calling across customers, suppliers,
@@ -1133,13 +1133,13 @@ export function VoiceAgentWorkspace({
             warehouse, and exception agents.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="va-header-actions">
           <button
             type="button"
             onClick={() => void refreshAll()}
-            className="btn inline-flex items-center gap-1.5 text-xs"
+            className="ws-btn"
           >
-            <RefreshCw size={13} strokeWidth={1.85} aria-hidden="true" />
+            <RefreshCw size={14} strokeWidth={1.85} aria-hidden="true" />
             <span>Refresh</span>
           </button>
           {canOperate ? (
@@ -1147,9 +1147,9 @@ export function VoiceAgentWorkspace({
               type="button"
               onClick={() => void handleScanOperations()}
               disabled={scanning}
-              className="btn btn-primary inline-flex items-center gap-1.5 text-xs"
+              className="ws-btn ws-btn-primary"
             >
-              <Sparkles size={13} strokeWidth={1.85} aria-hidden="true" />
+              <Sparkles size={14} strokeWidth={1.85} aria-hidden="true" />
               <span>
                 {scanning
                   ? "Scanning operations…"
@@ -1161,21 +1161,17 @@ export function VoiceAgentWorkspace({
       </div>
 
       {scanSummary ? (
-        <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-xs text-[var(--ink)] flex items-center justify-between gap-3">
-          <span className="inline-flex items-center gap-2">
-            <CheckCircle2
-              size={14}
-              className="text-[var(--ok)] shrink-0"
-              aria-hidden="true"
-            />
+        <div className="va-scan-banner">
+          <span className="va-scan-banner-text">
+            <CheckCircle2 size={15} strokeWidth={2} aria-hidden="true" />
             <span>{scanSummary}</span>
           </span>
           <button
             type="button"
             onClick={() => setActiveTab("queue")}
-            className="text-[var(--accent)] font-medium hover:underline shrink-0"
+            className="ws-btn ws-btn-sm"
           >
-            Inspect queue
+            <span>Inspect queue</span>
           </button>
         </div>
       ) : null}
@@ -1184,22 +1180,22 @@ export function VoiceAgentWorkspace({
       <dl className="tiles">
         <div className="tile">
           <dt>Active / Queued Calls</dt>
-          <dd className="font-mono tabular-nums">{metrics.activeOrQueued}</dd>
+          <dd>{metrics.activeOrQueued}</dd>
           <small>live studio &amp; Twilio bridge</small>
         </div>
         <div className="tile ok">
           <dt>Completed Calls</dt>
-          <dd className="font-mono tabular-nums">{metrics.completedTotal}</dd>
+          <dd>{metrics.completedTotal}</dd>
           <small>transcripts &amp; outcomes stored</small>
         </div>
         <div className={metrics.awaitingApproval > 0 ? "tile warn" : "tile"}>
           <dt>Awaiting Approval</dt>
-          <dd className="font-mono tabular-nums">{metrics.awaitingApproval}</dd>
+          <dd>{metrics.awaitingApproval}</dd>
           <small>high-stakes outbound gate</small>
         </div>
         <div className="tile">
           <dt>Auto-Applied Updates</dt>
-          <dd className="font-mono tabular-nums">{metrics.autoUpdatesApplied}</dd>
+          <dd>{metrics.autoUpdatesApplied}</dd>
           <small>milestones &amp; agent handoffs</small>
         </div>
       </dl>
@@ -1208,7 +1204,7 @@ export function VoiceAgentWorkspace({
       <div
         role="tablist"
         aria-label="Voice Agent workspaces"
-        className="flex flex-wrap items-center gap-1 border-b border-[var(--border)] pb-2"
+        className="va-tab-bar"
       >
         {(
           [
@@ -1241,12 +1237,9 @@ export function VoiceAgentWorkspace({
               type="button"
               role="tab"
               aria-selected={active}
+              data-active={active}
               onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                active
-                  ? "bg-[var(--accent)] text-white"
-                  : "text-[var(--ink-2)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)]"
-              }`}
+              className="va-tab-btn"
             >
               {tab.icon}
               <span>{tab.label}</span>
@@ -1264,97 +1257,92 @@ export function VoiceAgentWorkspace({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: 0.16 }}
-            className="grid grid-cols-1 gap-4 lg:grid-cols-12"
+            className="va-studio-grid"
           >
             {/* Left column: Call Configuration */}
-            <section className="lg:col-span-5 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4 space-y-4">
-              <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
-                <div>
-                  <h2 className="text-sm font-semibold text-[var(--ink)]">
-                    Call Setup &amp; Context
-                  </h2>
-                  <p className="text-xs text-[var(--ink-3)]">
+            <section className="ws-card">
+              <div className="ws-card-head va-card-head-divider">
+                <div className="ws-card-title-group">
+                  <div className="ws-card-title">
+                    <PhoneCall size={16} strokeWidth={1.85} aria-hidden="true" />
+                    <span>Call Setup &amp; Context</span>
+                  </div>
+                  <p className="ws-card-sub">
                     Auto-calls routine checks · approval-gates high-stakes objectives
                   </p>
                 </div>
-                <span className="font-mono text-[11px] text-[var(--ink-3)]">
+                <span className="ws-endpoint-badge">
                   {twilioConfig.configured ? "Twilio + Studio" : "Studio ready"}
                 </span>
               </div>
 
               {/* Direction toggle */}
-              <div className="space-y-1.5">
-                <span className="block text-[11px] font-medium uppercase tracking-wider text-[var(--ink-3)]">
-                  Call Direction
-                </span>
-                <div className="grid grid-cols-2 gap-1.5">
+              <div className="ws-field">
+                <div className="ws-field-head">
+                  <span className="ws-field-label">Call Direction</span>
+                </div>
+                <div className="va-dir-grid">
                   <button
                     type="button"
                     disabled={liveStatus !== "idle"}
+                    data-active={direction === "OUTBOUND"}
                     onClick={() => setDirection("OUTBOUND")}
-                    className={`flex items-center justify-center gap-1.5 rounded-md border px-2.5 py-2 text-xs font-medium transition-colors ${
-                      direction === "OUTBOUND"
-                        ? "border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]"
-                        : "border-[var(--border)] text-[var(--ink-2)] hover:bg-[var(--surface-2)]"
-                    }`}
+                    className="va-seg-btn"
                   >
-                    <PhoneOutgoing size={13} aria-hidden="true" />
+                    <PhoneOutgoing size={14} strokeWidth={1.85} aria-hidden="true" />
                     <span>Outbound Call</span>
                   </button>
                   <button
                     type="button"
                     disabled={liveStatus !== "idle"}
+                    data-active={direction === "INBOUND"}
                     onClick={() => setDirection("INBOUND")}
-                    className={`flex items-center justify-center gap-1.5 rounded-md border px-2.5 py-2 text-xs font-medium transition-colors ${
-                      direction === "INBOUND"
-                        ? "border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]"
-                        : "border-[var(--border)] text-[var(--ink-2)] hover:bg-[var(--surface-2)]"
-                    }`}
+                    className="va-seg-btn"
                   >
-                    <PhoneIncoming size={13} aria-hidden="true" />
+                    <PhoneIncoming size={14} strokeWidth={1.85} aria-hidden="true" />
                     <span>Inbound Call</span>
                   </button>
                 </div>
               </div>
 
               {/* Party Role selector */}
-              <div className="space-y-1.5">
-                <span className="block text-[11px] font-medium uppercase tracking-wider text-[var(--ink-3)]">
-                  Counterparty Role
-                </span>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+              <div className="ws-field">
+                <div className="ws-field-head">
+                  <span className="ws-field-label">Counterparty Role</span>
+                  <span className="ws-field-hint">
+                    {PARTY_OPTIONS.find((p) => p.id === partyRole)?.hint}
+                  </span>
+                </div>
+                <div className="va-party-grid">
                   {PARTY_OPTIONS.map((p) => (
                     <button
                       key={p.id}
                       type="button"
                       disabled={liveStatus !== "idle"}
+                      data-active={partyRole === p.id}
                       onClick={() => handleRoleChange(p.id)}
-                      className={`rounded-md border px-2.5 py-1.5 text-left text-xs transition-colors ${
-                        partyRole === p.id
-                          ? "border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)] font-medium"
-                          : "border-[var(--border)] text-[var(--ink-2)] hover:bg-[var(--surface-2)]"
-                      }`}
+                      className="va-seg-btn"
                     >
-                      {p.label}
+                      <span>{p.label}</span>
                     </button>
                   ))}
                 </div>
-                <p className="text-[11px] text-[var(--ink-3)]">
-                  {PARTY_OPTIONS.find((p) => p.id === partyRole)?.hint}
-                </p>
               </div>
 
               {/* Linked Shipment & Warehouse */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="space-y-1 block">
-                  <span className="block text-[11px] font-medium text-[var(--ink-2)]">
-                    Linked Shipment
-                  </span>
+              <div className="ws-form-grid-2">
+                <div className="ws-field">
+                  <div className="ws-field-head">
+                    <label htmlFor="va-linked-shipment" className="ws-field-label">
+                      Linked Shipment
+                    </label>
+                  </div>
                   <select
+                    id="va-linked-shipment"
                     value={shipmentRef}
                     disabled={liveStatus !== "idle"}
                     onChange={(e) => handleShipmentChange(e.target.value)}
-                    className="w-full rounded-md border border-[var(--border)] bg-[var(--ground)] px-2.5 py-1.5 text-xs text-[var(--ink)] font-mono"
+                    className="ws-select mono"
                   >
                     <option value="">None</option>
                     {shipments.map((s) => (
@@ -1363,17 +1351,20 @@ export function VoiceAgentWorkspace({
                       </option>
                     ))}
                   </select>
-                </label>
+                </div>
 
-                <label className="space-y-1 block">
-                  <span className="block text-[11px] font-medium text-[var(--ink-2)]">
-                    Linked Warehouse
-                  </span>
+                <div className="ws-field">
+                  <div className="ws-field-head">
+                    <label htmlFor="va-linked-warehouse" className="ws-field-label">
+                      Linked Warehouse
+                    </label>
+                  </div>
                   <select
+                    id="va-linked-warehouse"
                     value={warehouseCode}
                     disabled={liveStatus !== "idle"}
                     onChange={(e) => handleWarehouseChange(e.target.value)}
-                    className="w-full rounded-md border border-[var(--border)] bg-[var(--ground)] px-2.5 py-1.5 text-xs text-[var(--ink)] font-mono"
+                    className="ws-select mono"
                   >
                     <option value="">None</option>
                     {warehouses.map((w) => (
@@ -1382,86 +1373,97 @@ export function VoiceAgentWorkspace({
                       </option>
                     ))}
                   </select>
-                </label>
+                </div>
               </div>
 
               {/* Counterparty Name & Phone */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="space-y-1 block">
-                  <span className="block text-[11px] font-medium text-[var(--ink-2)]">
-                    Counterparty Name
-                  </span>
+              <div className="ws-form-grid-2">
+                <div className="ws-field">
+                  <div className="ws-field-head">
+                    <label htmlFor="va-party-name" className="ws-field-label">
+                      Counterparty Name
+                    </label>
+                  </div>
                   <input
+                    id="va-party-name"
                     type="text"
                     value={counterpartyName}
                     disabled={liveStatus !== "idle"}
                     onChange={(e) => setCounterpartyName(e.target.value)}
                     placeholder="e.g. Lagos North Hub Desk"
-                    className="w-full rounded-md border border-[var(--border)] bg-[var(--ground)] px-2.5 py-1.5 text-xs text-[var(--ink)]"
+                    className="ws-input"
                   />
-                </label>
+                </div>
 
-                <label className="space-y-1 block">
-                  <span className="block text-[11px] font-medium text-[var(--ink-2)]">
-                    Phone Number (optional E.164)
-                  </span>
+                <div className="ws-field">
+                  <div className="ws-field-head">
+                    <label htmlFor="va-party-phone" className="ws-field-label">
+                      Phone Number
+                    </label>
+                    <span className="ws-field-hint">Optional E.164</span>
+                  </div>
                   <input
+                    id="va-party-phone"
                     type="tel"
                     value={phoneNumber}
                     disabled={liveStatus !== "idle"}
                     onChange={(e) => setPhoneNumber(e.target.value)}
                     placeholder="+14155552671"
-                    className="w-full rounded-md border border-[var(--border)] bg-[var(--ground)] px-2.5 py-1.5 text-xs text-[var(--ink)] font-mono"
+                    className="ws-input mono"
                   />
-                </label>
+                </div>
               </div>
 
               {/* Voice & Objective */}
-              <div className="space-y-3">
-                <label className="space-y-1 block">
-                  <span className="block text-[11px] font-medium text-[var(--ink-2)]">
+              <div className="ws-field">
+                <div className="ws-field-head">
+                  <label htmlFor="va-voice-persona" className="ws-field-label">
                     Voice Persona
-                  </span>
-                  <select
-                    value={voiceName}
-                    disabled={liveStatus !== "idle"}
-                    onChange={(e) =>
-                      setVoiceName(normalizeLiveVoice(e.target.value))
-                    }
-                    className="w-full rounded-md border border-[var(--border)] bg-[var(--ground)] px-2.5 py-1.5 text-xs text-[var(--ink)]"
-                  >
-                    {LIVE_VOICES.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.label} — {v.tone}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                  </label>
+                </div>
+                <select
+                  id="va-voice-persona"
+                  value={voiceName}
+                  disabled={liveStatus !== "idle"}
+                  onChange={(e) =>
+                    setVoiceName(normalizeLiveVoice(e.target.value))
+                  }
+                  className="ws-select"
+                >
+                  {LIVE_VOICES.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.label} — {v.tone}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-                <label className="space-y-1 block">
-                  <span className="block text-[11px] font-medium text-[var(--ink-2)]">
+              <div className="ws-field">
+                <div className="ws-field-head">
+                  <label htmlFor="va-call-objective" className="ws-field-label">
                     Call Objective
-                  </span>
-                  <textarea
-                    rows={3}
-                    value={objective}
-                    disabled={liveStatus !== "idle"}
-                    onChange={(e) => setObjective(e.target.value)}
-                    placeholder="Describe what the Voice Agent should confirm or resolve..."
-                    className="w-full rounded-md border border-[var(--border)] bg-[var(--ground)] px-2.5 py-1.5 text-xs text-[var(--ink)] resize-none"
-                  />
-                </label>
+                  </label>
+                </div>
+                <textarea
+                  id="va-call-objective"
+                  rows={3}
+                  value={objective}
+                  disabled={liveStatus !== "idle"}
+                  onChange={(e) => setObjective(e.target.value)}
+                  placeholder="Describe what the Voice Agent should confirm or resolve..."
+                  className="va-textarea"
+                />
               </div>
 
               {/* Action Buttons */}
-              <div className="flex flex-wrap items-center gap-2 pt-1">
+              <div className="va-studio-actions">
                 {liveStatus === "idle" ? (
                   <>
                     <button
                       type="button"
                       disabled={!canOperate}
                       onClick={() => void startLiveStudioCall()}
-                      className="btn btn-primary inline-flex items-center gap-1.5 text-xs flex-1 justify-center"
+                      className="ws-btn ws-btn-primary va-action-main"
                     >
                       <PhoneCall size={14} strokeWidth={1.85} aria-hidden="true" />
                       <span>Start Live Voice Call</span>
@@ -1475,9 +1477,9 @@ export function VoiceAgentWorkspace({
                           ? "Place outbound phone call via Twilio bridge"
                           : "Enter an E.164 phone number to place a real phone call"
                       }
-                      className="btn inline-flex items-center gap-1.5 text-xs"
+                      className="ws-btn"
                     >
-                      <PhoneForwarded size={13} strokeWidth={1.85} aria-hidden="true" />
+                      <PhoneForwarded size={14} strokeWidth={1.85} aria-hidden="true" />
                       <span>Dial Phone (Twilio)</span>
                     </button>
                   </>
@@ -1486,7 +1488,7 @@ export function VoiceAgentWorkspace({
                     type="button"
                     disabled={liveStatus === "finalizing"}
                     onClick={() => void endAndApplyOutcomes()}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-md bg-[var(--crit)] px-3.5 py-2 text-xs font-medium text-white hover:opacity-90 flex-1"
+                    className="ws-btn ws-btn-danger va-action-main"
                   >
                     <PhoneOff size={14} strokeWidth={1.85} aria-hidden="true" />
                     <span>
@@ -1500,48 +1502,46 @@ export function VoiceAgentWorkspace({
             </section>
 
             {/* Right column: Live Call Monitor & Transcript */}
-            <section className="lg:col-span-7 rounded-lg border border-[var(--border)] bg-[var(--surface)] flex flex-col min-h-[440px]">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-3">
-                <div className="flex items-center gap-2.5">
-                  <Volume2
-                    size={16}
-                    className={
-                      liveStatus === "live"
-                        ? "text-[var(--accent)]"
-                        : "text-[var(--ink-3)]"
-                    }
-                    aria-hidden="true"
-                  />
+            <section className="ws-card ws-card-flush va-monitor-card">
+              <div className="ws-table-head">
+                <div className="va-monitor-title-wrap">
+                  <span
+                    className="va-monitor-icon"
+                    data-live={liveStatus === "live"}
+                  >
+                    <Volume2 size={16} strokeWidth={1.85} aria-hidden="true" />
+                  </span>
                   <div>
-                    <h2 className="text-sm font-semibold text-[var(--ink)]">
-                      {liveStatus === "live"
-                        ? `Live Call · ${counterpartyName}`
-                        : liveStatus === "connecting"
-                          ? "Connecting Live Audio…"
-                          : liveStatus === "finalizing"
-                            ? "Finalizing & Syncing Agents…"
-                            : "Live Call Monitor & Transcript"}
-                    </h2>
-                    <p className="text-[11px] text-[var(--ink-3)] font-mono tabular-nums">
+                    <div className="ws-card-title">
+                      <span>
+                        {liveStatus === "live"
+                          ? `Live Call · ${counterpartyName}`
+                          : liveStatus === "connecting"
+                            ? "Connecting Live Audio…"
+                            : liveStatus === "finalizing"
+                              ? "Finalizing & Syncing Agents…"
+                              : "Live Call Monitor & Transcript"}
+                      </span>
+                    </div>
+                    <div className="va-monitor-sub">
                       {direction} · {partyRole}
                       {shipmentRef ? ` · ${shipmentRef}` : ""}
                       {warehouseCode ? ` · ${warehouseCode}` : ""}
                       {liveStatus === "live" ? ` · ${formatDuration(elapsedSec)}` : ""}
-                    </p>
+                    </div>
                   </div>
                 </div>
 
                 {liveStatus === "live" ? (
-                  <div className="flex items-center gap-2">
-                    {/* Real PCM amplitude bar meter (zero decorative pulsing when idle) */}
+                  <div className="va-live-controls">
                     <div
-                      className="flex items-end gap-0.5 h-5 w-16 px-1"
+                      className="va-audio-meter"
                       aria-label="Live audio level"
                     >
                       {[0.25, 0.55, 0.9, 0.7, 0.4, 0.8, 0.5].map((scale, idx) => (
                         <span
                           key={idx}
-                          className="flex-1 rounded-sm bg-[var(--accent)] transition-all duration-75"
+                          className="va-audio-bar"
                           style={{
                             height: `${Math.max(18, Math.min(100, Math.round(audioLevel * 100 * scale)))}%`,
                           }}
@@ -1552,7 +1552,7 @@ export function VoiceAgentWorkspace({
                       <button
                         type="button"
                         onClick={() => setMuted((m) => !m)}
-                        className="btn inline-flex items-center gap-1 text-xs"
+                        className="ws-btn ws-btn-sm"
                         aria-pressed={muted}
                       >
                         {muted ? (
@@ -1574,17 +1574,12 @@ export function VoiceAgentWorkspace({
 
               {studioNotice ? (
                 <div
-                  className={`mx-4 mt-3 rounded-md border px-3 py-2 text-xs ${
-                    studioNotice.tone === "ok"
-                      ? "border-[var(--ok)]/40 bg-[var(--ok)]/5 text-[var(--ink)]"
-                      : studioNotice.tone === "warn"
-                        ? "border-[var(--warn)]/40 bg-[var(--warn)]/5 text-[var(--ink)]"
-                        : "border-[var(--crit)]/40 bg-[var(--crit)]/5 text-[var(--crit)]"
-                  }`}
+                  className="va-studio-notice"
+                  data-tone={studioNotice.tone}
                 >
-                  <p className="font-medium">{studioNotice.text}</p>
+                  <strong>{studioNotice.text}</strong>
                   {studioNotice.details && studioNotice.details.length > 0 ? (
-                    <ul className="mt-1 space-y-0.5 text-[11px] text-[var(--ink-2)] list-disc pl-4">
+                    <ul>
                       {studioNotice.details.map((d, idx) => (
                         <li key={idx}>{d}</li>
                       ))}
@@ -1594,19 +1589,16 @@ export function VoiceAgentWorkspace({
               ) : null}
 
               {/* Transcript body */}
-              <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2.5 max-h-[380px]">
+              <div className="va-transcript-body">
                 {liveTranscript.length === 0 ? (
-                  <div className="h-full flex flex-col items-center justify-center text-center py-12 px-4">
-                    <PhoneCall
-                      size={26}
-                      strokeWidth={1.5}
-                      className="text-[var(--ink-3)] mb-2"
-                      aria-hidden="true"
-                    />
-                    <p className="text-sm font-medium text-[var(--ink)]">
+                  <div className="va-transcript-empty">
+                    <div className="va-empty-badge">
+                      <PhoneCall size={22} strokeWidth={1.75} aria-hidden="true" />
+                    </div>
+                    <strong>
                       Ready to handle inbound or outbound supply chain calls
-                    </p>
-                    <p className="text-xs text-[var(--ink-3)] max-w-md mt-1">
+                    </strong>
+                    <p>
                       Select a counterparty (warehouse, supplier, customer, or
                       carrier), link a shipment or facility, and start a live
                       two-way voice call. Ending the call automatically updates
@@ -1617,37 +1609,29 @@ export function VoiceAgentWorkspace({
                   liveTranscript.map((turn, idx) => (
                     <div
                       key={`${turn.at}-${idx}`}
-                      className={`rounded-md px-3 py-2 text-xs ${
-                        turn.speaker === "system"
-                          ? "bg-[var(--surface-2)] text-[var(--ink-3)] font-mono text-[11px]"
-                          : turn.speaker === "agent"
-                            ? "border border-[var(--accent)]/25 bg-[var(--accent)]/5 text-[var(--ink)]"
-                            : "border border-[var(--border)] bg-[var(--ground)] text-[var(--ink)]"
-                      }`}
+                      className="va-turn-card"
+                      data-speaker={turn.speaker}
                     >
-                      <div className="flex items-center justify-between gap-2 mb-0.5">
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-3)]">
+                      <div className="va-turn-head">
+                        <span className="va-turn-speaker">
                           {turn.speaker === "agent"
                             ? "Voice Agent"
                             : turn.speaker === "counterparty"
                               ? `${counterpartyName} (${partyRole})`
                               : "System"}
                         </span>
-                        <span className="font-mono text-[10px] text-[var(--ink-3)] tabular-nums">
+                        <span className="va-turn-time">
                           {formatShortTime(turn.at)}
                         </span>
                       </div>
-                      <p className="leading-relaxed">{turn.text}</p>
+                      <p className="va-turn-text">{turn.text}</p>
                     </div>
                   ))
                 )}
               </div>
 
               {/* Text-turn fallback bar during live session */}
-              <form
-                onSubmit={sendStudioTextTurn}
-                className="border-t border-[var(--border)] px-3 py-2.5 flex items-center gap-2"
-              >
+              <form onSubmit={sendStudioTextTurn} className="va-chat-form">
                 <input
                   type="text"
                   value={textTurnInput}
@@ -1658,12 +1642,12 @@ export function VoiceAgentWorkspace({
                       ? "Type a counterparty response (or speak into your microphone)…"
                       : "Start a live call to stream voice or send text turns…"
                   }
-                  className="flex-1 rounded-md border border-[var(--border)] bg-[var(--ground)] px-2.5 py-1.5 text-xs text-[var(--ink)] disabled:opacity-50"
+                  className="ws-input"
                 />
                 <button
                   type="submit"
                   disabled={liveStatus !== "live" || !textTurnInput.trim()}
-                  className="btn inline-flex items-center gap-1 text-xs disabled:opacity-50"
+                  className="ws-btn ws-btn-primary"
                 >
                   <Send size={13} aria-hidden="true" />
                   <span>Send</span>
@@ -1680,16 +1664,16 @@ export function VoiceAgentWorkspace({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: 0.16 }}
-            className="rounded-lg border border-[var(--border)] bg-[var(--surface)] overflow-hidden"
+            className="ws-card ws-card-flush"
           >
             {/* Filters bar */}
-            <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] p-3">
+            <div className="va-filter-bar">
               <input
                 type="search"
                 value={queueSearch}
                 onChange={(e) => setQueueSearch(e.target.value)}
                 placeholder="Search counterparty, shipment ref, warehouse, or objective…"
-                className="flex-1 min-w-[200px] rounded-md border border-[var(--border)] bg-[var(--ground)] px-2.5 py-1.5 text-xs text-[var(--ink)]"
+                className="ws-input va-filter-search"
               />
               <select
                 value={queueDirection}
@@ -1697,7 +1681,7 @@ export function VoiceAgentWorkspace({
                   setQueueDirection(e.target.value as "ALL" | VoiceCallDirection)
                 }
                 aria-label="Filter by direction"
-                className="rounded-md border border-[var(--border)] bg-[var(--ground)] px-2.5 py-1.5 text-xs text-[var(--ink)]"
+                className="ws-select va-filter-select"
               >
                 <option value="ALL">All directions</option>
                 <option value="OUTBOUND">Outbound</option>
@@ -1709,7 +1693,7 @@ export function VoiceAgentWorkspace({
                   setQueueParty(e.target.value as "ALL" | VoicePartyRole)
                 }
                 aria-label="Filter by party role"
-                className="rounded-md border border-[var(--border)] bg-[var(--ground)] px-2.5 py-1.5 text-xs text-[var(--ink)]"
+                className="ws-select va-filter-select"
               >
                 <option value="ALL">All parties</option>
                 {PARTY_OPTIONS.map((p) => (
@@ -1722,7 +1706,7 @@ export function VoiceAgentWorkspace({
                 value={queueStatus}
                 onChange={(e) => setQueueStatus(e.target.value)}
                 aria-label="Filter by status"
-                className="rounded-md border border-[var(--border)] bg-[var(--ground)] px-2.5 py-1.5 text-xs text-[var(--ink)]"
+                className="ws-select va-filter-select"
               >
                 <option value="ALL">All statuses</option>
                 <option value="AWAITING_APPROVAL">Awaiting approval</option>
@@ -1736,91 +1720,74 @@ export function VoiceAgentWorkspace({
             </div>
 
             {filteredCalls.length === 0 ? (
-              <div className="p-8 text-center">
-                <p className="text-sm font-medium text-[var(--ink)]">
-                  No voice calls match your filter
-                </p>
-                <p className="text-xs text-[var(--ink-3)] mt-1">
+              <div className="va-empty-panel">
+                <strong>No voice calls match your filter</strong>
+                <p>
                   Start a call in Live Call Studio or click Scan &amp; dispatch
                   needed calls to trigger autonomous warehouse and supplier calls.
                 </p>
               </div>
             ) : (
-              <div className="divide-y divide-[var(--border)]">
+              <div className="va-call-list">
                 {filteredCalls.map((call) => {
                   const isOpen = expandedCallId === call.id;
                   return (
-                    <div key={call.id} className="bg-[var(--surface)]">
-                      <div className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div key={call.id} className="va-call-item">
+                      <div className="va-call-row">
                         <button
                           type="button"
                           onClick={() =>
                             setExpandedCallId(isOpen ? null : call.id)
                           }
-                          className="flex-1 text-left min-w-0"
+                          className="va-call-summary-btn"
                         >
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-                            <span className="font-mono text-[11px] text-[var(--ink-3)]">
+                          <div className="va-call-meta-row">
+                            <span className="ws-endpoint-badge">
                               {call.direction}
                             </span>
-                            <span aria-hidden="true" className="text-[var(--ink-3)]">
-                              ·
-                            </span>
-                            <span className="font-semibold text-[var(--ink)]">
+                            <strong className="va-call-party">
                               {call.counterpartyName}
-                            </span>
-                            <span aria-hidden="true" className="text-[var(--ink-3)]">
-                              ·
-                            </span>
-                            <span className="text-[var(--ink-2)]">
+                            </strong>
+                            <span className="ws-scope-chip">
                               {call.partyRole}
                             </span>
                             {call.shipmentReference ? (
-                              <>
-                                <span aria-hidden="true" className="text-[var(--ink-3)]">
-                                  ·
-                                </span>
-                                <span className="font-mono text-[var(--accent)]">
-                                  {call.shipmentReference}
-                                </span>
-                              </>
+                              <span className="ref">
+                                {call.shipmentReference}
+                              </span>
                             ) : null}
                             {call.warehouseCode ? (
-                              <>
-                                <span aria-hidden="true" className="text-[var(--ink-3)]">
-                                  ·
-                                </span>
-                                <span className="font-mono text-[var(--ink-2)]">
-                                  WH {call.warehouseCode}
-                                </span>
-                              </>
+                              <span className="ws-scope-chip mono">
+                                WH {call.warehouseCode}
+                              </span>
                             ) : null}
                           </div>
-                          <p className="text-xs text-[var(--ink-2)] truncate mt-1">
+                          <p className="va-call-objective">
                             {call.outcome?.summary || call.objective}
                           </p>
                         </button>
 
-                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <div className="va-call-right">
                           <span
-                            className={`text-xs font-medium ${statusToneClass(call.status)}`}
+                            className="pill"
+                            data-tone={statusTone(call.status)}
                           >
                             {formatStatusLabel(call.status)}
                           </span>
-                          <span className="font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
+                          <span className="va-call-time">
                             {formatDuration(call.durationSec)} ·{" "}
                             {formatShortTime(call.createdAt)}
                           </span>
 
                           {call.status === "AWAITING_APPROVAL" && canApprove ? (
-                            <div className="flex items-center gap-1.5">
+                            <div className="ws-inline-actions">
                               <button
                                 type="button"
                                 disabled={busyCallId === call.id}
                                 onClick={() =>
                                   void handleApprovalDecision(call.id, "approve")
                                 }
-                                className="btn btn-primary !py-1 !px-2.5 text-[11px] inline-flex items-center gap-1"
+                                className="ws-btn ws-btn-primary ws-btn-sm"
                               >
                                 <Check size={12} aria-hidden="true" />
                                 <span>Approve &amp; Dial</span>
@@ -1831,7 +1798,7 @@ export function VoiceAgentWorkspace({
                                 onClick={() =>
                                   void handleApprovalDecision(call.id, "reject")
                                 }
-                                className="btn !py-1 !px-2.5 text-[11px] inline-flex items-center gap-1 text-[var(--crit)]"
+                                className="ws-btn ws-btn-danger ws-btn-sm"
                               >
                                 <XCircle size={12} aria-hidden="true" />
                                 <span>Reject</span>
@@ -1844,43 +1811,47 @@ export function VoiceAgentWorkspace({
                             onClick={() =>
                               setExpandedCallId(isOpen ? null : call.id)
                             }
-                            aria-label={isOpen ? "Collapse call details" : "Expand call details"}
-                            className="p-1 text-[var(--ink-3)] hover:text-[var(--ink)]"
+                            aria-label={
+                              isOpen
+                                ? "Collapse call details"
+                                : "Expand call details"
+                            }
+                            className="ws-btn ws-btn-sm"
                           >
                             {isOpen ? (
-                              <ChevronUp size={15} aria-hidden="true" />
+                              <ChevronUp size={14} aria-hidden="true" />
                             ) : (
-                              <ChevronDown size={15} aria-hidden="true" />
+                              <ChevronDown size={14} aria-hidden="true" />
                             )}
                           </button>
                         </div>
                       </div>
 
                       {isOpen ? (
-                        <div className="border-t border-[var(--border)] bg-[var(--ground)] px-4 py-3 grid grid-cols-1 gap-4 lg:grid-cols-12 text-xs">
-                          <div className="lg:col-span-5 space-y-2.5">
-                            <div>
-                              <span className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-3)]">
+                        <div className="va-call-detail">
+                          <div className="va-detail-col">
+                            <div className="va-detail-block">
+                              <span className="va-detail-label">
                                 Objective &amp; Policy Gate
                               </span>
-                              <p className="text-[var(--ink)] mt-0.5">
-                                {call.objective}
-                              </p>
-                              <p className="text-[11px] text-[var(--ink-3)] mt-1">
+                              <p className="va-detail-text">{call.objective}</p>
+                              <p className="va-detail-sub">
                                 Policy: {call.policyGate}
-                                {call.policyReason ? ` — ${call.policyReason}` : ""}
+                                {call.policyReason
+                                  ? ` — ${call.policyReason}`
+                                  : ""}
                               </p>
                             </div>
 
                             {call.outcome ? (
-                              <div className="space-y-1">
-                                <span className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-3)]">
+                              <div className="va-detail-block">
+                                <span className="va-detail-label">
                                   Extracted Logistics Outcome
                                 </span>
-                                <p className="text-[var(--ink)]">
+                                <p className="va-detail-text">
                                   {call.outcome.summary}
                                 </p>
-                                <p className="font-mono text-[11px] text-[var(--ink-2)]">
+                                <p className="va-detail-mono">
                                   Status: {call.outcome.confirmedStatus}
                                   {call.outcome.confirmedDockBay
                                     ? ` · Dock ${call.outcome.confirmedDockBay}`
@@ -1893,11 +1864,11 @@ export function VoiceAgentWorkspace({
                             ) : null}
 
                             {call.appliedUpdates.length > 0 ? (
-                              <div>
-                                <span className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-3)]">
+                              <div className="va-detail-block">
+                                <span className="va-detail-label">
                                   Auto-Applied Updates &amp; Agent Handoffs
                                 </span>
-                                <ul className="mt-1 space-y-0.5 text-[11px] text-[var(--ink-2)] list-disc pl-4">
+                                <ul className="va-detail-list">
                                   {call.appliedUpdates.map((u, idx) => (
                                     <li key={idx}>{u}</li>
                                   ))}
@@ -1906,20 +1877,17 @@ export function VoiceAgentWorkspace({
                             ) : null}
                           </div>
 
-                          <div className="lg:col-span-7 space-y-1.5">
-                            <span className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-3)]">
+                          <div className="va-detail-col">
+                            <span className="va-detail-label">
                               Call Transcript ({call.transcript.length} turns)
                             </span>
-                            <div className="max-h-[220px] overflow-y-auto space-y-1.5 pr-1">
+                            <div className="va-detail-transcript">
                               {call.transcript.map((t, i) => (
-                                <div
-                                  key={i}
-                                  className="rounded border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5"
-                                >
-                                  <span className="font-mono text-[10px] uppercase text-[var(--ink-3)]">
+                                <div key={i} className="va-detail-turn">
+                                  <span className="va-turn-speaker">
                                     {t.speaker}
                                   </span>
-                                  <p className="text-[var(--ink)] mt-0.5">{t.text}</p>
+                                  <p className="va-turn-text">{t.text}</p>
                                 </div>
                               ))}
                             </div>
@@ -1941,14 +1909,15 @@ export function VoiceAgentWorkspace({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: 0.16 }}
-            className="rounded-lg border border-[var(--border)] bg-[var(--surface)] overflow-hidden"
+            className="ws-card ws-card-flush"
           >
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-[var(--border)] px-4 py-3">
-              <div>
-                <h2 className="text-sm font-semibold text-[var(--ink)]">
-                  Autonomous Calling Playbooks &amp; Guardrails
-                </h2>
-                <p className="text-xs text-[var(--ink-3)]">
+            <div className="ws-table-head">
+              <div className="ws-card-title-group">
+                <div className="ws-card-title">
+                  <Sliders size={16} strokeWidth={1.85} aria-hidden="true" />
+                  <span>Autonomous Calling Playbooks &amp; Guardrails</span>
+                </div>
+                <p className="ws-card-sub">
                   Control when planning, warehouse, and exception agents
                   auto-dial routine confirmations vs. pause high-stakes calls
                   for operator approval.
@@ -1959,7 +1928,7 @@ export function VoiceAgentWorkspace({
                   type="button"
                   disabled={scanning}
                   onClick={() => void handleScanOperations()}
-                  className="btn btn-primary text-xs inline-flex items-center gap-1.5 shrink-0"
+                  className="ws-btn ws-btn-primary"
                 >
                   <Sparkles size={13} aria-hidden="true" />
                   <span>
@@ -1969,79 +1938,63 @@ export function VoiceAgentWorkspace({
               ) : null}
             </div>
 
-            <div className="divide-y divide-[var(--border)]">
+            <div className="va-rule-list">
               {rules.map((rule) => (
-                <div
-                  key={rule.ruleKey}
-                  className="px-4 py-3.5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                      <span className="text-sm font-medium text-[var(--ink)]">
-                        {rule.name}
-                      </span>
-                      <span aria-hidden="true" className="text-[var(--ink-3)]">
-                        ·
-                      </span>
-                      <span className="font-mono text-[11px] text-[var(--ink-2)]">
-                        {rule.partyRole}
-                      </span>
+                <div key={rule.ruleKey} className="va-rule-item">
+                  <div className="va-rule-info">
+                    <div className="va-rule-head">
+                      <strong>{rule.name}</strong>
+                      <span className="ws-scope-chip">{rule.partyRole}</span>
                     </div>
-                    <p className="text-xs text-[var(--ink-2)]">
-                      {rule.description}
-                    </p>
-                    <p className="text-[11px] text-[var(--ink-3)] font-mono">
+                    <p className="va-rule-desc">{rule.description}</p>
+                    <span className="va-rule-trigger">
                       Trigger: {rule.triggerEvent}
-                    </p>
+                    </span>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <div className="inline-flex rounded-md border border-[var(--border)] bg-[var(--ground)] p-0.5 text-[11px]">
+                  <div className="va-rule-controls">
+                    <div className="va-mode-group">
                       <button
                         type="button"
                         disabled={!canOperate || savingRuleKey === rule.ruleKey}
+                        data-active={rule.autonomyMode === "AUTO_CALL"}
+                        data-mode="auto"
                         onClick={() =>
                           void handleRuleToggle(rule, {
                             autonomyMode: "AUTO_CALL",
                           })
                         }
-                        className={`rounded px-2 py-1 font-medium transition-colors inline-flex items-center gap-1 ${
-                          rule.autonomyMode === "AUTO_CALL"
-                            ? "bg-[var(--ok)] text-white"
-                            : "text-[var(--ink-2)] hover:text-[var(--ink)]"
-                        }`}
+                        className="va-mode-btn"
                       >
-                        <ShieldCheck size={12} aria-hidden="true" />
+                        <ShieldCheck size={13} aria-hidden="true" />
                         <span>Auto-Call</span>
                       </button>
                       <button
                         type="button"
                         disabled={!canOperate || savingRuleKey === rule.ruleKey}
+                        data-active={rule.autonomyMode === "REQUIRE_APPROVAL"}
+                        data-mode="gate"
                         onClick={() =>
                           void handleRuleToggle(rule, {
                             autonomyMode: "REQUIRE_APPROVAL",
                           })
                         }
-                        className={`rounded px-2 py-1 font-medium transition-colors inline-flex items-center gap-1 ${
-                          rule.autonomyMode === "REQUIRE_APPROVAL"
-                            ? "bg-[var(--warn)] text-white"
-                            : "text-[var(--ink-2)] hover:text-[var(--ink)]"
-                        }`}
+                        className="va-mode-btn"
                       >
-                        <ShieldAlert size={12} aria-hidden="true" />
+                        <ShieldAlert size={13} aria-hidden="true" />
                         <span>Require Approval</span>
                       </button>
                     </div>
 
                     <button
                       type="button"
+                      role="switch"
+                      aria-checked={rule.enabled}
                       disabled={!canOperate || savingRuleKey === rule.ruleKey}
                       onClick={() =>
                         void handleRuleToggle(rule, { enabled: !rule.enabled })
                       }
-                      className={`btn !py-1 !px-2.5 text-xs ${
-                        rule.enabled ? "text-[var(--ok)]" : "text-[var(--ink-3)]"
-                      }`}
+                      className="biz-switch"
                     >
                       {rule.enabled ? "Enabled" : "Paused"}
                     </button>
@@ -2059,25 +2012,23 @@ export function VoiceAgentWorkspace({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: 0.16 }}
-            className="grid grid-cols-1 gap-4 lg:grid-cols-12"
+            className="va-studio-grid"
           >
-            <section className="lg:col-span-7 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4 space-y-4">
-              <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
-                <div>
-                  <h2 className="text-sm font-semibold text-[var(--ink)]">
-                    Twilio Voice Telephony Bridge
-                  </h2>
-                  <p className="text-xs text-[var(--ink-3)]">
+            <section className="ws-card">
+              <div className="ws-card-head va-card-head-divider">
+                <div className="ws-card-title-group">
+                  <div className="ws-card-title">
+                    <Phone size={16} strokeWidth={1.85} aria-hidden="true" />
+                    <span>Twilio Voice Telephony Bridge</span>
+                  </div>
+                  <p className="ws-card-sub">
                     Connect a Twilio phone number for real PSTN/SIP inbound and
                     outbound calls with HMAC signature verification.
                   </p>
                 </div>
                 <span
-                  className={`text-xs font-medium ${
-                    twilioConfig.configured
-                      ? "text-[var(--ok)]"
-                      : "text-[var(--ink-3)]"
-                  }`}
+                  className="pill"
+                  data-tone={twilioConfig.configured ? "ok" : "neutral"}
                 >
                   {twilioConfig.configured
                     ? `Connected (${twilioConfig.source})`
@@ -2086,41 +2037,51 @@ export function VoiceAgentWorkspace({
               </div>
 
               {!isAdmin ? (
-                <p className="text-xs text-[var(--ink-2)]">
+                <p className="ws-card-sub">
                   Only workspace administrators can modify Twilio telephony
                   credentials. You can continue using the Live Call Studio for
                   interactive calls.
                 </p>
               ) : (
-                <form onSubmit={handleSaveTwilio} className="space-y-3">
+                <form onSubmit={handleSaveTwilio} className="ws-panel-stack">
                   {twilioConfig.configured ? (
-                    <div className="rounded-md border border-[var(--border)] bg-[var(--ground)] px-3 py-2 text-xs font-mono text-[var(--ink-2)]">
-                      Active SID: {twilioConfig.accountSidMasked} · Caller ID:{" "}
-                      {twilioConfig.fromNumber} · Default Voice:{" "}
-                      {twilioConfig.defaultVoice}
+                    <div className="ws-endpoint-item">
+                      <code className="ws-endpoint-code">
+                        Active SID: {twilioConfig.accountSidMasked} · Caller ID:{" "}
+                        {twilioConfig.fromNumber} · Default Voice:{" "}
+                        {twilioConfig.defaultVoice}
+                      </code>
                     </div>
                   ) : null}
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <label className="space-y-1 block">
-                      <span className="block text-[11px] font-medium text-[var(--ink-2)]">
-                        Twilio Account SID
-                      </span>
+                  <div className="ws-form-grid-2">
+                    <div className="ws-field">
+                      <div className="ws-field-head">
+                        <label htmlFor="va-twilio-sid" className="ws-field-label">
+                          Twilio Account SID
+                        </label>
+                      </div>
                       <input
+                        id="va-twilio-sid"
                         type="text"
                         value={twilioSid}
                         onChange={(e) => setTwilioSid(e.target.value)}
                         placeholder={
-                          twilioConfig.accountSidMasked || "ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                          twilioConfig.accountSidMasked ||
+                          "ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
                         }
-                        className="w-full rounded-md border border-[var(--border)] bg-[var(--ground)] px-2.5 py-1.5 text-xs font-mono text-[var(--ink)]"
+                        className="ws-input mono"
                       />
-                    </label>
-                    <label className="space-y-1 block">
-                      <span className="block text-[11px] font-medium text-[var(--ink-2)]">
-                        Twilio Auth Token (stored encrypted server-side)
-                      </span>
+                    </div>
+                    <div className="ws-field">
+                      <div className="ws-field-head">
+                        <label htmlFor="va-twilio-token" className="ws-field-label">
+                          Twilio Auth Token
+                        </label>
+                        <span className="ws-field-hint">Encrypted at rest</span>
+                      </div>
                       <input
+                        id="va-twilio-token"
                         type="password"
                         value={twilioAuthToken}
                         onChange={(e) => setTwilioAuthToken(e.target.value)}
@@ -2129,34 +2090,42 @@ export function VoiceAgentWorkspace({
                             ? "•••••••••••••••• (leave blank to keep)"
                             : "Enter Twilio Auth Token"
                         }
-                        className="w-full rounded-md border border-[var(--border)] bg-[var(--ground)] px-2.5 py-1.5 text-xs font-mono text-[var(--ink)]"
+                        className="ws-input mono"
                       />
-                    </label>
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <label className="space-y-1 block">
-                      <span className="block text-[11px] font-medium text-[var(--ink-2)]">
-                        Twilio Phone Number (E.164)
-                      </span>
+                  <div className="ws-form-grid-2">
+                    <div className="ws-field">
+                      <div className="ws-field-head">
+                        <label htmlFor="va-twilio-from" className="ws-field-label">
+                          Twilio Phone Number (E.164)
+                        </label>
+                      </div>
                       <input
+                        id="va-twilio-from"
                         type="tel"
                         value={twilioFrom}
                         onChange={(e) => setTwilioFrom(e.target.value)}
                         placeholder="+14155550199"
-                        className="w-full rounded-md border border-[var(--border)] bg-[var(--ground)] px-2.5 py-1.5 text-xs font-mono text-[var(--ink)]"
+                        className="ws-input mono"
                       />
-                    </label>
-                    <label className="space-y-1 block">
-                      <span className="block text-[11px] font-medium text-[var(--ink-2)]">
-                        Default Voice
-                      </span>
+                    </div>
+                    <div className="ws-field">
+                      <div className="ws-field-head">
+                        <label htmlFor="va-twilio-voice" className="ws-field-label">
+                          Default Voice
+                        </label>
+                      </div>
                       <select
+                        id="va-twilio-voice"
                         value={twilioDefaultVoice}
                         onChange={(e) =>
-                          setTwilioDefaultVoice(normalizeLiveVoice(e.target.value))
+                          setTwilioDefaultVoice(
+                            normalizeLiveVoice(e.target.value),
+                          )
                         }
-                        className="w-full rounded-md border border-[var(--border)] bg-[var(--ground)] px-2.5 py-1.5 text-xs text-[var(--ink)]"
+                        className="ws-select"
                       >
                         {LIVE_VOICES.map((v) => (
                           <option key={v.id} value={v.id}>
@@ -2164,70 +2133,80 @@ export function VoiceAgentWorkspace({
                           </option>
                         ))}
                       </select>
-                    </label>
+                    </div>
                   </div>
 
                   {twilioFeedback ? (
-                    <p
-                      className={`text-xs ${
-                        twilioFeedback.tone === "ok"
-                          ? "text-[var(--ok)]"
-                          : "text-[var(--crit)]"
-                      }`}
+                    <div
+                      className="biz-notice"
+                      data-tone={twilioFeedback.tone === "ok" ? "ok" : "err"}
                     >
                       {twilioFeedback.text}
-                    </p>
+                    </div>
                   ) : null}
 
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <button
-                      type="submit"
-                      disabled={twilioBusy}
-                      className="btn btn-primary text-xs"
-                    >
-                      {twilioBusy ? "Saving…" : "Save Twilio Bridge"}
-                    </button>
-                    {twilioConfig.source === "workspace" ? (
+                  <div className="ws-card-foot">
+                    <span className="ws-foot-note">
+                      Credentials are AES-256-GCM encrypted in workspace storage.
+                    </span>
+                    <div className="ws-inline-actions">
+                      {twilioConfig.source === "workspace" ? (
+                        <button
+                          type="button"
+                          disabled={twilioBusy}
+                          onClick={() => void handleDisconnectTwilio()}
+                          className="ws-btn ws-btn-danger"
+                        >
+                          <span>Disconnect</span>
+                        </button>
+                      ) : null}
                       <button
-                        type="button"
+                        type="submit"
                         disabled={twilioBusy}
-                        onClick={() => void handleDisconnectTwilio()}
-                        className="btn text-xs text-[var(--crit)]"
+                        className="ws-btn ws-btn-primary"
                       >
-                        Disconnect
+                        <span>
+                          {twilioBusy ? "Saving…" : "Save Twilio Bridge"}
+                        </span>
                       </button>
-                    ) : null}
+                    </div>
                   </div>
                 </form>
               )}
             </section>
 
             {/* Right column: Signed Webhooks & E.164 Test Dial */}
-            <section className="lg:col-span-5 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4 space-y-4">
-              <div className="border-b border-[var(--border)] pb-3">
-                <h2 className="text-sm font-semibold text-[var(--ink)]">
-                  Signed Twilio Webhooks &amp; Test Dial
-                </h2>
-                <p className="text-xs text-[var(--ink-3)]">
-                  Paste these endpoints into your Twilio Phone Number Voice
-                  configuration. Every callback verifies X-Twilio-Signature.
-                </p>
+            <section className="ws-card">
+              <div className="ws-card-head va-card-head-divider">
+                <div className="ws-card-title-group">
+                  <div className="ws-card-title">
+                    <ShieldCheck size={16} strokeWidth={1.85} aria-hidden="true" />
+                    <span>Signed Twilio Webhooks &amp; Test Dial</span>
+                  </div>
+                  <p className="ws-card-sub">
+                    Paste these endpoints into your Twilio Phone Number Voice
+                    configuration. Every callback verifies X-Twilio-Signature.
+                  </p>
+                </div>
               </div>
 
               {webhooks ? (
-                <div className="space-y-3">
-                  <div>
-                    <span className="block text-[11px] font-medium text-[var(--ink-2)] mb-1">
-                      A Call Comes In (POST TwiML)
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <code className="flex-1 truncate rounded border border-[var(--border)] bg-[var(--ground)] px-2 py-1.5 text-[11px] font-mono text-[var(--ink)]">
+                <div className="ws-endpoint-list">
+                  <div className="ws-endpoint-item">
+                    <div className="ws-endpoint-meta">
+                      <span className="ws-endpoint-label">
+                        A Call Comes In
+                      </span>
+                      <span className="ws-endpoint-badge">POST TwiML</span>
+                    </div>
+                    <div className="ws-endpoint-box">
+                      <code className="ws-endpoint-code">
                         {webhooks.voiceUrl}
                       </code>
                       <button
                         type="button"
                         onClick={() => void copyText("voice", webhooks.voiceUrl)}
-                        className="btn !px-2 !py-1.5 text-xs shrink-0"
+                        className="ws-btn ws-btn-sm"
                         aria-label="Copy inbound voice webhook URL"
                       >
                         {copiedField === "voice" ? (
@@ -2235,22 +2214,28 @@ export function VoiceAgentWorkspace({
                         ) : (
                           <Copy size={13} aria-hidden="true" />
                         )}
+                        <span>{copiedField === "voice" ? "Copied" : "Copy"}</span>
                       </button>
                     </div>
                   </div>
 
-                  <div>
-                    <span className="block text-[11px] font-medium text-[var(--ink-2)] mb-1">
-                      Call Status Changes (POST Callback)
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <code className="flex-1 truncate rounded border border-[var(--border)] bg-[var(--ground)] px-2 py-1.5 text-[11px] font-mono text-[var(--ink)]">
+                  <div className="ws-endpoint-item">
+                    <div className="ws-endpoint-meta">
+                      <span className="ws-endpoint-label">
+                        Call Status Changes
+                      </span>
+                      <span className="ws-endpoint-badge">POST Callback</span>
+                    </div>
+                    <div className="ws-endpoint-box">
+                      <code className="ws-endpoint-code">
                         {webhooks.statusUrl}
                       </code>
                       <button
                         type="button"
-                        onClick={() => void copyText("status", webhooks.statusUrl)}
-                        className="btn !px-2 !py-1.5 text-xs shrink-0"
+                        onClick={() =>
+                          void copyText("status", webhooks.statusUrl)
+                        }
+                        className="ws-btn ws-btn-sm"
                         aria-label="Copy status webhook URL"
                       >
                         {copiedField === "status" ? (
@@ -2258,12 +2243,15 @@ export function VoiceAgentWorkspace({
                         ) : (
                           <Copy size={13} aria-hidden="true" />
                         )}
+                        <span>
+                          {copiedField === "status" ? "Copied" : "Copy"}
+                        </span>
                       </button>
                     </div>
                   </div>
                 </div>
               ) : (
-                <p className="text-xs text-[var(--ink-3)]">
+                <p className="ws-card-sub">
                   Admin role required to display workspace webhook tokens.
                 </p>
               )}
@@ -2271,26 +2259,32 @@ export function VoiceAgentWorkspace({
               {isAdmin ? (
                 <form
                   onSubmit={handleTwilioTestDial}
-                  className="border-t border-[var(--border)] pt-3 space-y-2"
+                  className="va-test-dial-form"
                 >
-                  <span className="block text-[11px] font-medium text-[var(--ink-2)]">
-                    Place Outbound Test Call (E.164)
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="tel"
-                      value={testDialNumber}
-                      onChange={(e) => setTestDialNumber(e.target.value)}
-                      placeholder="+14155552671"
-                      className="flex-1 rounded-md border border-[var(--border)] bg-[var(--ground)] px-2.5 py-1.5 text-xs font-mono text-[var(--ink)]"
-                    />
-                    <button
-                      type="submit"
-                      disabled={twilioBusy || !testDialNumber.trim()}
-                      className="btn btn-primary text-xs shrink-0"
-                    >
-                      Test Dial
-                    </button>
+                  <div className="ws-field">
+                    <div className="ws-field-head">
+                      <label htmlFor="va-test-dial" className="ws-field-label">
+                        Place Outbound Test Call (E.164)
+                      </label>
+                    </div>
+                    <div className="va-test-dial-row">
+                      <input
+                        id="va-test-dial"
+                        type="tel"
+                        value={testDialNumber}
+                        onChange={(e) => setTestDialNumber(e.target.value)}
+                        placeholder="+14155552671"
+                        className="ws-input mono"
+                      />
+                      <button
+                        type="submit"
+                        disabled={twilioBusy || !testDialNumber.trim()}
+                        className="ws-btn ws-btn-primary"
+                      >
+                        <PhoneForwarded size={13} aria-hidden="true" />
+                        <span>Test Dial</span>
+                      </button>
+                    </div>
                   </div>
                 </form>
               ) : null}

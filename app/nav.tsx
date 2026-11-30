@@ -15,6 +15,8 @@ import {
   ClipboardList,
   Compass,
   FileText,
+  FlaskConical,
+  Gauge,
   Layers,
   LayoutGrid,
   Mail,
@@ -27,6 +29,7 @@ import {
   RotateCcw,
   Route,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   Ship,
   SlidersHorizontal,
@@ -61,9 +64,26 @@ const ICONS: Record<string, ReactNode> = {
   "/activity": <Activity size={15} strokeWidth={1.75} aria-hidden="true" />,
   "/queue": <Layers size={15} strokeWidth={1.75} aria-hidden="true" />,
   "/integrations": <Plug size={15} strokeWidth={1.75} aria-hidden="true" />,
+  "/platform-admin": <Gauge size={15} strokeWidth={1.75} aria-hidden="true" />,
+  "/simulation": <FlaskConical size={15} strokeWidth={1.75} aria-hidden="true" />,
+  "/qa-centre": <ShieldAlert size={15} strokeWidth={1.75} aria-hidden="true" />,
   "/api-docs": <BookOpen size={15} strokeWidth={1.75} aria-hidden="true" />,
   "/profile": <User size={15} strokeWidth={1.75} aria-hidden="true" />,
   "/settings": <Settings size={15} strokeWidth={1.75} aria-hidden="true" />,
+};
+
+const PLATFORM_BUILDER_SECTION: {
+  group: string;
+  defaultOpen: boolean;
+  items: { href: string; label: string }[];
+} = {
+  group: "Platform Builder",
+  defaultOpen: true,
+  items: [
+    { href: "/platform-admin", label: "Owner Telemetry" },
+    { href: "/qa-centre", label: "QA & Simulation Centre" },
+    { href: "/simulation", label: "Simulation Lab" },
+  ],
 };
 
 const SECTIONS: { group: string; defaultOpen: boolean; items: { href: string; label: string }[] }[] = [
@@ -141,6 +161,13 @@ function BrandEmblem() {
 }
 
 function activeGroupFor(pathname: string): string | null {
+  if (
+    pathname.startsWith("/platform-admin") ||
+    pathname.startsWith("/qa-centre") ||
+    pathname.startsWith("/simulation")
+  ) {
+    return "Platform Builder";
+  }
   for (const section of SECTIONS) {
     if (
       section.items.some((item) =>
@@ -156,16 +183,22 @@ function activeGroupFor(pathname: string): string | null {
 function NavLinks({
   pathname,
   disabledSet,
+  isPlatformAdmin,
   onNavigate,
 }: {
   pathname: string;
   disabledSet: Set<string>;
+  isPlatformAdmin?: boolean;
   onNavigate?: () => void;
 }) {
+  const sectionsToRender = isPlatformAdmin
+    ? [PLATFORM_BUILDER_SECTION, ...SECTIONS]
+    : SECTIONS;
+
   const [expanded, setExpanded] = useState<Record<string, boolean>>(() => {
     const initial: Record<string, boolean> = {};
     const currentGroup = activeGroupFor(pathname);
-    for (const s of SECTIONS) {
+    for (const s of [PLATFORM_BUILDER_SECTION, ...SECTIONS]) {
       initial[s.group] = s.defaultOpen || s.group === currentGroup;
     }
     return initial;
@@ -186,13 +219,13 @@ function NavLinks({
 
   return (
     <nav aria-label="Primary" className="nav">
-      {SECTIONS.map((section) => {
+      {sectionsToRender.map((section) => {
         const visibleItems = section.items.filter(
           (item) => !disabledSet.has(item.href),
         );
         if (visibleItems.length === 0) return null;
         const isOpen = Boolean(expanded[section.group]);
-        const groupId = `nav-group-${section.group.toLowerCase()}`;
+        const groupId = `nav-group-${section.group.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
         return (
           <div key={section.group} className="nav-section">
             <button
@@ -249,11 +282,13 @@ export function NavShell({
   orgName,
   tierLabel,
   disabledHrefs = [],
+  isPlatformAdmin = false,
   account,
 }: {
   orgName?: string;
   tierLabel?: string | null;
   disabledHrefs?: string[];
+  isPlatformAdmin?: boolean;
   account: ReactNode;
 }) {
   const pathname = usePathname();
@@ -291,7 +326,7 @@ export function NavShell({
             </div>
           </div>
         </div>
-        <NavLinks pathname={pathname} disabledSet={disabledSet} />
+        <NavLinks pathname={pathname} disabledSet={disabledSet} isPlatformAdmin={isPlatformAdmin} />
         {account}
       </aside>
 
@@ -354,7 +389,12 @@ export function NavShell({
                   <X size={16} strokeWidth={2} aria-hidden="true" />
                 </button>
               </div>
-              <NavLinks pathname={pathname} disabledSet={disabledSet} onNavigate={() => setOpen(false)} />
+              <NavLinks
+                pathname={pathname}
+                disabledSet={disabledSet}
+                isPlatformAdmin={isPlatformAdmin}
+                onNavigate={() => setOpen(false)}
+              />
               {account}
             </motion.aside>
           </motion.div>

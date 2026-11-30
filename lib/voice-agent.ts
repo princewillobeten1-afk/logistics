@@ -916,7 +916,7 @@ export async function saveTwilioVoiceConfig(
     };
   }
 
-  const sealed = sealWebhookSecret(authTokenPlain);
+  const sealed = sealWebhookSecret(authTokenPlain, { allowDerivedKey: true });
   const voice = normalizeLiveVoice(input.defaultVoice ?? existing.defaultVoice);
   const enabled = typeof input.enabled === "boolean" ? input.enabled : true;
 

@@ -54,7 +54,10 @@ export function BiComparisonsPanel({
   const [sortBy, setSortBy] = useState<SortField>("primary");
   const [sortAsc, setSortAsc] = useState(false);
 
-  const rawRows: ComparisonRow[] = comparisons[tab] ?? [];
+  const rawRows: ComparisonRow[] = useMemo(
+    () => comparisons[tab] ?? [],
+    [comparisons, tab],
+  );
 
   const filtered = useMemo(() => {
     const q = queryText.trim().toLowerCase();

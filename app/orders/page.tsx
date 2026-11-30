@@ -121,7 +121,7 @@ export default async function Orders({
         <div className="filters" role="group" aria-label="Active source filter">
           <Link
             href={buildPageHref("/orders", { q, page: 1, pageSize: pagedOrders.pageSize })}
-            className="rounded border border-[var(--border)] px-3 py-1 text-xs font-medium hover:bg-[var(--surface)]"
+            className="ws-btn ws-btn-sm"
           >
             Clear source filter: {activeSource} ×
           </Link>

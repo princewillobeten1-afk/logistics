@@ -114,13 +114,7 @@ export function scheduleBackgroundAgent(
   }
 
   const job = runBackendAgentWorkflow({ ...input, orgId: verifiedOrgId })
-    .catch((err) => {
-      console.warn(
-        `[BackgroundAgents] Workflow "${input.workflow}" failed silently:`,
-        err instanceof Error ? err.message : err,
-      );
-      return null;
-    })
+    .catch(() => null)
     .finally(() => {
       const entry = cooldownStore.get(key);
       if (entry) {

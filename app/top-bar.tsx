@@ -29,6 +29,9 @@ const ROUTE_META: Record<string, { group: string; label: string }> = {
   "/communications": { group: "Records", label: "Communications" },
   "/documents": { group: "Records", label: "Documents" },
   "/analytics": { group: "Records", label: "Analytics" },
+  "/platform-admin": { group: "Platform Builder", label: "Owner Telemetry" },
+  "/qa-centre": { group: "Platform Builder", label: "QA & Simulation Centre" },
+  "/simulation": { group: "Platform Builder", label: "Simulation Lab" },
   "/integrations": { group: "System", label: "Integrations" },
   "/api-docs": { group: "System", label: "API Docs" },
   "/activity": { group: "System", label: "Activity" },
@@ -51,7 +54,7 @@ function applyScheme(value: Scheme) {
   }
 }
 
-export function TopBar() {
+export function TopBar({ isPlatformAdmin = false }: { isPlatformAdmin?: boolean }) {
   const pathname = usePathname();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [scheme, setScheme] = useState<Scheme>("light dark");
@@ -230,7 +233,11 @@ export function TopBar() {
         </div>
       </header>
 
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        isPlatformAdmin={isPlatformAdmin}
+      />
     </>
   );
 }

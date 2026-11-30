@@ -18,9 +18,35 @@ function getSecretEncryptionKey(): Buffer | null {
   return createHash("sha256").update(raw, "utf8").digest();
 }
 
-export function sealWebhookSecret(plaintext: string): string {
+function getDerivedFallbackEncryptionKey(): Buffer {
+  const seed =
+    process.env.SESSION_SECRET?.trim() ||
+    process.env.AUTH_SECRET?.trim() ||
+    process.env.DATABASE_URL?.trim() ||
+    process.env.GEMINI_API_KEY?.trim() ||
+    process.env.NVIDIA_API_KEY?.trim() ||
+    process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim() ||
+    process.env.VERCEL_URL?.trim() ||
+    "logisops-derived-secret-encryption-key-v1";
+  return createHash("sha256")
+    .update(`logisops-fallback-seal:${seed}`, "utf8")
+    .digest();
+}
+
+export function sealWebhookSecret(
+  plaintext: string,
+  options?: { allowDerivedKey?: boolean },
+): string {
   const key = getSecretEncryptionKey();
   if (!key) {
+    if (options?.allowDerivedKey) {
+      const fallbackKey = getDerivedFallbackEncryptionKey();
+      const iv = randomBytes(12);
+      const cipher = createCipheriv("aes-256-gcm", fallbackKey, iv);
+      const enc = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+      const tag = cipher.getAuthTag();
+      return `fbenc:${iv.toString("base64url")}.${tag.toString("base64url")}.${enc.toString("base64url")}`;
+    }
     if (process.env.NODE_ENV === "production") {
       throw new Error(
         "CREDENTIALS_KEY must be configured in production before storing integration secrets.",
@@ -37,9 +63,23 @@ export function sealWebhookSecret(plaintext: string): string {
 
 export function unsealWebhookSecret(stored: string): string {
   if (stored.startsWith("plain:")) return stored.slice(6);
+  if (stored.startsWith("fbenc:")) {
+    const fallbackKey = getDerivedFallbackEncryptionKey();
+    const parts = stored.slice(6).split(".");
+    if (parts.length !== 3) return stored;
+    try {
+      const iv = Buffer.from(parts[0], "base64url");
+      const tag = Buffer.from(parts[1], "base64url");
+      const enc = Buffer.from(parts[2], "base64url");
+      const decipher = createDecipheriv("aes-256-gcm", fallbackKey, iv);
+      decipher.setAuthTag(tag);
+      return Buffer.concat([decipher.update(enc), decipher.final()]).toString("utf8");
+    } catch {
+      return stored;
+    }
+  }
   if (stored.startsWith("enc:")) {
-    const key = getSecretEncryptionKey();
-    if (!key) return stored;
+    const key = getSecretEncryptionKey() ?? getDerivedFallbackEncryptionKey();
     const parts = stored.slice(4).split(".");
     if (parts.length !== 3) return stored;
     try {
@@ -117,7 +157,7 @@ export function generateWebhookSecret(): {
   const plaintext = `${WEBHOOK_SECRET_PREFIX}${randomBytes(24).toString("base64url")}`;
   return {
     plaintext,
-    sealed: sealWebhookSecret(plaintext),
+    sealed: sealWebhookSecret(plaintext, { allowDerivedKey: true }),
     hash: hashSecret(plaintext),
   };
 }

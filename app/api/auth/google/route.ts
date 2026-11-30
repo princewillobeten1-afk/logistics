@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import firebaseConfig from "@/firebase-applet-config.json";
 import { recordAudit } from "@/lib/audit";
 import { applyAuthCookiesToResponse, signInWithGoogle } from "@/lib/auth";
+import { resolvePostAuthRedirect } from "@/lib/qa/admin-guard";
 import {
   sanitizeAuthRedirectTarget,
   verifySameOriginMutation,
@@ -151,6 +152,7 @@ export async function POST(req: NextRequest) {
       actor: account.email,
       action: "LOGIN_FAILED",
       orgId: null,
+      after: { reason: result.error },
       ip,
       userAgent,
     });
@@ -170,7 +172,10 @@ export async function POST(req: NextRequest) {
     userAgent,
   });
 
-  const redirectTo = sanitizeAuthRedirectTarget(body.next);
+  const redirectTo = resolvePostAuthRedirect(
+    result.user,
+    sanitizeAuthRedirectTarget(body.next),
+  );
 
   const response = NextResponse.json(
     {

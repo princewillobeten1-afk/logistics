@@ -1,0 +1,1135 @@
+LOGISOPS — BUILD THE QA & SIMULATION CENTRE
+
+Comprehensive Testing, Logistics Simulation, AI Agent Evaluation, Integration Testing and Production Readiness Platform
+
+PROJECT IDENTITY
+
+Application name: LogisOps
+
+Application type: Multi-tenant AI-powered Supply Chain and Logistics Management SaaS.
+
+Existing technology: Node.js and PostgreSQL.
+
+Development environment: Existing LogisOps codebase.
+
+Primary objective: Build an internal QA & Simulation Centre that allows the development team and authorized platform administrators to comprehensively test, simulate, evaluate and monitor every aspect of LogisOps without requiring access to real logistics businesses.
+
+⸻
+
+1. THE VISION
+
+I want LogisOps to have its own comprehensive testing and simulation environment.
+
+This should not be an ordinary testing dashboard.
+
+It should be an intelligent testing environment capable of simulating how different logistics and supply chain businesses operate in the real world.
+
+The system should allow us to create fictional logistics businesses, simulate their operations, execute thousands of test scenarios, evaluate AI agents, simulate external integrations, test workflows, identify application failures and assess overall system readiness.
+
+The testing environment must use the actual LogisOps application logic wherever possible.
+
+For example:
+
+If we create a fictional logistics company with 50 vehicles, 3 warehouses, 30 employees and 5,000 monthly shipments, the simulation should interact with the actual LogisOps fleet, warehouse, shipment, order, planning and other relevant modules.
+
+Do not simply generate fake dashboard statistics.
+
+The system must execute real application operations against isolated test data.
+
+The ultimate objective is to establish whether LogisOps can reliably serve small logistics businesses, medium-sized businesses and large enterprise logistics organizations.
+
+⸻
+
+2. IMPORTANT: INSPECT THE EXISTING APPLICATION FIRST
+
+Before implementation, inspect the entire existing LogisOps codebase.
+
+Understand:
+
+* Frontend architecture.
+* Backend architecture.
+* Node.js services.
+* PostgreSQL database.
+* Authentication.
+* Multi-tenant architecture.
+* Workspace management.
+* Existing modules.
+* AI agents.
+* AI orchestrator.
+* Agent tools and permissions.
+* Business classification engine.
+* Feature configuration.
+* Subscription entitlements.
+* Fleet management.
+* Warehouse management.
+* Freight management.
+* Order management.
+* Shipment management.
+* Customer management.
+* Finance.
+* Human resources.
+* Procurement.
+* Compliance.
+* Business intelligence.
+* External API integrations.
+* Background jobs.
+* Notification systems.
+* Real-time communication.
+
+Identify all existing functionality.
+
+Do not assume a module is operational simply because its frontend exists.
+
+Identify what is implemented, partially implemented, missing or broken.
+
+Do not rebuild existing functionality.
+
+Do not replace working services.
+
+Do not make destructive database changes.
+
+Provide an implementation plan before modifying the application.
+
+⸻
+
+3. QA & SIMULATION CENTRE DASHBOARD
+
+Create a dedicated internal dashboard named:
+
+LOGISOPS QA & SIMULATION CENTRE.
+
+It should have a professional enterprise-grade interface consistent with the existing LogisOps design system.
+
+The dashboard should contain the following sections:
+
+1. Testing Overview.
+2. Business Simulation.
+3. Logistics Operations Simulation.
+4. AI Agent Testing.
+5. AI Orchestrator Evaluation.
+6. API Integration Testing.
+7. Workflow Testing.
+8. Security Testing.
+9. Performance Testing.
+10. Database Integrity Testing.
+11. Browser and User Experience Testing.
+12. Regression Testing.
+13. Test Scenarios Library.
+14. Test Execution History.
+15. Bug and Failure Management.
+16. Production Readiness Assessment.
+
+The dashboard should display:
+
+* Total tests executed.
+* Passed tests.
+* Failed tests.
+* Blocked tests.
+* Tests not yet executed.
+* Critical issues.
+* High-priority issues.
+* Security vulnerabilities.
+* AI agent performance.
+* Integration reliability.
+* Workflow success rates.
+* Performance measurements.
+* Latest test execution.
+* Overall system readiness.
+
+All displayed statistics must come from actual testing records.
+
+Never generate artificial passing statistics.
+
+⸻
+
+4. BUSINESS SIMULATION ENGINE
+
+Build a Business Simulation Engine.
+
+This engine should allow authorized administrators to create fictional logistics and supply chain businesses.
+
+It should support different business models, including:
+
+* Courier and parcel delivery.
+* Third-party logistics (3PL).
+* Freight forwarding.
+* Road transportation.
+* Air freight.
+* Ocean freight.
+* Warehousing and distribution.
+* Supply chain management.
+* Last-mile delivery.
+* E-commerce fulfillment.
+* Cold-chain logistics.
+* Multimodal transportation.
+
+Allow administrators to configure:
+
+* Business name.
+* Business category.
+* Business size.
+* Employees.
+* Departments.
+* Branches.
+* Warehouses.
+* Vehicles.
+* Drivers.
+* Carriers.
+* Customers.
+* Suppliers.
+* Orders.
+* Shipments.
+* Monthly shipment volume.
+* Operating locations.
+* International coverage.
+* Business operating hours.
+
+Create predefined simulation templates:
+
+A. Small courier business.
+
+B. Medium-sized logistics company.
+
+C. Large logistics enterprise.
+
+D. International freight forwarding company.
+
+E. Third-party logistics provider.
+
+F. E-commerce fulfillment business.
+
+G. Warehouse and distribution company.
+
+H. Multimodal transportation company.
+
+Administrators must also be able to create custom business profiles.
+
+IMPORTANT:
+
+Each simulated business must have an isolated test workspace.
+
+Never use real customer information.
+
+Never allow simulated data to enter production workspaces.
+
+The system should support creating, resetting, duplicating, pausing and deleting simulation environments.
+
+⸻
+
+5. LOGISTICS OPERATIONS SIMULATION ENGINE
+
+This is one of the most important components.
+
+Build an engine capable of simulating complete logistics operations.
+
+It should simulate the actual lifecycle of logistics activities.
+
+For example:
+
+CUSTOMER ORDER
+
+↓
+
+ORDER VALIDATION
+
+↓
+
+SHIPMENT CREATION
+
+↓
+
+SHIPMENT PLANNING
+
+↓
+
+ROUTE SELECTION
+
+↓
+
+CARRIER ASSIGNMENT
+
+↓
+
+VEHICLE AND DRIVER ALLOCATION
+
+↓
+
+WAREHOUSE PROCESSING
+
+↓
+
+DISPATCH
+
+↓
+
+TRANSPORTATION
+
+↓
+
+LIVE TRACKING SIMULATION
+
+↓
+
+EXCEPTION DETECTION
+
+↓
+
+EXCEPTION MANAGEMENT
+
+↓
+
+DELIVERY
+
+↓
+
+PROOF OF DELIVERY
+
+↓
+
+ORDER COMPLETION
+
+↓
+
+FINANCIAL RECONCILIATION
+
+The engine must verify that the actual LogisOps modules communicate correctly throughout this process.
+
+It should support different operational conditions.
+
+Scenario A: Successful delivery
+
+A customer places an order.
+
+The platform processes the order, creates a shipment, plans the delivery, assigns resources, tracks the shipment and records proof of delivery.
+
+Expected result: The complete workflow succeeds and all related records remain consistent.
+
+Scenario B: Vehicle breakdown
+
+A vehicle breaks down during transportation.
+
+The platform should identify the vehicle failure, create an exception, investigate alternatives and coordinate a replacement where operationally possible.
+
+Expected result: The system handles the failure without corrupting the shipment or fleet records.
+
+Scenario C: Warehouse shortage
+
+A warehouse cannot fulfil an order because the required inventory is unavailable.
+
+The platform should identify the shortage, create an appropriate exception and investigate available alternatives.
+
+Scenario D: Delayed shipment
+
+Simulate a shipment arriving later than expected.
+
+Verify tracking, exception detection, customer notifications and escalation.
+
+Scenario E: Carrier failure
+
+A carrier becomes unavailable.
+
+The platform should identify the problem and evaluate alternative carriers.
+
+Scenario F: International freight
+
+Simulate an international shipment involving:
+
+* Origin warehouse.
+* Freight forwarder.
+* Transportation.
+* Customs documentation.
+* International transit.
+* Destination port.
+* Final delivery.
+
+Verify that the platform manages the shipment milestones and relevant exceptions.
+
+Scenario G: Multiple simultaneous operations
+
+Simulate multiple customers placing orders simultaneously.
+
+Verify that the platform processes different orders without mixing records or assigning resources incorrectly.
+
+All scenarios must execute against actual application services and isolated test databases.
+
+⸻
+
+6. AI AGENT TESTING CENTRE
+
+Build a dedicated environment for evaluating every AI agent in LogisOps.
+
+First discover all agents that actually exist.
+
+Do not create duplicate agents simply to populate the testing dashboard.
+
+For each agent, display:
+
+* Agent name.
+* Responsibilities.
+* Assigned tools.
+* Permissions.
+* Dependencies.
+* Status.
+* Number of tests executed.
+* Successful executions.
+* Failed executions.
+* Average execution time.
+* Tool-call failures.
+* Escalation frequency.
+* Evaluation history.
+
+Allow administrators to execute individual agent tests.
+
+Individual agent testing
+
+Test whether each agent:
+
+1. Understands its assigned responsibilities.
+2. Correctly interprets instructions.
+3. Retrieves the correct information.
+4. Uses authorized tools.
+5. Produces accurate results.
+6. Executes permitted operations.
+7. Handles unexpected situations.
+8. Communicates with other agents.
+9. Reports errors appropriately.
+10. Respects approval requirements.
+
+Multi-agent testing
+
+Test situations where multiple agents must work together.
+
+For example:
+
+An administrator instructs the AI orchestrator:
+
+“Investigate all shipments scheduled for delivery today that are likely to be delayed and develop a recovery plan.”
+
+The orchestrator should:
+
+* Analyze the instruction.
+* Identify the relevant shipments.
+* Delegate investigation to the appropriate agents.
+* Retrieve shipment information.
+* Check fleet availability.
+* Check carrier availability.
+* Investigate possible delays.
+* Develop recommendations.
+* Execute authorized actions.
+* Request approvals where required.
+* Report verified results.
+
+Evaluate whether the agents communicate correctly and whether the orchestrator tracks the complete task.
+
+Agent reliability evaluation
+
+Measure:
+
+* Task completion accuracy.
+* Tool selection accuracy.
+* Correct data retrieval.
+* Execution success.
+* Instruction-following accuracy.
+* Error recovery.
+* Permission compliance.
+* Response consistency.
+* Escalation accuracy.
+
+Do not evaluate agents solely by whether their textual responses sound convincing.
+
+Verify their actual backend operations.
+
+Use expected outcomes and independently verifiable assertions.
+
+⸻
+
+7. AI ORCHESTRATOR TESTING
+
+Create a separate evaluation environment for the AI orchestrator.
+
+The orchestrator must be tested on:
+
+* Intent understanding.
+* Instruction analysis.
+* Task decomposition.
+* Agent selection.
+* Delegation.
+* Multi-agent coordination.
+* Dependency management.
+* Task prioritization.
+* Execution monitoring.
+* Error handling.
+* Recovery.
+* Approval management.
+* Final reporting.
+
+Test simple, complex and ambiguous instructions.
+
+Example test
+
+Instruction:
+
+“Prepare all pending shipments for dispatch tomorrow. Identify the vehicles required, check warehouse readiness and identify any operational problems.”
+
+Expected behavior:
+
+1. Understand the instruction.
+2. Identify the relevant shipments.
+3. Check shipment readiness.
+4. Coordinate fleet management.
+5. Coordinate warehouse management.
+6. Identify missing resources.
+7. Create appropriate tasks.
+8. Execute permitted actions.
+9. Request approval for restricted actions.
+10. Report verified completion.
+
+Test situations where:
+
+* An agent is unavailable.
+* Two agents return conflicting information.
+* A task fails.
+* An external API becomes unavailable.
+* A required approval is denied.
+* A task times out.
+* A shipment changes during execution.
+* An agent attempts an unauthorized operation.
+
+The orchestrator must never claim that an action was completed unless the application verifies that it actually happened.
+
+⸻
+
+8. EXTERNAL API AND INTEGRATION SIMULATION
+
+Build an API Integration Testing Centre.
+
+The objective is to test integrations without requiring live accounts with every logistics provider.
+
+Discover all integrations already implemented in LogisOps.
+
+Potential integration categories include:
+
+* Carrier APIs.
+* Shipment tracking.
+* Mapping.
+* Geolocation.
+* Route optimization.
+* Warehouse management systems.
+* ERP systems.
+* CRM systems.
+* Payment services.
+* Accounting systems.
+* Email services.
+* SMS services.
+* Notification services.
+* Customs and freight services.
+
+For every integration, record:
+
+* Provider.
+* Integration name.
+* API endpoint.
+* Authentication method.
+* Request format.
+* Response format.
+* Current implementation status.
+* Available sandbox.
+* Last successful test.
+* Last failed test.
+
+Mock API functionality
+
+Implement stateful mock APIs that can simulate:
+
+* Successful responses.
+* Authentication failures.
+* Invalid requests.
+* Network timeouts.
+* Server errors.
+* Rate limits.
+* Delayed responses.
+* Duplicate requests.
+* Missing information.
+* Provider downtime.
+* Recovery after downtime.
+
+Where official API documentation is available, build mocks based on the documented request and response contracts.
+
+Where official sandboxes are available, support testing against them using authorized credentials.
+
+Clearly distinguish:
+
+* Real production integration.
+* Official sandbox integration.
+* Mock integration.
+* Unimplemented integration.
+* Failed integration.
+
+Never label a simulated integration as a verified live integration.
+
+Do not send requests to production third-party systems without authorization.
+
+⸻
+
+9. WORKFLOW AUTOMATION TESTING
+
+Build a dedicated workflow testing engine.
+
+It should discover and test existing workflows.
+
+Verify:
+
+* Workflow triggers.
+* Conditions.
+* Actions.
+* Dependencies.
+* Agent involvement.
+* Notifications.
+* Approval requirements.
+* Execution results.
+* Failure handling.
+* Retry mechanisms.
+
+Allow administrators to simulate workflow events.
+
+Examples:
+
+* New order received.
+* Shipment delayed.
+* Vehicle breakdown.
+* Warehouse capacity exceeded.
+* Inventory shortage.
+* Driver unavailable.
+* Carrier unavailable.
+* Customer complaint received.
+* Delivery completed.
+* Payment overdue.
+
+Verify that the appropriate workflow starts and produces the expected outcome.
+
+Test workflows with multiple simultaneous events.
+
+Identify duplicate executions, missing triggers and conflicting actions.
+
+⸻
+
+10. SECURITY AND TENANT ISOLATION TESTING
+
+This section is mandatory.
+
+LogisOps is a multi-tenant SaaS platform.
+
+Create multiple simulated workspaces.
+
+Test whether one business can access another business’s:
+
+* Orders.
+* Shipments.
+* Customers.
+* Employees.
+* Vehicles.
+* Drivers.
+* Warehouses.
+* Inventory.
+* Financial records.
+* Documents.
+* Reports.
+* Notifications.
+* AI conversations.
+* Workflow history.
+
+Test:
+
+* Authentication.
+* Authorization.
+* Workspace access.
+* PostgreSQL Row-Level Security.
+* API authorization.
+* Background jobs.
+* WebSocket subscriptions.
+* File access.
+* AI agent permissions.
+* Search functionality.
+* Cross-tenant data retrieval.
+
+Also verify department-level and employee-level permissions.
+
+Use OWASP API Security Top 10 as a security assessment reference.
+
+Security tests must run against isolated environments.
+
+Do not perform destructive attacks against production systems.
+
+Record all vulnerabilities with severity and remediation recommendations.
+
+⸻
+
+11. PERFORMANCE AND LOAD TESTING
+
+Build a performance testing environment.
+
+Allow administrators to configure:
+
+* Number of simulated users.
+* Number of businesses.
+* Concurrent API requests.
+* Shipment volume.
+* Order volume.
+* Background jobs.
+* Agent tasks.
+* Real-time updates.
+* Test duration.
+
+Test:
+
+* API response times.
+* Database query performance.
+* Database connection usage.
+* Memory consumption.
+* CPU utilization.
+* WebSocket performance.
+* Background job throughput.
+* AI agent execution time.
+* Error rates.
+* Concurrent operations.
+
+Run different testing levels:
+
+A. Normal operational load.
+
+B. High operational load.
+
+C. Stress testing.
+
+D. Spike testing.
+
+E. Endurance testing.
+
+Report measured results.
+
+Do not invent performance metrics.
+
+Do not claim that LogisOps supports enterprise-scale workloads without testing the actual infrastructure.
+
+⸻
+
+12. DATABASE INTEGRITY TESTING
+
+Create automated database integrity checks.
+
+Verify:
+
+* Database relationships.
+* Foreign keys.
+* Required fields.
+* Unique constraints.
+* Tenant identifiers.
+* Referential integrity.
+* Duplicate records.
+* Orphaned records.
+* Invalid status transitions.
+* Transaction consistency.
+* Audit history.
+* Data synchronization.
+
+Test whether records remain correctly connected across modules.
+
+For example:
+
+An order should remain associated with the correct customer, shipment, workspace and financial records.
+
+A shipment should remain associated with its correct carrier, vehicle and operational history.
+
+Test transaction failures and rollback behavior.
+
+Never use destructive operations on production data.
+
+⸻
+
+13. BROWSER AND USER EXPERIENCE TESTING
+
+Use browser automation to test the actual LogisOps interface.
+
+Use the existing application and real test accounts.
+
+Test:
+
+* Registration.
+* Login.
+* Workspace creation.
+* Business onboarding.
+* Business classification.
+* Dashboard.
+* Navigation.
+* Forms.
+* Search.
+* Filters.
+* Pagination.
+* Module interactions.
+* Employee invitations.
+* Role management.
+* Shipment creation.
+* Fleet assignment.
+* Warehouse operations.
+* Approval workflows.
+* Customer operations.
+* Notifications.
+* Responsive layouts.
+
+Check for:
+
+* Broken buttons.
+* Broken links.
+* Missing data.
+* Incorrect loading states.
+* Frontend errors.
+* API errors.
+* Incorrect permissions.
+* Inconsistent information.
+* Poor error messages.
+* Mobile responsiveness.
+* Accessibility issues.
+
+Do not simply inspect screenshots.
+
+Interact with the application and verify that the expected backend changes actually occur.
+
+⸻
+
+14. REGRESSION TESTING
+
+Every time a new feature is introduced or an existing feature is modified, the testing centre should be able to execute regression tests.
+
+The purpose is to ensure that new changes do not break existing functionality.
+
+Create reusable regression test suites for:
+
+* Authentication.
+* Workspace management.
+* Tenant isolation.
+* Orders.
+* Shipments.
+* Fleet.
+* Warehouses.
+* Planning.
+* Exceptions.
+* Approvals.
+* Customers.
+* AI agents.
+* AI orchestrator.
+* Business configuration.
+* API integrations.
+
+Allow authorized administrators to:
+
+* Run all regression tests.
+* Run selected test suites.
+* View previous results.
+* Compare test executions.
+* Identify newly introduced failures.
+
+Where practical, integrate automated tests into the existing development and CI/CD pipeline.
+
+⸻
+
+15. TEST SCENARIO LIBRARY
+
+Create a reusable library of test scenarios.
+
+Each scenario should contain:
+
+* Scenario name.
+* Description.
+* Test category.
+* Business type.
+* Initial conditions.
+* Required test data.
+* Execution steps.
+* Expected outcome.
+* Actual outcome.
+* Assertions.
+* Test status.
+
+Allow administrators to:
+
+* Create scenarios.
+* Edit scenarios.
+* Duplicate scenarios.
+* Execute scenarios.
+* Schedule scenarios.
+* Group scenarios into test suites.
+
+Support reusable scenarios across different simulated businesses.
+
+⸻
+
+16. TEST EXECUTION ENGINE
+
+Build a central test execution service.
+
+It should manage:
+
+* Test initiation.
+* Test scheduling.
+* Execution status.
+* Test dependencies.
+* Execution logs.
+* Results.
+* Failure reports.
+* Retry mechanisms.
+* Cancellation.
+* Test history.
+
+Support the following execution statuses:
+
+* Pending.
+* Running.
+* Passed.
+* Failed.
+* Blocked.
+* Cancelled.
+* Not tested.
+
+Every execution must have a unique identifier.
+
+Store its environment, configuration, test inputs, timestamps and results.
+
+Prevent overlapping tests from corrupting shared test data.
+
+Allow administrators to stop a running test safely.
+
+⸻
+
+17. BUG AND FAILURE MANAGEMENT
+
+Create a failure management section.
+
+Whenever a test fails, capture:
+
+* Test identifier.
+* Failed component.
+* Error message.
+* Relevant logs.
+* Stack trace where appropriate.
+* API response.
+* Expected result.
+* Actual result.
+* Severity.
+* Timestamp.
+* Environment.
+* Suggested investigation.
+
+Categorize failures:
+
+* Critical.
+* High.
+* Medium.
+* Low.
+
+Allow administrators to track:
+
+* New issues.
+* Investigating.
+* In progress.
+* Fixed.
+* Retesting.
+* Resolved.
+
+Connect failures to relevant modules and test executions.
+
+Do not automatically mark issues as resolved because an AI agent suggests a fix.
+
+Require a successful retest.
+
+⸻
+
+18. PRODUCTION READINESS ASSESSMENT
+
+Create a dedicated Production Readiness section.
+
+The system should evaluate:
+
+1. Application functionality.
+2. Module integration.
+3. Logistics workflow reliability.
+4. AI agent reliability.
+5. AI orchestrator reliability.
+6. API integration readiness.
+7. Tenant isolation.
+8. Security.
+9. Database integrity.
+10. Performance.
+11. Error handling.
+12. Backup and recovery.
+13. Monitoring and logging.
+14. User experience.
+
+Display a clear readiness assessment:
+
+A. NOT READY.
+
+B. READY WITH OUTSTANDING LIMITATIONS.
+
+C. READY FOR CONTROLLED PILOT.
+
+D. READY FOR PRODUCTION DEPLOYMENT, SUBJECT TO FINAL HUMAN REVIEW.
+
+Do not calculate readiness using arbitrary passing percentages alone.
+
+Certain failures must block readiness regardless of the overall score.
+
+For example:
+
+* Critical tenant-isolation vulnerability.
+* Unauthorized financial operations.
+* Broken authentication.
+* Data corruption.
+* Critical shipment workflow failures.
+* AI agents bypassing authorization.
+* Unrecoverable database failures.
+
+The system must clearly explain why a readiness decision was made.
+
+It must distinguish between tested capabilities and untested capabilities.
+
+⸻
+
+19. ADMINISTRATOR ACCESS AND SECURITY
+
+The QA & Simulation Centre must be accessible only to authorized internal platform administrators.
+
+It must not automatically appear in ordinary customer workspaces.
+
+Implement appropriate access controls.
+
+Require strong authorization for:
+
+* Creating simulations.
+* Resetting environments.
+* Running security tests.
+* Running load tests.
+* Viewing sensitive logs.
+* Modifying test configurations.
+* Deleting test data.
+
+Maintain audit logs of administrative activities.
+
+Ensure the testing centre cannot accidentally modify production customer information.
+
+Use separate test credentials and environment configuration.
+
+⸻
+
+20. ARCHITECTURE AND IMPLEMENTATION REQUIREMENTS
+
+Implement the testing centre within the existing LogisOps architecture.
+
+Do not create unnecessary microservices.
+
+Prefer reusable Node.js services and isolated testing infrastructure.
+
+Use PostgreSQL for persistent test execution records and results where appropriate.
+
+Use separate test databases or schemas with explicit isolation boundaries.
+
+Use the existing authentication and design systems where appropriate.
+
+Use browser automation, API testing tools and load-testing tools compatible with the current project.
+
+Potential tools include:
+
+* Playwright for browser testing.
+* Postman for API testing and mock integrations.
+* Vitest or Jest for automated tests, depending on the existing stack.
+* k6 for performance testing.
+* OWASP testing guidance for security assessment.
+
+Do not install every tool automatically.
+
+Inspect the existing dependencies and select the most appropriate tools.
+
+Keep the testing centre modular.
+
+Do not allow testing infrastructure to interfere with production services.
+
+⸻
+
+21. TESTING AND ACCEPTANCE CRITERIA
+
+Before declaring the implementation complete, demonstrate that:
+
+1. An administrator can access the QA & Simulation Centre.
+2. An administrator can create a fictional logistics business.
+3. The business receives an isolated testing workspace.
+4. The system can generate realistic synthetic data.
+5. The simulation can execute actual logistics operations.
+6. The shipment lifecycle can be tested end-to-end.
+7. Existing AI agents can be evaluated.
+8. The AI orchestrator can be tested.
+9. Multiple agents can be evaluated together.
+10. External APIs can be simulated.
+11. Workflow failures can be reproduced.
+12. Tenant isolation can be tested.
+13. Performance tests can be executed safely.
+14. Database integrity can be verified.
+15. Browser workflows can be tested.
+16. Regression tests can be executed.
+17. Failed tests generate useful evidence.
+18. Administrators can review historical results.
+19. Production readiness can be assessed.
+20. Test data cannot leak into production workspaces.
+
+Create automated tests for the testing centre itself.
+
+Do not claim any requirement is complete without demonstrating it.
+
+⸻
+
+22. FINAL IMPLEMENTATION REPORT
+
+When implementation is complete, provide:
+
+* Architecture overview.
+* New database tables.
+* Backend services.
+* API endpoints.
+* Frontend components.
+* Testing infrastructure.
+* Security implementation.
+* Simulation capabilities.
+* Supported testing tools.
+* Automated tests.
+* Acceptance test results.
+* Known limitations.
+
+Clearly identify features that are:
+
+* Fully implemented.
+* Partially implemented.
+* Not implemented.
+* Blocked by missing external credentials.
+* Awaiting real-world validation.
+
+Do not fabricate successful test results.
+
+⸻
+
+FINAL PRODUCT VISION
+
+I want LogisOps to have an internal testing and simulation environment capable of evaluating the entire logistics management ecosystem.
+
+I want to be able to create a fictional logistics company, configure its operational structure, generate its employees, vehicles, warehouses, customers and shipments, and then watch the actual LogisOps application manage its operations.
+
+I want to test the AI agents, orchestrator, workflows, APIs, security, database and performance.
+
+I want to discover problems before real businesses encounter them.
+
+The testing centre must become a permanent part of the LogisOps development and quality-assurance process.
+
+Most importantly:
+
+BUILD A REAL TESTING AND SIMULATION ENGINE, NOT JUST A DASHBOARD THAT DISPLAYS TESTING STATISTICS.
+
+Begin by inspecting the existing codebase and producing a phased implementation plan.
+
+Do not make destructive changes or modify production systems without explicit approval.

@@ -2,7 +2,12 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { CheckCircle2, PhoneCall, PhoneForwarded, ShieldAlert } from "lucide-react";
+import {
+  CheckCircle2,
+  PhoneCall,
+  PhoneForwarded,
+  ShieldAlert,
+} from "lucide-react";
 import type { VoiceCallDTO, VoicePartyRole } from "@/lib/voice-agent";
 
 interface ShipmentQuickCallStripProps {
@@ -57,7 +62,10 @@ export function ShipmentQuickCallStrip({
     {
       role: "CUSTOMER",
       label: "Call Customer",
-      counterpartyName: customerRef || destinationContactName || `${destinationCity} Consignee`,
+      counterpartyName:
+        customerRef ||
+        destinationContactName ||
+        `${destinationCity} Consignee`,
       phone: destinationContactPhone ?? null,
       objective: `Share customer-safe delivery status and confirm receiving hours for shipment ${shipmentReference} heading to ${destinationCity}.`,
     },
@@ -123,27 +131,20 @@ export function ShipmentQuickCallStrip({
   }
 
   return (
-    <div className="mb-4 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 flex flex-col gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs">
-          <PhoneCall
-            size={14}
-            strokeWidth={1.85}
-            className="text-[var(--accent)] shrink-0"
-            aria-hidden="true"
-          />
-          <span className="font-semibold text-[var(--ink)]">
-            Supply Chain Voice Agent
-          </span>
-          <span aria-hidden="true" className="text-[var(--ink-3)]">
-            ·
-          </span>
-          <span className="text-[var(--ink-3)]">
-            Place autonomous calls or open pre-filled Live Studio
-          </span>
+    <div className="ws-card" style={{ marginBottom: "1rem" }}>
+      <div className="ws-card-head">
+        <div className="ws-card-title-group">
+          <div className="ws-card-title">
+            <PhoneCall size={15} strokeWidth={1.85} aria-hidden="true" />
+            <span>Supply Chain Voice Agent</span>
+          </div>
+          <p className="ws-card-sub">
+            Place autonomous calls or open pre-filled Live Call Studio for this
+            shipment.
+          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="ws-inline-actions">
           {targets.map((t) => {
             const qs = new URLSearchParams({
               shipment: shipmentReference,
@@ -154,13 +155,10 @@ export function ShipmentQuickCallStrip({
               ...(t.phone ? { phone: t.phone } : {}),
             });
             return (
-              <div
-                key={t.role}
-                className="inline-flex items-center rounded-md border border-[var(--border)] bg-[var(--ground)] overflow-hidden"
-              >
+              <div key={t.role} className="ws-inline-actions">
                 <Link
                   href={`/voice-agent?${qs.toString()}`}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface-2)] transition-colors"
+                  className="ws-btn ws-btn-sm"
                 >
                   <PhoneCall size={12} aria-hidden="true" />
                   <span>{t.label}</span>
@@ -170,9 +168,13 @@ export function ShipmentQuickCallStrip({
                   disabled={busyRole === t.role}
                   onClick={() => void triggerQuickDispatch(t)}
                   title={`Queue autonomous ${t.role.toLowerCase()} call immediately`}
-                  className="border-l border-[var(--border)] px-2 py-1 text-[11px] text-[var(--accent)] hover:bg-[var(--accent)]/10 transition-colors disabled:opacity-50"
+                  className="ws-btn ws-btn-sm"
                 >
-                  {busyRole === t.role ? "…" : <PhoneForwarded size={12} aria-hidden="true" />}
+                  {busyRole === t.role ? (
+                    <span>…</span>
+                  ) : (
+                    <PhoneForwarded size={12} aria-hidden="true" />
+                  )}
                 </button>
               </div>
             );
@@ -181,29 +183,23 @@ export function ShipmentQuickCallStrip({
       </div>
 
       {feedback ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-2 text-xs">
-          <span
-            className={`inline-flex items-center gap-1.5 ${
-              feedback.tone === "ok"
-                ? "text-[var(--ok)]"
-                : feedback.tone === "warn"
-                  ? "text-[var(--warn)]"
-                  : "text-[var(--crit)]"
-            }`}
-          >
-            {feedback.tone === "warn" ? (
-              <ShieldAlert size={13} aria-hidden="true" />
-            ) : (
-              <CheckCircle2 size={13} aria-hidden="true" />
-            )}
-            <span>{feedback.text}</span>
-          </span>
-          <Link
-            href="/voice-agent?tab=queue"
-            className="text-[var(--accent)] font-medium hover:underline"
-          >
-            View in Voice Agent
-          </Link>
+        <div
+          className="biz-notice"
+          data-tone={feedback.tone === "ok" ? "ok" : "err"}
+        >
+          <div className="ws-card-head">
+            <span className="ws-inline-actions">
+              {feedback.tone === "warn" ? (
+                <ShieldAlert size={13} aria-hidden="true" />
+              ) : (
+                <CheckCircle2 size={13} aria-hidden="true" />
+              )}
+              <span>{feedback.text}</span>
+            </span>
+            <Link href="/voice-agent?tab=queue" className="ws-doc-link">
+              View in Voice Agent →
+            </Link>
+          </div>
         </div>
       ) : null}
     </div>
@@ -263,12 +259,12 @@ export function WarehouseQuickCallButton({
   }
 
   return (
-    <div className="inline-flex items-center gap-1">
+    <div className="ws-inline-actions">
       <Link
         href={`/voice-agent?${qs.toString()}`}
-        className="inline-flex items-center gap-1 rounded border border-[var(--border)] bg-[var(--ground)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors whitespace-nowrap"
+        className="ws-btn ws-btn-sm"
       >
-        <PhoneCall size={11} aria-hidden="true" />
+        <PhoneCall size={12} aria-hidden="true" />
         <span>Voice Call</span>
       </Link>
       <button
@@ -276,12 +272,12 @@ export function WarehouseQuickCallButton({
         onClick={() => void queueDockCall()}
         disabled={status === "busy"}
         title="Queue autonomous dock confirmation call"
-        className="inline-flex items-center rounded border border-[var(--border)] bg-[var(--ground)] px-1.5 py-0.5 text-[11px] text-[var(--accent)] hover:bg-[var(--accent)]/10 transition-colors disabled:opacity-50"
+        className="ws-btn ws-btn-sm"
       >
         {status === "sent" ? (
-          <CheckCircle2 size={11} className="text-[var(--ok)]" aria-hidden="true" />
+          <CheckCircle2 size={12} aria-hidden="true" />
         ) : (
-          <PhoneForwarded size={11} aria-hidden="true" />
+          <PhoneForwarded size={12} aria-hidden="true" />
         )}
       </button>
     </div>

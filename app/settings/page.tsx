@@ -8,9 +8,8 @@ import { TeamAccessPanel } from "@/components/settings/team-access-panel";
 import { WorkspaceSecurityPanel } from "@/components/settings/workspace-security-panel";
 import { currentUser } from "@/lib/auth";
 import { getWorkspaceConfiguration } from "@/lib/business-config/store";
-import { money, relative, when } from "@/lib/format";
-import { listOrgConnectors } from "@/lib/integrations/store";
-import { activePolicy, currencies, latestRates, migrations } from "@/lib/queries";
+import { money, when } from "@/lib/format";
+import { activePolicy, currencies } from "@/lib/queries";
 import {
   getWorkspaceSecurityProfile,
   listTeamInvitations,
@@ -18,29 +17,6 @@ import {
 } from "@/lib/workspace-admin";
 
 export const dynamic = "force-dynamic";
-
-// Where the assistant is used, in the terms of the business rather than the
-// system. Which model serves each job is a deployment decision made outside
-// this dashboard — an administrator cannot change it here, and a model
-// identifier tells the person running a haulage company nothing useful.
-//
-// The flag is whether that job takes time to reason before answering. It is
-// worth surfacing: it explains why investigating a delay takes a moment while
-// a customer reply comes back instantly.
-const AI_USES: [string, string, boolean][] = [
-  ["Reading new orders", "Pulls addresses, quantities and deadlines out of a customer's message.", true],
-  ["Investigating delays", "Works out why a shipment is late and what can still be done.", true],
-  ["Difficult cases", "A second, more careful look when the first answer is not confident.", true],
-  ["Understanding carrier replies", "Turns a haulier's freeform message into a comparable quote.", false],
-  ["Answering customers", "Replies to tracking questions and booking requests.", false],
-  ["Delay notifications", "Writes the message that tells a customer something has changed.", false],
-  ["Screening messages", "Checks incoming messages for abuse before anyone replies.", false],
-  ["Reading paperwork", "Extracts details from delivery notes and scanned documents.", false],
-  ["Weekly analysis", "Explains what the numbers did and what changed.", true],
-];
-
-// Integration status flags are evaluated dynamically per deployment and
-// verified channel connector state inside the Settings page component.
 
 export default async function Settings() {
   // The widget snippet must point at wherever this dashboard is actually
@@ -55,10 +31,7 @@ export default async function Settings() {
   const isAdmin = user?.role === "ADMIN";
   let policy,
     currencyList,
-    rates,
-    applied,
     channels,
-    connectedSystems,
     teamMembers,
     teamInvitations,
     workspaceSecurity,
@@ -67,10 +40,7 @@ export default async function Settings() {
     [
       policy,
       currencyList,
-      rates,
-      applied,
       channels,
-      connectedSystems,
       teamMembers,
       teamInvitations,
       workspaceSecurity,
@@ -78,10 +48,7 @@ export default async function Settings() {
     ] = await Promise.all([
       activePolicy(),
       currencies(),
-      latestRates(),
-      migrations(),
       listChannels(),
-      user ? listOrgConnectors(user.orgId) : Promise.resolve([]),
       user && isAdmin ? listWorkspaceMembers(user.orgId) : Promise.resolve([]),
       user && isAdmin ? listTeamInvitations(user.orgId) : Promise.resolve([]),
       user && isAdmin
@@ -105,43 +72,6 @@ export default async function Settings() {
   const triggers = (rules.require_approval_when ?? {}) as Record<string, unknown>;
   const base = (rules.base_currency as string) ?? "NGN";
   const maxAge = Number(rules.fx_max_age_hours ?? 24);
-  const activeConnectors = connectedSystems.filter((c) => c.status === "ACTIVE");
-
-  const integrations: [string, string, boolean][] = [
-    [
-      "AI assistant",
-      "Handles exceptions, customer replies and document reading",
-      Boolean(process.env.GEMINI_API_KEY),
-    ],
-    [
-      "External ERP / TMS / WMS connectors",
-      activeConnectors.length > 0
-        ? `${activeConnectors.length} active company system connector(s) feeding the autonomous agent`
-        : "Connect SAP, NetSuite, CargoWise, Shopify, EDI X12, CSV, or custom APIs",
-      activeConnectors.length > 0,
-    ],
-    [
-      "Telegram",
-      "Carriers and customers message your bot directly",
-      channels.some((c) => c.channel === "TELEGRAM" && c.state === "VERIFIED"),
-    ],
-    [
-      "WhatsApp Business",
-      "Meta must approve your message templates first",
-      channels.some((c) => c.channel === "WHATSAPP" && c.state === "VERIFIED"),
-    ],
-    [
-      "Vehicle tracking",
-      "Live positions fed from your carriers' tracking systems",
-      Boolean(process.env.TELEMETRY_WEBHOOK_SECRET) ||
-        activeConnectors.some((c) => c.category === "TELEMATICS"),
-    ],
-    [
-      "Address lookup",
-      "Turns written addresses into map positions automatically",
-      Boolean(process.env.GOOGLE_MAPS_API_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY),
-    ],
-  ];
 
   return (
     <>
@@ -149,7 +79,7 @@ export default async function Settings() {
         <h1>Settings and integrations</h1>
         <p>
           Configure customer support channels, versioned spending thresholds,
-          supported currencies, and FX staleness rules. To connect external company
+          and supported currencies. To connect external company
           ERP, TMS, WMS, EDI, or webhook feeds, open{" "}
           <Link href="/integrations" className="auth-link">
             System integrations
@@ -345,193 +275,40 @@ export default async function Settings() {
         </Panel>
       </div>
 
-      <div className="grid-2">
-        <Panel title="Currencies" hint="minor units are per-currency" flush>
-          {currencyList.length === 0 ? (
-            <Empty
-              message="No currencies configured"
-              hint="Supported operating currencies appear once configured in the database."
-            />
-          ) : (
-            <div
-              className="scroller"
-              tabIndex={0}
-              role="region"
-              aria-label="Currencies"
-            >
-              <table>
-                <thead>
-                  <tr>
-                    <th scope="col">Code</th>
-                    <th scope="col">Name</th>
-                    <th scope="col">Minor units</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {currencyList.map((c) => (
-                    <tr key={c.code}>
-                      <td className="ref">{c.code}</td>
-                      <td>{c.name}</td>
-                      <td className="num">10^{c.minor_unit_exponent}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Panel>
-
-        <Panel title="FX rates" hint={`stale after ${maxAge}h`} flush>
-          {rates.length === 0 ? (
-            <Empty
-              message="No FX rates"
-              hint="Any non-base amount will be denied until a rate exists."
-            />
-          ) : (
-            <div
-              className="scroller"
-              tabIndex={0}
-              role="region"
-              aria-label="FX rates"
-            >
-              <table>
-                <thead>
-                  <tr>
-                    <th scope="col">Pair</th>
-                    <th scope="col">Rate</th>
-                    <th scope="col">As of</th>
-                    <th scope="col">Source</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rates.map((r) => {
-                    const ageH =
-                      (Date.now() - new Date(r.as_of).getTime()) / 3_600_000;
-                    return (
-                      <tr key={`${r.base}${r.quote}`}>
-                        <td className="ref">
-                          {r.base}/{r.quote}
-                        </td>
-                        <td className="num">{Number(r.rate).toLocaleString()}</td>
-                        <td
-                          className={`num${ageH > maxAge ? " text-crit" : ""}`}
-                        >
-                          {relative(r.as_of)}
-                          {ageH > maxAge ? " — stale" : ""}
-                        </td>
-                        <td className="num text-faint">
-                          {r.source}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Panel>
-      </div>
-
-      <Panel
-        title="Where AI is used"
-        hint="every use is recorded under Activity"
-        flush
-      >
-        <div
-          className="scroller"
-          tabIndex={0}
-          role="region"
-          aria-label="Where AI is used"
-        >
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Used for</th>
-                <th scope="col">What it does</th>
-                <th scope="col">Speed</th>
-              </tr>
-            </thead>
-            <tbody>
-              {AI_USES.map(([use, what, deliberates]) => (
-                <tr key={use}>
-                  <td>{use}</td>
-                  <td className="text-muted">{what}</td>
-                  <td className="text-muted">
-                    {deliberates ? "Considers before answering" : "Immediate"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Panel>
-
-      <div className="grid-2">
-        <Panel title="Integrations" flush>
+      <Panel title="Currencies" hint="minor units are per-currency" flush>
+        {currencyList.length === 0 ? (
+          <Empty
+            message="No currencies configured"
+            hint="Supported operating currencies appear once configured in the database."
+          />
+        ) : (
           <div
             className="scroller"
             tabIndex={0}
             role="region"
-            aria-label="Integrations"
+            aria-label="Currencies"
           >
             <table>
               <thead>
                 <tr>
-                  <th scope="col">Service</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Notes</th>
+                  <th scope="col">Code</th>
+                  <th scope="col">Name</th>
+                  <th scope="col">Minor units</th>
                 </tr>
               </thead>
               <tbody>
-                {integrations.map(([name, note, live]) => (
-                  <tr key={name}>
-                    <td className="ref">{name}</td>
-                    <td>
-                      <Pill state={live ? "OK" : "PENDING"} />
-                    </td>
-                    <td className="text-muted">{note}</td>
+                {currencyList.map((c) => (
+                  <tr key={c.code}>
+                    <td className="ref">{c.code}</td>
+                    <td>{c.name}</td>
+                    <td className="num">10^{c.minor_unit_exponent}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </Panel>
-
-        <Panel title="Schema" hint={`${applied.length} migrations applied`} flush>
-          {applied.length === 0 ? (
-            <Empty
-              message="No migrations recorded"
-              hint="Database migration history appears once connected to PostgreSQL."
-            />
-          ) : (
-            <div
-              className="scroller"
-              tabIndex={0}
-              role="region"
-              aria-label="Schema migrations"
-            >
-              <table>
-                <thead>
-                  <tr>
-                    <th scope="col">Migration</th>
-                    <th scope="col">Applied</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {applied.map((m) => (
-                    <tr key={m.version}>
-                      <td className="ref">{m.version}</td>
-                      <td className="num text-faint">
-                        {relative(m.applied_at)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Panel>
-      </div>
+        )}
+      </Panel>
     </>
   );
 }

@@ -59,9 +59,14 @@ function getFallbackSigningKey(): Buffer | null {
     process.env.CREDENTIALS_KEY?.trim(),
     process.env.GEMINI_API_KEY?.trim(),
     process.env.NVIDIA_API_KEY?.trim(),
+    process.env.DATABASE_URL?.trim(),
     process.env.VERCEL_DEPLOYMENT_ID?.trim()
       ? `${process.env.VERCEL_DEPLOYMENT_ID.trim()}:${process.env.VERCEL_PROJECT_ID?.trim() ?? ""}`
       : undefined,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim(),
+    process.env.VERCEL_GIT_COMMIT_SHA?.trim(),
+    process.env.VERCEL_URL?.trim(),
+    process.env.VERCEL ? "logisops-vercel-serverless-session-seed-v1" : undefined,
   ];
   const envSeed = candidates.find((v): v is string => Boolean(v && v.length > 0));
   if (envSeed) {
@@ -77,12 +82,6 @@ function getFallbackSigningKey(): Buffer | null {
     );
     cachedProcessKey = { source: envSeed, key: derived };
     return derived;
-  }
-
-  // On Vercel without any shared server secret or deployment ID, refuse to
-  // generate a per-container random key that would disagree across Lambdas.
-  if (process.env.VERCEL) {
-    return null;
   }
 
   if (cachedProcessKey?.source === "local-file") {

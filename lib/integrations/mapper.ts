@@ -1047,7 +1047,16 @@ export function normalizeRecordDeterministically(
     pickFirstString(record, ["driver_phone", "phone", "mobile"]);
   const driverLicence =
     asString(fromMap("driverLicence")) ??
-    pickFirstString(record, ["licence_number", "license_number", "licenceNumber", "licenseNumber", "cdl_number", "licence"]);
+    pickFirstString(record, [
+      "licence_number",
+      "license_number",
+      "driver_licence",
+      "driver_license",
+      "licenceNumber",
+      "licenseNumber",
+      "cdl_number",
+      "licence",
+    ]);
   const driverLicenceExpiry =
     asString(fromMap("driverLicenceExpiry")) ??
     pickFirstString(record, ["licence_expiry", "license_expiry", "licenceExpiry", "licenseExpiry"]);

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
 import { sanitizeAuthRedirectTarget } from "@/lib/request-origin";
+import { resolvePostAuthRedirect } from "@/lib/qa/admin-guard";
 import { LoginForm } from "./form";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +19,7 @@ export default async function LoginPage({
   if (!expired) {
     const user = await currentUser();
     if (user) {
-      redirect(safeNext);
+      redirect(resolvePostAuthRedirect(user, safeNext));
     }
   }
 

@@ -14,16 +14,21 @@ import {
 export function CommandPalette({
   open,
   onClose,
+  isPlatformAdmin = false,
 }: {
   open: boolean;
   onClose: () => void;
+  isPlatformAdmin?: boolean;
 }) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
 
-  const filtered = useMemo(() => filterCommandItems(query), [query]);
+  const filtered = useMemo(
+    () => filterCommandItems(query, undefined, { isPlatformAdmin }),
+    [query, isPlatformAdmin],
+  );
 
   const trimmed = query.trim();
   const directAction = useMemo(() => {

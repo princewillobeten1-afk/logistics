@@ -8,12 +8,12 @@ import {
 } from "./command-palette";
 
 describe("command-palette pure helpers", () => {
-  it("indexes all 26 Control Tower routes with unique ids and hrefs", () => {
-    assert.equal(COMMAND_ITEMS.length, 26);
+  it("indexes all 27 Control Tower routes with unique ids and hrefs", () => {
+    assert.equal(COMMAND_ITEMS.length, 27);
     const ids = new Set(COMMAND_ITEMS.map((i) => i.id));
     const hrefs = new Set(COMMAND_ITEMS.map((i) => i.href));
-    assert.equal(ids.size, 26);
-    assert.equal(hrefs.size, 26);
+    assert.equal(ids.size, 27);
+    assert.equal(hrefs.size, 27);
   });
 
   it("prioritizes exact and prefix label matches over description matches", () => {

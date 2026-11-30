@@ -4,8 +4,6 @@ import { requireUser } from "@/lib/auth";
 import { getWorkspaceConfiguration } from "@/lib/business-config/store";
 import { identityQuery } from "@/lib/db";
 import { relative, when } from "@/lib/format";
-import { listCustomers } from "@/lib/queries";
-import { listThirdPartyClients } from "@/lib/verticals/store";
 import { formatStateLabel } from "@/lib/view-helpers";
 
 export const dynamic = "force-dynamic";
@@ -13,9 +11,9 @@ export const dynamic = "force-dynamic";
 export default async function ProfilePage() {
   const user = await requireUser();
 
-  let userRows, businessConfig, customers, thirdPartyClients;
+  let userRows, businessConfig;
   try {
-    [userRows, businessConfig, customers, thirdPartyClients] = await Promise.all([
+    [userRows, businessConfig] = await Promise.all([
       identityQuery<{
         name: string | null;
         created_at: Date | string | null;
@@ -27,8 +25,6 @@ export default async function ProfilePage() {
         [user.id, user.orgId],
       ),
       getWorkspaceConfiguration(user.orgId),
-      listCustomers(),
-      listThirdPartyClients(user.orgId),
     ]);
   } catch (error) {
     return (
@@ -47,11 +43,10 @@ export default async function ProfilePage() {
   return (
     <>
       <div className="page-head">
-        <h1>Profile &amp; customer details</h1>
+        <h1>Profile</h1>
         <p>
-          Manage your operator identity, workspace details, and full customer
-          directory—including primary contacts, contractual SLAs, payment terms,
-          and live shipment counts across your accounts.
+          Manage your operator identity, company workspace details, role
+          permissions, and session access.
         </p>
       </div>
 
@@ -71,9 +66,6 @@ export default async function ProfilePage() {
           archetypeLabel: formatStateLabel(cfg.classification.archetype),
           transportModes: cfg.profile.transportModes,
         }}
-        customers={customers}
-        thirdPartyClients={thirdPartyClients}
-        canEditCustomers={user.role !== "VIEWER"}
         canRenameOrg={user.role === "ADMIN"}
       />
     </>

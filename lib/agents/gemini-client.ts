@@ -21,16 +21,34 @@ export interface Schema {
 
 export const DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b";
 export const DEFAULT_NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1";
-export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+export const DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
 export const AGENT_GEMINI_FALLBACK_MODEL = "gemini-3.1-flash-lite";
+
+export function resolveActiveGeminiModel(raw?: string | null): string {
+  const candidate = (raw ?? process.env.GEMINI_MODEL)?.trim();
+  if (!candidate || /^gemini-(1\.5|2\.0|2\.5)\b/i.test(candidate)) {
+    return DEFAULT_GEMINI_MODEL;
+  }
+  return candidate;
+}
 
 // Retained for backwards compatibility with existing callers/logs.
 export const AGENT_GEMINI_MODEL =
   process.env.NVIDIA_MODEL?.trim() ||
-  process.env.GEMINI_MODEL?.trim() ||
-  DEFAULT_NVIDIA_MODEL;
+  resolveActiveGeminiModel() ||
+  DEFAULT_GEMINI_MODEL;
 
 export type AiProvider = "nvidia" | "gemini";
+
+let nvidiaCooldownUntilMs = 0;
+
+export function markNvidiaProviderFailure(): void {
+  nvidiaCooldownUntilMs = Date.now() + 5 * 60_000;
+}
+
+export function clearNvidiaProviderCooldown(): void {
+  nvidiaCooldownUntilMs = 0;
+}
 
 export interface GeminiGenerationMeta {
   model: string;
@@ -62,18 +80,21 @@ export function getRawGeminiKey(): string | null {
 
 /**
  * Returns the active AI provider based on environment configuration.
- * Prefers NVIDIA Nemotron (`nvidia/nemotron-3.5-super-vl-120b-a12b`) when
- * `NVIDIA_API_KEY` is configured (unless `AI_PROVIDER=gemini` is explicitly set).
+ * Uses Gemini when `GEMINI_API_KEY` is configured (unless `AI_PROVIDER=nvidia`
+ * is explicitly set and healthy), and falls back to NVIDIA NIM when only
+ * `NVIDIA_API_KEY` is configured.
  */
 export function getActiveAiProvider(): AiProvider | null {
   const nvidiaKey = getServerNvidiaKey();
   const geminiKey = getRawGeminiKey();
   const explicit = process.env.AI_PROVIDER?.trim().toLowerCase();
+  const nvidiaCoolingDown =
+    nvidiaCooldownUntilMs > Date.now() && Boolean(geminiKey);
 
   if (explicit === "gemini" && geminiKey) return "gemini";
-  if (explicit === "nvidia" && nvidiaKey) return "nvidia";
-  if (nvidiaKey) return "nvidia";
+  if (explicit === "nvidia" && nvidiaKey && !nvidiaCoolingDown) return "nvidia";
   if (geminiKey) return "gemini";
+  if (nvidiaKey) return "nvidia";
   return null;
 }
 
@@ -92,7 +113,7 @@ export function getServerGeminiKey(): string | null {
 export function getActiveModelName(provider?: AiProvider | null): string {
   const active = provider ?? getActiveAiProvider();
   if (active === "gemini") {
-    return process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+    return resolveActiveGeminiModel();
   }
   return process.env.NVIDIA_MODEL?.trim() || DEFAULT_NVIDIA_MODEL;
 }
@@ -444,17 +465,19 @@ async function generateWithGeminiRest<T>({
   timeoutMs?: number;
   perAttemptTimeoutMs?: number;
 }): Promise<{ data: T; meta: GeminiGenerationMeta }> {
-  const primaryModel = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+  const primaryModel = resolveActiveGeminiModel();
   const startedAt = Date.now();
 
   const invokeGeminiModel = (modelName: string) => {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const isGemini4 = /^gemini-4-/i.test(modelName);
     return withBackoff(
       async (attemptSignal) => {
         const res = await fetch(endpoint, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            "User-Agent": "aistudio-build",
           },
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: systemInstruction }] },
@@ -462,7 +485,9 @@ async function generateWithGeminiRest<T>({
             generationConfig: {
               responseMimeType: "application/json",
               responseSchema,
-              temperature: thinkingDepth === "LOW" ? 0.15 : 0.25,
+              ...(isGemini4
+                ? {}
+                : { temperature: thinkingDepth === "LOW" ? 0.15 : 0.25 }),
               ...(typeof seed === "number" ? { seed } : {}),
             },
           }),
@@ -496,17 +521,47 @@ async function generateWithGeminiRest<T>({
     );
   };
 
+  const shouldFallbackModel = (err: unknown): boolean => {
+    if (isDailyQuotaExhausted(err)) return true;
+    const status = (err as { status?: number })?.status;
+    if (status === 404 || status === 400) return true;
+    const msg = err instanceof Error ? err.message : String(err ?? "");
+    return /\b(404|400|NOT_FOUND)\b/i.test(msg);
+  };
+
+  const candidateModels = Array.from(
+    new Set([primaryModel, DEFAULT_GEMINI_MODEL, AGENT_GEMINI_FALLBACK_MODEL]),
+  );
+
   let usedModel = primaryModel;
-  let payload;
-  try {
-    payload = await invokeGeminiModel(primaryModel);
-  } catch (err) {
-    if (isDailyQuotaExhausted(err) && primaryModel !== AGENT_GEMINI_FALLBACK_MODEL) {
-      usedModel = AGENT_GEMINI_FALLBACK_MODEL;
-      payload = await invokeGeminiModel(AGENT_GEMINI_FALLBACK_MODEL);
-    } else {
-      throw err;
+  let payload: {
+    candidates?: Array<{
+      content?: { parts?: Array<{ text?: string }> };
+    }>;
+    usageMetadata?: {
+      promptTokenCount?: number;
+      candidatesTokenCount?: number;
+    };
+  } | null = null;
+  let lastError: unknown = null;
+
+  for (let i = 0; i < candidateModels.length; i += 1) {
+    const candidate = candidateModels[i];
+    try {
+      usedModel = candidate;
+      payload = await invokeGeminiModel(candidate);
+      break;
+    } catch (err) {
+      lastError = err;
+      const hasNext = i + 1 < candidateModels.length;
+      if (!hasNext || !shouldFallbackModel(err)) {
+        throw err;
+      }
     }
+  }
+
+  if (!payload) {
+    throw lastError ?? new Error("Gemini generation returned no payload.");
   }
 
   const latencyMs = Math.max(1, Date.now() - startedAt);
@@ -566,14 +621,11 @@ export async function generateAgentJson<T>({
         seed,
         schemaName,
         timeoutMs,
-        perAttemptTimeoutMs: perAttemptTimeoutMs ?? 45_000,
+        perAttemptTimeoutMs: perAttemptTimeoutMs ?? (geminiKey ? 15_000 : 45_000),
       });
     } catch (err) {
       if (geminiKey) {
-        console.warn(
-          "[Agents] NVIDIA NIM failed; failing over to Gemini:",
-          err instanceof Error ? err.message : err,
-        );
+        markNvidiaProviderFailure();
         return generateWithGeminiRest<T>({
           apiKey: geminiKey,
           systemInstruction,
@@ -602,11 +654,7 @@ export async function generateAgentJson<T>({
         perAttemptTimeoutMs: perAttemptTimeoutMs ?? 25_000,
       });
     } catch (err) {
-      if (nvidiaKey) {
-        console.warn(
-          "[Agents] Gemini failed; failing over to NVIDIA NIM:",
-          err instanceof Error ? err.message : err,
-        );
+      if (nvidiaKey && nvidiaCooldownUntilMs <= Date.now()) {
         return generateWithNvidia<T>({
           apiKey: nvidiaKey,
           systemInstruction,
@@ -616,7 +664,7 @@ export async function generateAgentJson<T>({
           seed,
           schemaName,
           timeoutMs,
-          perAttemptTimeoutMs: perAttemptTimeoutMs ?? 45_000,
+          perAttemptTimeoutMs: perAttemptTimeoutMs ?? 25_000,
         });
       }
       throw err;
@@ -660,57 +708,75 @@ export async function generateCorridorText({
 
   // Maps grounding tool is Gemini-specific when GEMINI_API_KEY is available.
   if (geminiKey) {
-    const model = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`;
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        tools: [{ googleMaps: {} }],
-        ...(hasCoords
-          ? {
-              toolConfig: {
-                retrievalConfig: {
-                  latLng: { latitude: lat, longitude: lng },
+    const candidateModels = Array.from(
+      new Set([
+        resolveActiveGeminiModel(),
+        DEFAULT_GEMINI_MODEL,
+        AGENT_GEMINI_FALLBACK_MODEL,
+      ]),
+    );
+    let lastErr: unknown = null;
+    for (let i = 0; i < candidateModels.length; i += 1) {
+      const model = candidateModels[i];
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`;
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "User-Agent": "aistudio-build",
+        },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          tools: [{ googleMaps: {} }],
+          ...(hasCoords
+            ? {
+                toolConfig: {
+                  retrievalConfig: {
+                    latLng: { latitude: lat, longitude: lng },
+                  },
                 },
-              },
-            }
-          : {}),
-      }),
-      cache: "no-store",
-    });
+              }
+            : {}),
+        }),
+        cache: "no-store",
+      });
 
-    if (!res.ok) {
-      const errText = await res.text().catch(() => "");
-      throw makeHttpError(
-        `Gemini Maps Grounding error (${res.status}): ${errText.slice(0, 300)}`,
-        res.status,
-      );
-    }
+      if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        lastErr = makeHttpError(
+          `Gemini Maps Grounding error (${res.status}): ${errText.slice(0, 300)}`,
+          res.status,
+        );
+        if ((res.status === 404 || res.status === 400) && i + 1 < candidateModels.length) {
+          continue;
+        }
+        throw lastErr;
+      }
 
-    const data = (await res.json()) as {
-      candidates?: Array<{
-        content?: { parts?: Array<{ text?: string }> };
-        groundingMetadata?: {
-          groundingChunks?: Array<{
-            maps?: {
-              uri?: string;
-              title?: string;
-              placeAnswerSources?: {
-                reviewSnippets?: Array<{ content?: string }>;
+      const data = (await res.json()) as {
+        candidates?: Array<{
+          content?: { parts?: Array<{ text?: string }> };
+          groundingMetadata?: {
+            groundingChunks?: Array<{
+              maps?: {
+                uri?: string;
+                title?: string;
+                placeAnswerSources?: {
+                  reviewSnippets?: Array<{ content?: string }>;
+                };
               };
-            };
-          }>;
-        };
-      }>;
-    };
-    const text =
-      data.candidates?.[0]?.content?.parts
-        ?.map((p) => p.text ?? "")
-        .join("")
-        .trim() || "No corridor details were returned for this query.";
-    return { text, candidates: data.candidates, provider: "gemini", model };
+            }>;
+          };
+        }>;
+      };
+      const text =
+        data.candidates?.[0]?.content?.parts
+          ?.map((p) => p.text ?? "")
+          .join("")
+          .trim() || "No corridor details were returned for this query.";
+      return { text, candidates: data.candidates, provider: "gemini", model };
+    }
+    throw lastErr ?? new Error("Gemini Maps Grounding returned no response.");
   }
 
   if (nvidiaKey) {

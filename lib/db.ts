@@ -27,6 +27,7 @@ type LocalOrg = {
   name: string;
   slug: string;
   active: boolean;
+  created_at?: Date;
   webhook_token?: string | null;
   intake_api_key_hash?: string | null;
   intake_api_key_prefix?: string | null;
@@ -34,6 +35,16 @@ type LocalOrg = {
   whatsapp_verify_token?: string | null;
   whatsapp_app_secret_sealed?: string | null;
   telegram_webhook_secret_hash?: string | null;
+};
+
+type LocalPlatformAuthEvent = {
+  id: string;
+  action: string;
+  actor: string;
+  detail: string | null;
+  ip_address: string | null;
+  user_agent: string | null;
+  created_at: Date;
 };
 
 type LocalUser = {
@@ -129,6 +140,7 @@ type LocalStore = {
   internationalFreightByOrg: Record<string, Array<Record<string, unknown>>>;
   rateLimits: LocalRateLimitRow[];
   webhookDeliveries: LocalWebhookDelivery[];
+  platformAuthEvents?: LocalPlatformAuthEvent[];
   revokedSessionTokens: string[];
   revokedBeforeByUser: Record<string, number>;
   /** Strict per-workspace operational partitions keyed by verified orgId. */
@@ -157,6 +169,7 @@ function reviveLocalStore(raw: unknown): LocalStore {
   const orgs: LocalOrg[] = Array.isArray(parsed.orgs)
     ? parsed.orgs.map((o) => ({
         ...o,
+        created_at: o.created_at ? new Date(o.created_at) : undefined,
         webhook_token: o.webhook_token ?? randomBytes(18).toString("hex"),
       }))
     : [];
@@ -260,6 +273,12 @@ function reviveLocalStore(raw: unknown): LocalStore {
           expires_at: d.expires_at ? new Date(d.expires_at) : null,
         }))
       : [],
+    platformAuthEvents: Array.isArray(parsed.platformAuthEvents)
+      ? parsed.platformAuthEvents.map((ev) => ({
+          ...ev,
+          created_at: new Date(ev.created_at),
+        }))
+      : [],
     revokedSessionTokens: Array.isArray(parsed.revokedSessionTokens)
       ? parsed.revokedSessionTokens.filter((t): t is string => typeof t === "string").slice(0, 500)
       : [],
@@ -310,6 +329,7 @@ function getLocalStore(): LocalStore {
       internationalFreightByOrg: {},
       rateLimits: [],
       webhookDeliveries: [],
+      platformAuthEvents: [],
       revokedSessionTokens: [],
       revokedBeforeByUser: {},
       dataByOrg: {},
@@ -490,6 +510,7 @@ function localQuery(
       name: String(params[0] ?? ""),
       slug: String(params[1] ?? ""),
       active: true,
+      created_at: new Date(),
       webhook_token: randomBytes(18).toString("hex"),
       intake_api_key_hash: null,
       intake_api_key_prefix: null,
@@ -1862,7 +1883,7 @@ function localQuery(
   }
 
   // 12. Shipment events
-  if (/FROM shipment_events WHERE shipment_id = \$1/i.test(sql)) {
+  if (/^\s*SELECT\b[\s\S]*FROM shipment_events WHERE shipment_id = \$1/i.test(sql)) {
     const sid = String(params[0] ?? "");
     return ok(
       seed.events
@@ -4382,6 +4403,34 @@ function localQuery(
     return ok([{ id: s.id, reference: s.reference, state: s.state }], 1);
   }
 
+  if (/UPDATE shipments\s+SET\s+state\s*=\s*\$1\s*,\s*updated_at\s*=\s*now\(\)\s+WHERE\s+id\s*=\s*\$2/i.test(sql)) {
+    const nextState = String(params[0] ?? "BOOKED");
+    const sid = String(params[1] ?? "");
+    const s = shipById(sid);
+    if (!s) return ok([], 0);
+    s.state = nextState;
+    s.version += 1;
+    s.updated_at = new Date();
+    saveLocalStore(store);
+    return ok([{ id: s.id, reference: s.reference, state: s.state }], 1);
+  }
+
+  if (/SELECT\s+state\s+FROM\s+shipments\s+WHERE\s+id\s*=\s*\$1/i.test(sql)) {
+    const sid = String(params[0] ?? "");
+    const s = shipById(sid);
+    return ok(s ? [{ state: s.state }] : []);
+  }
+
+  if (/UPDATE\s+conveyances\s+SET\s+active\s*=\s*\$1\s+WHERE\s+id\s*=\s*\$2/i.test(sql)) {
+    const active = Boolean(params[0]);
+    const cid = String(params[1] ?? "");
+    const c = seed.conveyances.find((x) => x.id === cid);
+    if (!c) return ok([], 0);
+    c.active = active;
+    saveLocalStore(store);
+    return ok([{ id: c.id, active: c.active }], 1);
+  }
+
   // Fallback for unhandled queries
   return ok([]);
 }
@@ -4790,6 +4839,7 @@ export function hydrateLocalIdentitySnapshot(input: {
       name: input.orgName,
       slug: `${baseSlug}-${input.orgId.slice(0, 6)}`,
       active: true,
+      created_at: new Date(),
       webhook_token: randomBytes(18).toString("hex"),
       intake_api_key_hash: null,
       intake_api_key_prefix: null,
@@ -4865,12 +4915,944 @@ export function resetLocalStoreForTests(): void {
     internationalFreightByOrg: {},
     rateLimits: [],
     webhookDeliveries: [],
+    platformAuthEvents: [],
     revokedSessionTokens: [],
     revokedBeforeByUser: {},
     dataByOrg: {},
     pendingLegacyData: null,
   };
   saveLocalStore(globalForPg.logisticsLocalStore);
+}
+
+/**
+ * Cleanly removes an ephemeral simulation tenant (strictly guarded to orgs whose
+ * slug begins with `sim-sandbox-`) so live workspaces are never touched or polluted.
+ */
+export async function purgeSimulationOrg(orgId: string): Promise<void> {
+  if (!orgId) return;
+  if (!realPool || isPgInCooldown()) {
+    const store = getLocalStore();
+    const org = store.orgs.find((o) => o.id === orgId);
+    if (org && !org.slug.startsWith("sim-sandbox-")) {
+      return;
+    }
+    const userIds = new Set(
+      store.users.filter((u) => u.org_id === orgId).map((u) => u.id),
+    );
+    store.orgs = store.orgs.filter((o) => o.id !== orgId);
+    store.users = store.users.filter((u) => u.org_id !== orgId);
+    store.sessions = store.sessions.filter((s) => !userIds.has(s.user_id));
+    store.resets = store.resets.filter((r) => !userIds.has(r.user_id));
+    store.invitations = store.invitations.filter((i) => i.org_id !== orgId);
+    store.webhookDeliveries = store.webhookDeliveries.filter(
+      (d) => d.org_id !== orgId,
+    );
+    store.rateLimits = store.rateLimits.filter((r) => r.org_id !== orgId);
+    delete store.dataByOrg[orgId];
+    delete store.tacticsByOrg[orgId];
+    delete store.configsByOrg[orgId];
+    delete store.thirdPartyClientsByOrg[orgId];
+    delete store.internationalFreightByOrg[orgId];
+    saveLocalStore(store);
+    return;
+  }
+
+  try {
+    const check = await realPool.query<{ slug: string }>(
+      `SELECT slug FROM organisations WHERE id = $1 LIMIT 1`,
+      [orgId],
+    );
+    const slug = check.rows[0]?.slug ?? "";
+    if (!slug.startsWith("sim-sandbox-")) return;
+    await realPool.query(`DELETE FROM organisations WHERE id = $1`, [orgId]);
+  } catch {
+    // Ignore cleanup errors on restricted schemas
+  }
+}
+
+export interface CrossTenantOrgSnapshot {
+  id: string;
+  name: string;
+  slug: string;
+  active: boolean;
+  isSandbox: boolean;
+  createdAt: string | null;
+  memberCount: number;
+  shipmentCount: number;
+  connectorCount: number;
+  openExceptionCount: number;
+  failedWorkItemCount: number;
+  failedAgentRunCount: number;
+  failedIntegrationEventCount: number;
+}
+
+export interface CrossTenantUserSnapshot {
+  id: string;
+  orgId: string;
+  orgName: string;
+  orgSlug: string;
+  isSandbox: boolean;
+  email: string;
+  name: string | null;
+  role: string;
+  active: boolean;
+  createdAt: string;
+  lastLoginAt: string | null;
+}
+
+export interface CrossTenantFailureSnapshot {
+  id: string;
+  source: "AUTH" | "INTEGRATION" | "QUEUE" | "AI_AGENT" | "EXCEPTION";
+  orgId: string | null;
+  orgName: string | null;
+  orgSlug: string | null;
+  isSandbox: boolean;
+  title: string;
+  detail: string;
+  actorOrEntity: string;
+  severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
+  occurredAt: string;
+}
+
+export interface CrossTenantPlatformSnapshot {
+  storageMode: "postgres" | "local";
+  generatedAt: string;
+  activeSessionCount: number;
+  orgs: CrossTenantOrgSnapshot[];
+  users: CrossTenantUserSnapshot[];
+  failures: CrossTenantFailureSnapshot[];
+  health: {
+    totalAgentRuns: number;
+    failedAgentRuns: number;
+    avgAgentLatencyMs: number;
+    totalIntegrationEvents: number;
+    failedIntegrationEvents: number;
+    avgIntegrationLatencyMs: number;
+    activeConnectors: number;
+    openExceptions: number;
+    deadWorkItems: number;
+    pendingOrRunningWorkItems: number;
+    failedLoginCount: number;
+    supportTicketCount: number;
+  };
+}
+
+let platformEventsDdlDone = false;
+
+export async function recordPlatformAuthEvent(input: {
+  action: string;
+  actor: string;
+  detail?: string | null;
+  ip?: string | null;
+  userAgent?: string | null;
+}): Promise<void> {
+  const actor = input.actor.trim().slice(0, 200) || "unknown";
+  const action = input.action.trim().slice(0, 80) || "LOGIN_FAILED";
+  const detail = input.detail ? input.detail.slice(0, 300) : null;
+  const ipAddress = input.ip ? input.ip.slice(0, 80) : null;
+  const userAgent = input.userAgent ? input.userAgent.slice(0, 300) : null;
+
+  if (!realPool || isPgInCooldown()) {
+    const store = getLocalStore();
+    if (!Array.isArray(store.platformAuthEvents)) {
+      store.platformAuthEvents = [];
+    }
+    store.platformAuthEvents.unshift({
+      id: randomUUID(),
+      action,
+      actor,
+      detail,
+      ip_address: ipAddress,
+      user_agent: userAgent,
+      created_at: new Date(),
+    });
+    if (store.platformAuthEvents.length > 500) {
+      store.platformAuthEvents = store.platformAuthEvents.slice(0, 500);
+    }
+    saveLocalStore(store);
+    return;
+  }
+
+  try {
+    if (!platformEventsDdlDone) {
+      await realPool.query(`
+        CREATE TABLE IF NOT EXISTS platform_audit_events (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          action TEXT NOT NULL,
+          actor TEXT NOT NULL,
+          detail TEXT,
+          ip_address TEXT,
+          user_agent TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+      `);
+      platformEventsDdlDone = true;
+    }
+    await realPool.query(
+      `INSERT INTO platform_audit_events (action, actor, detail, ip_address, user_agent)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [action, actor, detail, ipAddress, userAgent],
+    );
+  } catch (err) {
+    if (isConnectionError(err)) {
+      markPgUnavailable();
+      const store = getLocalStore();
+      if (!Array.isArray(store.platformAuthEvents)) {
+        store.platformAuthEvents = [];
+      }
+      store.platformAuthEvents.unshift({
+        id: randomUUID(),
+        action,
+        actor,
+        detail,
+        ip_address: ipAddress,
+        user_agent: userAgent,
+        created_at: new Date(),
+      });
+      saveLocalStore(store);
+    }
+  }
+}
+
+function readLocalCrossTenantSnapshot(): CrossTenantPlatformSnapshot {
+  const store = getLocalStore();
+  const now = Date.now();
+  const orgById = new Map<string, LocalOrg>();
+  for (const o of store.orgs) {
+    orgById.set(o.id, o);
+  }
+
+  const usersByOrg = new Map<string, LocalUser[]>();
+  for (const u of store.users) {
+    const arr = usersByOrg.get(u.org_id) ?? [];
+    arr.push(u);
+    usersByOrg.set(u.org_id, arr);
+  }
+
+  const failures: CrossTenantFailureSnapshot[] = [];
+  let totalAgentRuns = 0;
+  let failedAgentRuns = 0;
+  let totalAgentLatency = 0;
+  let totalIntegrationEvents = 0;
+  let failedIntegrationEvents = 0;
+  let totalIntegrationLatency = 0;
+  let activeConnectors = 0;
+  let openExceptions = 0;
+  let deadWorkItems = 0;
+  let pendingOrRunningWorkItems = 0;
+  let failedLoginCount = 0;
+
+  for (const ev of store.platformAuthEvents ?? []) {
+    if (ev.action === "LOGIN_FAILED") {
+      failedLoginCount += 1;
+    }
+    failures.push({
+      id: `auth-${ev.id}`,
+      source: "AUTH",
+      orgId: null,
+      orgName: null,
+      orgSlug: null,
+      isSandbox: false,
+      title: `Authentication failure (${ev.action})`,
+      detail: ev.detail || "Invalid credentials or blocked sign-in attempt.",
+      actorOrEntity: ev.actor,
+      severity: "HIGH",
+      occurredAt: ev.created_at.toISOString(),
+    });
+  }
+
+  const orgs: CrossTenantOrgSnapshot[] = store.orgs.map((org) => {
+    const isSandbox = org.slug.startsWith("sim-sandbox-");
+    const members = usersByOrg.get(org.id) ?? [];
+    const bucket = store.dataByOrg[org.id];
+
+    const earliestUserTime = members.reduce<number | null>((acc, m) => {
+      const ts = m.created_at ? m.created_at.getTime() : null;
+      if (ts == null) return acc;
+      return acc == null || ts < acc ? ts : acc;
+    }, null);
+    const createdAtIso = org.created_at
+      ? org.created_at.toISOString()
+      : earliestUserTime != null
+        ? new Date(earliestUserTime).toISOString()
+        : null;
+
+    if (!bucket) {
+      return {
+        id: org.id,
+        name: org.name,
+        slug: org.slug,
+        active: org.active,
+        isSandbox,
+        createdAt: createdAtIso,
+        memberCount: members.length,
+        shipmentCount: 0,
+        connectorCount: 0,
+        openExceptionCount: 0,
+        failedWorkItemCount: 0,
+        failedAgentRunCount: 0,
+        failedIntegrationEventCount: 0,
+      };
+    }
+
+    const orgOpenExceptions = bucket.exceptions.filter((e) => e.state !== "RESOLVED");
+    const orgDeadOrErrorWork = bucket.workItems.filter(
+      (w) => w.state === "DEAD" || (Boolean(w.last_error) && w.state !== "DONE"),
+    );
+    const orgPendingWork = bucket.workItems.filter(
+      (w) => w.state === "PENDING" || w.state === "RUNNING",
+    );
+    const orgFailedRuns = bucket.agentRuns.filter((r) => r.status !== "OK");
+    const orgFailedEvents = bucket.integrationEvents.filter((e) => {
+      const st = String(e.status);
+      return st === "FAILED" || st === "ERROR" || Boolean(e.error);
+    });
+    const orgActiveConnectors = bucket.integrationConnectors.filter(
+      (c) => c.status === "ACTIVE",
+    );
+
+    totalAgentRuns += bucket.agentRuns.length;
+    failedAgentRuns += orgFailedRuns.length;
+    for (const r of bucket.agentRuns) {
+      totalAgentLatency += Number(r.latency_ms ?? 0);
+    }
+
+    totalIntegrationEvents += bucket.integrationEvents.length;
+    failedIntegrationEvents += orgFailedEvents.length;
+    for (const e of bucket.integrationEvents) {
+      totalIntegrationLatency += Number(e.latency_ms ?? 0);
+    }
+
+    activeConnectors += orgActiveConnectors.length;
+    openExceptions += orgOpenExceptions.length;
+    deadWorkItems += bucket.workItems.filter((w) => w.state === "DEAD").length;
+    pendingOrRunningWorkItems += orgPendingWork.length;
+
+    for (const ev of orgFailedEvents) {
+      failures.push({
+        id: `int-${org.id}-${ev.id}`,
+        source: "INTEGRATION",
+        orgId: org.id,
+        orgName: org.name,
+        orgSlug: org.slug,
+        isSandbox,
+        title: `${ev.connector_name || "Connector"} ${ev.direction} ${ev.status}`,
+        detail: ev.error || ev.summary || "Integration event failed during processing.",
+        actorOrEntity: ev.shipment_ref || ev.order_ref || ev.external_ref || ev.connector_name,
+        severity: String(ev.status) === "ERROR" ? "CRITICAL" : "HIGH",
+        occurredAt: ev.created_at.toISOString(),
+      });
+    }
+
+    for (const wi of orgDeadOrErrorWork) {
+      failures.push({
+        id: `work-${org.id}-${wi.id}`,
+        source: "QUEUE",
+        orgId: org.id,
+        orgName: org.name,
+        orgSlug: org.slug,
+        isSandbox,
+        title: `Work item ${wi.kind} (${wi.state})`,
+        detail: wi.last_error || `Failed after ${wi.attempts} attempt(s).`,
+        actorOrEntity: wi.kind,
+        severity: wi.state === "DEAD" ? "CRITICAL" : "MEDIUM",
+        occurredAt: wi.updated_at.toISOString(),
+      });
+    }
+
+    for (const run of orgFailedRuns) {
+      failures.push({
+        id: `ai-${org.id}-${run.id}`,
+        source: "AI_AGENT",
+        orgId: org.id,
+        orgName: org.name,
+        orgSlug: org.slug,
+        isSandbox,
+        title: `Agent ${run.agent} · ${run.job} (${run.status})`,
+        detail:
+          typeof run.response?.text === "string" && run.response.text.trim()
+            ? run.response.text.slice(0, 220)
+            : `Model ${run.model} finished with status ${run.status}.`,
+        actorOrEntity: run.model || run.agent,
+        severity: "HIGH",
+        occurredAt: run.created_at.toISOString(),
+      });
+    }
+
+    for (const exc of orgOpenExceptions) {
+      const detailObj = exc.detail ?? {};
+      const msg =
+        typeof detailObj.message === "string"
+          ? detailObj.message
+          : typeof detailObj.reason === "string"
+            ? detailObj.reason
+            : `Detected by ${exc.detected_by}`;
+      failures.push({
+        id: `exc-${org.id}-${exc.id}`,
+        source: "EXCEPTION",
+        orgId: org.id,
+        orgName: org.name,
+        orgSlug: org.slug,
+        isSandbox,
+        title: `${exc.kind} exception (${exc.state})`,
+        detail: msg,
+        actorOrEntity: exc.detected_by,
+        severity: exc.severity,
+        occurredAt: exc.created_at.toISOString(),
+      });
+    }
+
+    for (const aud of bucket.auditLogs) {
+      if (aud.action === "LOGIN_FAILED" || /FAILED|ERROR/i.test(aud.action)) {
+        if (aud.action === "LOGIN_FAILED") failedLoginCount += 1;
+        failures.push({
+          id: `aud-${org.id}-${aud.id}`,
+          source: "AUTH",
+          orgId: org.id,
+          orgName: org.name,
+          orgSlug: org.slug,
+          isSandbox,
+          title: `Audit event: ${aud.action}`,
+          detail: aud.entity_type ? `Entity: ${aud.entity_type}` : "Recorded in tenant audit trail.",
+          actorOrEntity: aud.actor,
+          severity: aud.action === "LOGIN_FAILED" ? "HIGH" : "MEDIUM",
+          occurredAt: aud.created_at.toISOString(),
+        });
+      }
+    }
+
+    return {
+      id: org.id,
+      name: org.name,
+      slug: org.slug,
+      active: org.active,
+      isSandbox,
+      createdAt: createdAtIso,
+      memberCount: members.length,
+      shipmentCount: bucket.shipments.length,
+      connectorCount: bucket.integrationConnectors.length,
+      openExceptionCount: orgOpenExceptions.length,
+      failedWorkItemCount: orgDeadOrErrorWork.length,
+      failedAgentRunCount: orgFailedRuns.length,
+      failedIntegrationEventCount: orgFailedEvents.length,
+    };
+  });
+
+  const users: CrossTenantUserSnapshot[] = store.users
+    .map((u) => {
+      const org = orgById.get(u.org_id);
+      const slug = org?.slug ?? "";
+      return {
+        id: u.id,
+        orgId: u.org_id,
+        orgName: org?.name ?? "Unknown Workspace",
+        orgSlug: slug,
+        isSandbox: slug.startsWith("sim-sandbox-"),
+        email: u.email,
+        name: u.name,
+        role: u.role,
+        active: u.active,
+        createdAt: (u.created_at ?? new Date()).toISOString(),
+        lastLoginAt: u.last_login_at ? u.last_login_at.toISOString() : null,
+      };
+    })
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+  orgs.sort((a, b) => {
+    const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+    const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+    return tb - ta;
+  });
+
+  failures.sort(
+    (a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime(),
+  );
+
+  return {
+    storageMode: "local",
+    generatedAt: new Date(now).toISOString(),
+    activeSessionCount: store.sessions.filter((s) => s.expires_at.getTime() > now).length,
+    orgs,
+    users,
+    failures: failures.slice(0, 200),
+    health: {
+      totalAgentRuns,
+      failedAgentRuns,
+      avgAgentLatencyMs:
+        totalAgentRuns > 0 ? Math.round(totalAgentLatency / totalAgentRuns) : 0,
+      totalIntegrationEvents,
+      failedIntegrationEvents,
+      avgIntegrationLatencyMs:
+        totalIntegrationEvents > 0
+          ? Math.round(totalIntegrationLatency / totalIntegrationEvents)
+          : 0,
+      activeConnectors,
+      openExceptions,
+      deadWorkItems,
+      pendingOrRunningWorkItems,
+      failedLoginCount,
+      supportTicketCount: store.platformSupportTickets.length,
+    },
+  };
+}
+
+/**
+ * Reads cross-tenant operational metadata for the Platform Owner Console (/platform-admin).
+ * Caller MUST already have verified evaluatePlatformAdminAccess(user).allowed.
+ * Never returns credential secrets, password hashes, API keys, or session tokens.
+ */
+export async function readCrossTenantPlatformSnapshot(): Promise<CrossTenantPlatformSnapshot> {
+  if (!realPool || isPgInCooldown()) {
+    return readLocalCrossTenantSnapshot();
+  }
+
+  let client: PoolClient;
+  try {
+    client = await realPool.connect();
+    clearPgCooldown();
+  } catch (err) {
+    if (isConnectionError(err)) {
+      markPgUnavailable();
+      return readLocalCrossTenantSnapshot();
+    }
+    throw err;
+  }
+
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT set_config('app.system', 'on', true)");
+
+    const [
+      orgsRes,
+      usersRes,
+      sessionCountRes,
+      shipCountsRes,
+      excCountsRes,
+      workCountsRes,
+      agentStatsRes,
+      connectorStatsRes,
+      eventStatsRes,
+      authFailRes,
+      failedIntRes,
+      deadWorkRes,
+      failedAgentRes,
+      openExcRes,
+      supportCountRes,
+    ] = await Promise.all([
+      client.query<{
+        id: string;
+        name: string;
+        slug: string;
+        active: boolean;
+        created_at: Date;
+      }>(`SELECT id, name, slug, active, created_at FROM organisations ORDER BY created_at DESC LIMIT 500`),
+      client.query<{
+        id: string;
+        org_id: string;
+        org_name: string;
+        org_slug: string;
+        email: string;
+        name: string | null;
+        role: string;
+        active: boolean;
+        created_at: Date;
+        last_login_at: Date | null;
+      }>(
+        `SELECT u.id, u.org_id, o.name AS org_name, o.slug AS org_slug,
+                u.email, u.name, u.role, u.active, u.created_at, u.last_login_at
+           FROM users u
+           JOIN organisations o ON o.id = u.org_id
+          ORDER BY u.created_at DESC
+          LIMIT 500`,
+      ),
+      client.query<{ n: string }>(
+        `SELECT count(*)::text AS n FROM sessions WHERE expires_at > now()`,
+      ),
+      client.query<{ org_id: string; n: string }>(
+        `SELECT org_id, count(*)::text AS n FROM shipments GROUP BY org_id`,
+      ),
+      client.query<{ org_id: string; n: string }>(
+        `SELECT org_id, count(*)::text AS n FROM exceptions WHERE state <> 'RESOLVED' GROUP BY org_id`,
+      ),
+      client.query<{ org_id: string; dead_n: string; pending_n: string }>(
+        `SELECT org_id,
+                count(*) FILTER (WHERE state = 'DEAD')::text AS dead_n,
+                count(*) FILTER (WHERE state IN ('PENDING', 'RUNNING'))::text AS pending_n
+           FROM work_items
+          GROUP BY org_id`,
+      ),
+      client.query<{
+        org_id: string;
+        total_n: string;
+        fail_n: string;
+        avg_ms: string | null;
+      }>(
+        `SELECT org_id,
+                count(*)::text AS total_n,
+                count(*) FILTER (WHERE status <> 'OK')::text AS fail_n,
+                round(avg(latency_ms))::text AS avg_ms
+           FROM agent_runs
+          GROUP BY org_id`,
+      ),
+      client
+        .query<{ org_id: string; total_n: string; active_n: string }>(
+          `SELECT org_id,
+                  count(*)::text AS total_n,
+                  count(*) FILTER (WHERE status = 'ACTIVE')::text AS active_n
+             FROM integration_connectors
+            GROUP BY org_id`,
+        )
+        .catch(() => ({ rows: [] as Array<{ org_id: string; total_n: string; active_n: string }> })),
+      client
+        .query<{ org_id: string; total_n: string; fail_n: string; avg_ms: string | null }>(
+          `SELECT org_id,
+                  count(*)::text AS total_n,
+                  count(*) FILTER (WHERE status IN ('FAILED', 'ERROR') OR error IS NOT NULL)::text AS fail_n,
+                  round(avg(latency_ms))::text AS avg_ms
+             FROM integration_events
+            GROUP BY org_id`,
+        )
+        .catch(() => ({
+          rows: [] as Array<{ org_id: string; total_n: string; fail_n: string; avg_ms: string | null }>,
+        })),
+      client
+        .query<{
+          id: string;
+          action: string;
+          actor: string;
+          detail: string | null;
+          created_at: Date;
+        }>(
+          `SELECT id::text, action, actor, detail, created_at
+             FROM platform_audit_events
+            ORDER BY created_at DESC
+            LIMIT 80`,
+        )
+        .catch(() => ({
+          rows: [] as Array<{
+            id: string;
+            action: string;
+            actor: string;
+            detail: string | null;
+            created_at: Date;
+          }>,
+        })),
+      client
+        .query<{
+          id: string;
+          org_id: string;
+          connector_name: string;
+          direction: string;
+          status: string;
+          error: string | null;
+          summary: string;
+          shipment_ref: string | null;
+          order_ref: string | null;
+          created_at: Date;
+        }>(
+          `SELECT id, org_id, connector_name, direction, status, error, summary,
+                  shipment_ref, order_ref, created_at
+             FROM integration_events
+            WHERE status IN ('FAILED', 'ERROR') OR error IS NOT NULL
+            ORDER BY created_at DESC
+            LIMIT 60`,
+        )
+        .catch(() => ({
+          rows: [] as Array<{
+            id: string;
+            org_id: string;
+            connector_name: string;
+            direction: string;
+            status: string;
+            error: string | null;
+            summary: string;
+            shipment_ref: string | null;
+            order_ref: string | null;
+            created_at: Date;
+          }>,
+        })),
+      client.query<{
+        id: string;
+        org_id: string;
+        kind: string;
+        state: string;
+        attempts: number;
+        last_error: string | null;
+        updated_at: Date;
+      }>(
+        `SELECT id::text, org_id, kind, state, attempts, last_error, updated_at
+           FROM work_items
+          WHERE state = 'DEAD' OR (last_error IS NOT NULL AND state <> 'DONE')
+          ORDER BY updated_at DESC
+          LIMIT 60`,
+      ),
+      client.query<{
+        id: string;
+        org_id: string;
+        agent: string;
+        job: string;
+        model: string;
+        status: string;
+        error: string | null;
+        created_at: Date;
+      }>(
+        `SELECT id::text, org_id, agent, job, model, status, error, created_at
+           FROM agent_runs
+          WHERE status <> 'OK'
+          ORDER BY created_at DESC
+          LIMIT 60`,
+      ),
+      client.query<{
+        id: string;
+        org_id: string;
+        kind: string;
+        severity: string;
+        detected_by: string;
+        state: string;
+        detail: Record<string, unknown> | null;
+        created_at: Date;
+      }>(
+        `SELECT id::text, org_id, kind, severity, detected_by, state, detail, created_at
+           FROM exceptions
+          WHERE state <> 'RESOLVED'
+          ORDER BY created_at DESC
+          LIMIT 60`,
+      ),
+      client
+        .query<{ n: string }>(`SELECT count(*)::text AS n FROM platform_support_tickets`)
+        .catch(() => ({ rows: [{ n: "0" }] })),
+    ]);
+
+    await client.query("COMMIT");
+
+    const orgMeta = new Map(orgsRes.rows.map((o) => [o.id, o]));
+    const memberCountMap = new Map<string, number>();
+    for (const u of usersRes.rows) {
+      memberCountMap.set(u.org_id, (memberCountMap.get(u.org_id) ?? 0) + 1);
+    }
+    const shipCountMap = new Map(shipCountsRes.rows.map((r) => [r.org_id, Number(r.n)]));
+    const excCountMap = new Map(excCountsRes.rows.map((r) => [r.org_id, Number(r.n)]));
+    const deadWorkMap = new Map(workCountsRes.rows.map((r) => [r.org_id, Number(r.dead_n)]));
+    const connCountMap = new Map(
+      connectorStatsRes.rows.map((r) => [r.org_id, Number(r.total_n)]),
+    );
+    const failRunMap = new Map(agentStatsRes.rows.map((r) => [r.org_id, Number(r.fail_n)]));
+    const failEventMap = new Map(eventStatsRes.rows.map((r) => [r.org_id, Number(r.fail_n)]));
+
+    const orgs: CrossTenantOrgSnapshot[] = orgsRes.rows.map((o) => ({
+      id: o.id,
+      name: o.name,
+      slug: o.slug,
+      active: o.active,
+      isSandbox: o.slug.startsWith("sim-sandbox-"),
+      createdAt: o.created_at ? new Date(o.created_at).toISOString() : null,
+      memberCount: memberCountMap.get(o.id) ?? 0,
+      shipmentCount: shipCountMap.get(o.id) ?? 0,
+      connectorCount: connCountMap.get(o.id) ?? 0,
+      openExceptionCount: excCountMap.get(o.id) ?? 0,
+      failedWorkItemCount: deadWorkMap.get(o.id) ?? 0,
+      failedAgentRunCount: failRunMap.get(o.id) ?? 0,
+      failedIntegrationEventCount: failEventMap.get(o.id) ?? 0,
+    }));
+
+    const users: CrossTenantUserSnapshot[] = usersRes.rows.map((u) => ({
+      id: u.id,
+      orgId: u.org_id,
+      orgName: u.org_name,
+      orgSlug: u.org_slug,
+      isSandbox: u.org_slug.startsWith("sim-sandbox-"),
+      email: u.email,
+      name: u.name,
+      role: u.role,
+      active: u.active,
+      createdAt: new Date(u.created_at).toISOString(),
+      lastLoginAt: u.last_login_at ? new Date(u.last_login_at).toISOString() : null,
+    }));
+
+    const failures: CrossTenantFailureSnapshot[] = [];
+
+    for (const ev of authFailRes.rows) {
+      failures.push({
+        id: `auth-${ev.id}`,
+        source: "AUTH",
+        orgId: null,
+        orgName: null,
+        orgSlug: null,
+        isSandbox: false,
+        title: `Authentication failure (${ev.action})`,
+        detail: ev.detail || "Invalid credentials or blocked sign-in attempt.",
+        actorOrEntity: ev.actor,
+        severity: "HIGH",
+        occurredAt: new Date(ev.created_at).toISOString(),
+      });
+    }
+
+    for (const ev of failedIntRes.rows) {
+      const org = orgMeta.get(ev.org_id);
+      const slug = org?.slug ?? "";
+      failures.push({
+        id: `int-${ev.id}`,
+        source: "INTEGRATION",
+        orgId: ev.org_id,
+        orgName: org?.name ?? null,
+        orgSlug: slug || null,
+        isSandbox: slug.startsWith("sim-sandbox-"),
+        title: `${ev.connector_name || "Connector"} ${ev.direction} ${ev.status}`,
+        detail: ev.error || ev.summary || "Integration event failed during processing.",
+        actorOrEntity: ev.shipment_ref || ev.order_ref || ev.connector_name,
+        severity: ev.status === "ERROR" ? "CRITICAL" : "HIGH",
+        occurredAt: new Date(ev.created_at).toISOString(),
+      });
+    }
+
+    for (const wi of deadWorkRes.rows) {
+      const org = orgMeta.get(wi.org_id);
+      const slug = org?.slug ?? "";
+      failures.push({
+        id: `work-${wi.id}`,
+        source: "QUEUE",
+        orgId: wi.org_id,
+        orgName: org?.name ?? null,
+        orgSlug: slug || null,
+        isSandbox: slug.startsWith("sim-sandbox-"),
+        title: `Work item ${wi.kind} (${wi.state})`,
+        detail: wi.last_error || `Failed after ${wi.attempts} attempt(s).`,
+        actorOrEntity: wi.kind,
+        severity: wi.state === "DEAD" ? "CRITICAL" : "MEDIUM",
+        occurredAt: new Date(wi.updated_at).toISOString(),
+      });
+    }
+
+    for (const run of failedAgentRes.rows) {
+      const org = orgMeta.get(run.org_id);
+      const slug = org?.slug ?? "";
+      failures.push({
+        id: `ai-${run.id}`,
+        source: "AI_AGENT",
+        orgId: run.org_id,
+        orgName: org?.name ?? null,
+        orgSlug: slug || null,
+        isSandbox: slug.startsWith("sim-sandbox-"),
+        title: `Agent ${run.agent} · ${run.job} (${run.status})`,
+        detail: run.error || `Model ${run.model} finished with status ${run.status}.`,
+        actorOrEntity: run.model || run.agent,
+        severity: "HIGH",
+        occurredAt: new Date(run.created_at).toISOString(),
+      });
+    }
+
+    for (const exc of openExcRes.rows) {
+      const org = orgMeta.get(exc.org_id);
+      const slug = org?.slug ?? "";
+      const detailObj = exc.detail ?? {};
+      const msg =
+        typeof detailObj.message === "string"
+          ? detailObj.message
+          : typeof detailObj.reason === "string"
+            ? detailObj.reason
+            : `Detected by ${exc.detected_by}`;
+      const sev =
+        exc.severity === "CRITICAL" ||
+        exc.severity === "HIGH" ||
+        exc.severity === "MEDIUM" ||
+        exc.severity === "LOW"
+          ? exc.severity
+          : "MEDIUM";
+      failures.push({
+        id: `exc-${exc.id}`,
+        source: "EXCEPTION",
+        orgId: exc.org_id,
+        orgName: org?.name ?? null,
+        orgSlug: slug || null,
+        isSandbox: slug.startsWith("sim-sandbox-"),
+        title: `${exc.kind} exception (${exc.state})`,
+        detail: msg,
+        actorOrEntity: exc.detected_by,
+        severity: sev,
+        occurredAt: new Date(exc.created_at).toISOString(),
+      });
+    }
+
+    failures.sort(
+      (a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime(),
+    );
+
+    const totalAgentRuns = agentStatsRes.rows.reduce(
+      (s, r) => s + Number(r.total_n),
+      0,
+    );
+    const failedAgentRuns = agentStatsRes.rows.reduce(
+      (s, r) => s + Number(r.fail_n),
+      0,
+    );
+    const weightedAgentLatency = agentStatsRes.rows.reduce(
+      (s, r) => s + Number(r.avg_ms ?? 0) * Number(r.total_n),
+      0,
+    );
+    const totalIntegrationEvents = eventStatsRes.rows.reduce(
+      (s, r) => s + Number(r.total_n),
+      0,
+    );
+    const failedIntegrationEvents = eventStatsRes.rows.reduce(
+      (s, r) => s + Number(r.fail_n),
+      0,
+    );
+    const weightedEventLatency = eventStatsRes.rows.reduce(
+      (s, r) => s + Number(r.avg_ms ?? 0) * Number(r.total_n),
+      0,
+    );
+
+    return {
+      storageMode: "postgres",
+      generatedAt: new Date().toISOString(),
+      activeSessionCount: Number(sessionCountRes.rows[0]?.n ?? 0),
+      orgs,
+      users,
+      failures: failures.slice(0, 200),
+      health: {
+        totalAgentRuns,
+        failedAgentRuns,
+        avgAgentLatencyMs:
+          totalAgentRuns > 0 ? Math.round(weightedAgentLatency / totalAgentRuns) : 0,
+        totalIntegrationEvents,
+        failedIntegrationEvents,
+        avgIntegrationLatencyMs:
+          totalIntegrationEvents > 0
+            ? Math.round(weightedEventLatency / totalIntegrationEvents)
+            : 0,
+        activeConnectors: connectorStatsRes.rows.reduce(
+          (s, r) => s + Number(r.active_n),
+          0,
+        ),
+        openExceptions: excCountsRes.rows.reduce((s, r) => s + Number(r.n), 0),
+        deadWorkItems: workCountsRes.rows.reduce((s, r) => s + Number(r.dead_n), 0),
+        pendingOrRunningWorkItems: workCountsRes.rows.reduce(
+          (s, r) => s + Number(r.pending_n),
+          0,
+        ),
+        failedLoginCount: authFailRes.rows.filter((a) => a.action === "LOGIN_FAILED").length,
+        supportTicketCount: Number(supportCountRes.rows[0]?.n ?? 0),
+      },
+    };
+  } catch (err) {
+    try {
+      await client.query("ROLLBACK");
+    } catch {
+      // Ignore rollback errors
+    }
+    if (isConnectionError(err)) {
+      markPgUnavailable();
+      return readLocalCrossTenantSnapshot();
+    }
+    throw err;
+  } finally {
+    try {
+      await client.query("SELECT set_config('app.system', '', false)");
+      client.release();
+    } catch (err) {
+      client.release(err as Error);
+    }
+  }
 }
 
 /** True when Postgres is reachable — lets pages show a real message instead

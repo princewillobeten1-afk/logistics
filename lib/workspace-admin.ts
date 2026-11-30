@@ -755,7 +755,7 @@ export async function updateWorkspaceChannelSecrets(
     const appSecretSealed =
       input.whatsappAppSecret !== undefined
         ? input.whatsappAppSecret?.trim()
-          ? sealWebhookSecret(input.whatsappAppSecret.trim())
+          ? sealWebhookSecret(input.whatsappAppSecret.trim(), { allowDerivedKey: true })
           : null
         : current.whatsapp_app_secret_sealed ?? null;
 

@@ -67,7 +67,7 @@ export default async function InvitePage({
           </div>
 
           {!info ? (
-            <div className="space-y-3">
+            <div className="ws-panel-stack">
               <p className="auth-error" role="alert">
                 This invitation link is invalid or does not exist.
               </p>
@@ -76,7 +76,7 @@ export default async function InvitePage({
               </Link>
             </div>
           ) : !info.valid ? (
-            <div className="space-y-3">
+            <div className="ws-panel-stack">
               <p className="auth-error" role="alert">
                 {info.reason ?? "This invitation is no longer valid."}
               </p>
@@ -85,37 +85,31 @@ export default async function InvitePage({
               </Link>
             </div>
           ) : (
-            <div className="space-y-4">
-              <div className="rounded border border-[var(--border)] p-3 text-xs space-y-1">
-                <div>
-                  <span className="text-[var(--fg-muted)]">Workspace: </span>
+            <div className="ws-panel-stack">
+              <dl className="kv">
+                <dt>Workspace</dt>
+                <dd>
                   <strong>{info.orgName}</strong>
-                </div>
-                <div>
-                  <span className="text-[var(--fg-muted)]">Assigned role: </span>
-                  <strong className="font-mono">{info.role}</strong>
-                </div>
+                </dd>
+                <dt>Assigned role</dt>
+                <dd className="ref">{info.role}</dd>
                 {info.role !== "ADMIN" && (
                   <>
-                    <div>
-                      <span className="text-[var(--fg-muted)]">Departments: </span>
-                      <span>
-                        {info.departments.length > 0
-                          ? info.departments.join(", ")
-                          : "All workspace departments"}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-[var(--fg-muted)]">Branches: </span>
-                      <span>
-                        {info.branchCodes.length > 0
-                          ? info.branchCodes.join(", ")
-                          : "All workspace branches"}
-                      </span>
-                    </div>
+                    <dt>Departments</dt>
+                    <dd>
+                      {info.departments.length > 0
+                        ? info.departments.join(", ")
+                        : "All workspace departments"}
+                    </dd>
+                    <dt>Branches</dt>
+                    <dd>
+                      {info.branchCodes.length > 0
+                        ? info.branchCodes.join(", ")
+                        : "All workspace branches"}
+                    </dd>
                   </>
                 )}
-              </div>
+              </dl>
 
               <AcceptInviteForm token={token} email={info.email} />
             </div>

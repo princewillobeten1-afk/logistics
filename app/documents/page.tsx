@@ -199,10 +199,10 @@ export default async function Documents({
                       {d.filename ? (
                         <a
                           href={`/api/documents/${encodeURIComponent(d.id)}/download`}
-                          className="inline-flex items-center gap-1 font-mono text-[var(--accent)] hover:underline"
+                          className="ws-doc-link"
                         >
-                          <Download className="h-3.5 w-3.5" />
-                          {d.filename}
+                          <Download size={14} strokeWidth={2} aria-hidden="true" />
+                          <span>{d.filename}</span>
                         </a>
                       ) : (
                         <span className="text-faint">—</span>

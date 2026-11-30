@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
+import { resolvePostAuthRedirect } from "@/lib/qa/admin-guard";
 import { SignUpForm } from "./form";
 
 export const dynamic = "force-dynamic";
@@ -10,7 +11,7 @@ export const metadata = { title: "Create your workspace · LogisOps" };
 export default async function SignUpPage() {
   const user = await currentUser();
   if (user) {
-    redirect("/");
+    redirect(resolvePostAuthRedirect(user, "/"));
   }
   return (
     <main className="auth-page">

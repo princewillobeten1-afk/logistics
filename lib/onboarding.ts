@@ -208,15 +208,15 @@ export const ONBOARDING_SLIDES: OnboardingSlide[] = [
     kicker: "08 · Shortcuts, Profile & Workspace Setup",
     title: "Jump anywhere in two keystrokes and manage your profile",
     description:
-      "Press ⌘K (or /) from any screen to open the Command Palette, review your Profile & customer details, and configure team roles or tiers in Settings.",
+      "Press ⌘K (or /) from any screen to open the Command Palette, review your Profile, and configure team roles or tiers in Settings.",
     highlights: [
       {
         label: "⌘K / / Command Palette",
         detail: "Instant keyboard access across all modules and shipment references.",
       },
       {
-        label: "Profile & Customer Details (/profile · /customers)",
-        detail: "Edit your operator profile, company details, and customer contact records.",
+        label: "Operator & Workspace Profile (/profile)",
+        detail: "Edit your operator identity, company workspace details, and access scope.",
       },
       {
         label: "Team Roles & Tour Replay (/settings · Top Bar ?)",
@@ -224,7 +224,7 @@ export const ONBOARDING_SLIDES: OnboardingSlide[] = [
       },
     ],
     quickTip:
-      "Click your name at the bottom of the sidebar anytime to open Profile & Customer Details.",
+      "Click your name at the bottom of the sidebar anytime to open your Profile.",
     primaryRoute: "/profile",
     primaryCtaLabel: "Open Profile",
   },
