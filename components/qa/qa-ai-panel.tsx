@@ -9,6 +9,7 @@ import {
   toneClassForStatus,
   type QaPanelSharedProps,
 } from "./qa-client-types";
+import { StepFixRecommendation } from "./qa-assurance-panel";
 
 export function QaAiAgentsPanel({
   data,
@@ -298,6 +299,7 @@ export function QaOrchestratorPanel({
                       <strong>Actual:</strong> {step.actual}
                     </span>
                   </div>
+                  <StepFixRecommendation step={step} />
                 </li>
               ))}
             </ol>

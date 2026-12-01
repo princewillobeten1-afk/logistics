@@ -140,6 +140,9 @@ export interface TestStepResultRecord {
   evidence: Record<string, unknown>;
   logs: string[];
   errorMessage?: string | null;
+  recommendation?: string | null;
+  fixSteps?: string[];
+  likelyFiles?: string[];
 }
 
 export interface TestExecutionRecord {
@@ -224,6 +227,8 @@ export interface BugReportRecord {
   status: BugStatus;
   environment: string;
   suggestedInvestigation: string;
+  remediationSteps?: string[];
+  likelyFiles?: string[];
   retestSuiteKey: string;
   retestParams: Record<string, unknown>;
   verifiedRetestExecutionId: string | null;
@@ -343,6 +348,7 @@ export interface ProductionReadinessReport {
   blockingFailures: Array<{
     dimension: string;
     reason: string;
+    recommendation?: string;
     bugId?: string;
     executionId?: string;
   }>;
@@ -440,4 +446,9 @@ export type RegressionSuiteId =
   | "ai_agents"
   | "ai_orchestrator"
   | "business_configuration"
-  | "api_integrations";
+  | "api_integrations"
+  | "customer_support_channels"
+  | "voice_agent"
+  | "returns_documents"
+  | "tactics_intelligence"
+  | "full_site_routes_apis";

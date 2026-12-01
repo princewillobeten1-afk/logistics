@@ -9,7 +9,10 @@ export type SimulationSuiteId =
   | "integrations_api"
   | "voice_calls"
   | "security_controls"
-  | "tenant_isolation";
+  | "tenant_isolation"
+  | "customer_support_channels"
+  | "platform_modules"
+  | "live_site_health";
 
 export type ReplayScenarioId =
   | "storefront_order_json"

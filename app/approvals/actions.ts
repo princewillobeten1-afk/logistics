@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 
-import { requireRole } from "@/lib/auth";
+import { requireRole, requireUser } from "@/lib/auth";
 import { handleFrontendLogisticsAction } from "@/lib/controllers/action-controller";
 import { query } from "@/lib/db";
 
@@ -39,6 +39,7 @@ export async function decideApproval(formData: FormData): Promise<void> {
 }
 
 export async function pendingCount(): Promise<number> {
+  await requireUser();
   const [row] = await query<{ n: string }>(
     `SELECT count(*)::text AS n FROM approvals WHERE state = 'PENDING'`,
   );

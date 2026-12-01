@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  AlertTriangle,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -17,6 +18,7 @@ import {
   RefreshCw,
   Send,
   ShieldCheck,
+  Wrench,
   XCircle,
 } from "lucide-react";
 import type {
@@ -108,6 +110,21 @@ const SUITE_CARDS: Array<{
     id: "tenant_isolation",
     label: "Strict Multi-Tenant Isolation",
     scope: "Zero cross-tenant leakage across shipments, customers, fleet, connectors & voice calls",
+  },
+  {
+    id: "customer_support_channels",
+    label: "Omnichannel Customer Support",
+    scope: "Telegram & Web Chat multi-turn memory, strict 4-field booking gate, DB sync & safe phrasing",
+  },
+  {
+    id: "platform_modules",
+    label: "Documents, BI & 7-Tactics",
+    scope: "Tenant document path confinement, 9-dept Executive BI redaction, NLQ & 7 Tactics scorecards",
+  },
+  {
+    id: "live_site_health",
+    label: "Full-Site Routes, APIs & Assets",
+    scope: "All 26 authenticated pages, 13 core GET APIs, auth redirects, owner 403 boundary & brand logo",
   },
 ];
 
@@ -276,7 +293,9 @@ export function SimulationLab({
             ) : (
               <Play size={15} aria-hidden="true" />
             )}
-            <span>{runningSuite === "ALL" ? "Running 6 Suites…" : "Run Full Simulation"}</span>
+            <span>
+              {runningSuite === "ALL" ? `Running ${SUITE_CARDS.length} Suites…` : `Run Full Simulation (${SUITE_CARDS.length} Suites)`}
+            </span>
           </button>
         </div>
       </div>
@@ -419,6 +438,52 @@ export function SimulationLab({
                   </span>
                 </div>
 
+                {report.failedChecks > 0 && report.fixRecommendations?.length > 0 ? (
+                  <div
+                    role="alert"
+                    className="sim-alert-crit"
+                    style={{ margin: "0 0 1rem 0", display: "grid", gap: "0.75rem" }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontWeight: 600 }}>
+                      <AlertTriangle size={16} aria-hidden="true" />
+                      <span>
+                        Detected Errors &amp; Recommended Fixes ({report.fixRecommendations.length})
+                      </span>
+                    </div>
+                    {report.fixRecommendations.map((rec) => (
+                      <div
+                        key={rec.checkId}
+                        style={{
+                          padding: "0.75rem",
+                          borderRadius: "0.5rem",
+                          background: "rgba(0,0,0,0.18)",
+                          display: "grid",
+                          gap: "0.35rem",
+                        }}
+                      >
+                        <div style={{ fontWeight: 600 }}>
+                          {rec.title} — <span style={{ opacity: 0.9 }}>{rec.error}</span>
+                        </div>
+                        <div>
+                          <strong>Recommended Fix:</strong> {rec.recommendation}
+                        </div>
+                        {rec.fixSteps.length > 0 ? (
+                          <ol style={{ margin: 0, paddingLeft: "1.25rem", display: "grid", gap: "0.2rem" }}>
+                            {rec.fixSteps.map((fs, i) => (
+                              <li key={i}>{fs}</li>
+                            ))}
+                          </ol>
+                        ) : null}
+                        {rec.likelyFiles.length > 0 ? (
+                          <div style={{ fontFamily: "monospace", fontSize: "0.8rem", opacity: 0.85 }}>
+                            Inspect files: {rec.likelyFiles.join(", ")}
+                          </div>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+
                 <div className="sim-table-wrap">
                   <table className="sim-table">
                     <thead>
@@ -455,6 +520,30 @@ export function SimulationLab({
                               </td>
                               <td>
                                 <div>{check.summary}</div>
+                                {!check.passed && check.recommendation ? (
+                                  <div
+                                    className="sim-alert-crit"
+                                    style={{ marginTop: "0.5rem", padding: "0.6rem 0.75rem", display: "grid", gap: "0.3rem" }}
+                                  >
+                                    <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", fontWeight: 600 }}>
+                                      <Wrench size={13} aria-hidden="true" />
+                                      <span>Recommended Fix</span>
+                                    </div>
+                                    <div>{check.recommendation}</div>
+                                    {check.fixSteps && check.fixSteps.length > 0 ? (
+                                      <ol style={{ margin: 0, paddingLeft: "1.2rem", display: "grid", gap: "0.15rem" }}>
+                                        {check.fixSteps.map((fs, i) => (
+                                          <li key={i}>{fs}</li>
+                                        ))}
+                                      </ol>
+                                    ) : null}
+                                    {check.likelyFiles && check.likelyFiles.length > 0 ? (
+                                      <div style={{ fontFamily: "monospace", fontSize: "0.78rem", opacity: 0.85 }}>
+                                        Inspect files: {check.likelyFiles.join(", ")}
+                                      </div>
+                                    ) : null}
+                                  </div>
+                                ) : null}
                                 {isOpen ? (
                                   <pre className="sim-code-pre">
                                     {JSON.stringify(check.evidence, null, 2)}
@@ -504,7 +593,7 @@ export function SimulationLab({
                   className="ws-btn ws-btn-primary"
                 >
                   <Play size={14} aria-hidden="true" />
-                  <span>Run All 6 Suites</span>
+                  <span>Run All {SUITE_CARDS.length} Suites</span>
                 </button>
               </div>
             )}

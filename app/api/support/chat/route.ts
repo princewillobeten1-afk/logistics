@@ -135,10 +135,6 @@ export async function POST(req: NextRequest) {
     ALLOWED_CHANNELS.has(rawChannel) ? rawChannel : "WEBSITE_CHAT"
   ) as "WEBSITE_CHAT" | "WIDGET" | "WHATSAPP" | "TELEGRAM";
 
-  const { handleFrontendLogisticsAction } = await import(
-    "@/lib/controllers/action-controller"
-  );
-
   const out = await handleFrontendLogisticsAction({
     intent: "SUPPORT_MESSAGE",
     payload: {

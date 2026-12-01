@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { Pool } from "pg";
+import { diagnoseFailure } from "./diagnostics";
 import type {
   AdminAuditLogRecord,
   BugReportRecord,
@@ -308,6 +309,56 @@ export function buildDefaultScenarios(): TestScenarioRecord[] {
       expectedOutcome: "Zero orphaned records, zero invalid transitions, and clean transaction rollback.",
       assertions: ["0 orphaned child records", "0 duplicate shipment references", "Transaction rollback leaves zero partial state"],
       actionKey: "database:full_integrity",
+      actionParams: {},
+      scheduleCron: null,
+    },
+    {
+      id: "scn-support-omnichannel",
+      name: "Omnichannel Customer Support — Memory, 4-Field Booking Gate & Sync",
+      description: "Verifies Telegram and Website Chat support agents hold a natural conversation, never log premature orders before collecting all 4 fields, sync complete bookings to the platform DB, recall references in follow-up turns, and never expose internal 'Orchestrator Agent' phrasing.",
+      category: "REGRESSION",
+      suiteGroup: "Customer Support Channels",
+      businessType: "ANY",
+      initialConditions: "Provisioned sandbox workspace.",
+      requiredTestData: ["Sandbox tenant org"],
+      executionSteps: [
+        "Send 'Hi' and verify conversational greeting with zero writes",
+        "Send 'I wanna send a new order' and verify 0 premature orders logged before collecting route, cargo & weight/qty",
+        "Provide full shipment details and verify real Order + Shipment created in DB with customer-safe wording",
+        "Ask 'Track my shipment' and verify session memory recalls the new reference automatically",
+      ],
+      expectedOutcome: "Zero premature orders, full multi-turn memory, verified DB sync, and clean customer-facing wording.",
+      assertions: [
+        "0 premature orders on incomplete intent",
+        "Complete booking persists Order + Shipment in DB",
+        "Zero 'Orchestrator Agent' or margin leakage",
+      ],
+      actionKey: "regression:customer_support_channels",
+      actionParams: { regressionSuites: ["customer_support_channels"] },
+      scheduleCron: null,
+    },
+    {
+      id: "scn-browser-fullsite",
+      name: "Full-Site Authenticated Routes, Core APIs & Brand Assets Audit",
+      description: "Provisions an ephemeral sandbox user to render all 26 authenticated pages, probe 13 core GET APIs, verify unauthenticated redirects and owner-only guards, and confirm brand logo & hero assets return HTTP 200.",
+      category: "BROWSER_UX",
+      suiteGroup: "Live Site & UX",
+      businessType: "ANY",
+      initialConditions: "LogisOps web server listening on port 3000.",
+      requiredTestData: ["Ephemeral sandbox user (auto-created & purged)"],
+      executionSteps: [
+        "Verify public pages render HTTP 200 with viewport meta and forms",
+        "Verify unauthenticated access is redirected on protected pages and rejected on APIs",
+        "Authenticate ephemeral sandbox user and render all 26 workspace pages & 13 core APIs",
+        "Verify owner-only routes block non-owner admins and brand logo assets return HTTP 200",
+      ],
+      expectedOutcome: "Zero HTTP 500s, zero Next.js error boundaries, all auth guards enforced, all brand assets healthy.",
+      assertions: [
+        "26/26 authenticated workspace pages return HTTP 200",
+        "13/13 core GET APIs return valid JSON",
+        "Non-owner admin receives 403 on /api/qa/overview",
+      ],
+      actionKey: "browser:ux_audit",
       actionParams: {},
       scheduleCron: null,
     },
@@ -645,12 +696,16 @@ function readLocalQaState(): QaStoreState {
     if (existsSync(QA_STORE_PATH)) {
       const raw = JSON.parse(readFileSync(QA_STORE_PATH, "utf8")) as Partial<QaStoreState>;
       const initial = createInitialQaState();
+      const existingScenarios =
+        Array.isArray(raw.scenarios) && raw.scenarios.length > 0 ? raw.scenarios : initial.scenarios;
+      const existingIds = new Set(existingScenarios.map((s) => s.id));
+      const mergedScenarios = [
+        ...existingScenarios,
+        ...initial.scenarios.filter((s) => !existingIds.has(s.id)),
+      ];
       return {
         businesses: Array.isArray(raw.businesses) ? raw.businesses : [],
-        scenarios:
-          Array.isArray(raw.scenarios) && raw.scenarios.length > 0
-            ? raw.scenarios
-            : initial.scenarios,
+        scenarios: mergedScenarios,
         executions: Array.isArray(raw.executions) ? raw.executions : [],
         bugs: Array.isArray(raw.bugs) ? raw.bugs : [],
         mocks:
@@ -1040,12 +1095,19 @@ export function computeProductionReadiness(state: QaStoreState): ProductionReadi
     );
 
     if (hasBlockingFailure) {
+      const reason =
+        catOpenCritical[0]?.title ??
+        latest?.summary ??
+        `Latest ${label} verification failed.`;
+      const firstFailedStep = latest?.steps.find((s) => s.status === "FAILED");
+      const recommendation =
+        catOpenCritical[0]?.suggestedInvestigation ||
+        firstFailedStep?.recommendation ||
+        diagnoseFailure({ component: label, errorMessage: reason }).recommendation;
       blockingFailures.push({
         dimension: label,
-        reason:
-          catOpenCritical[0]?.title ??
-          latest?.summary ??
-          `Latest ${label} verification failed.`,
+        reason,
+        recommendation,
         bugId: catOpenCritical[0]?.id,
         executionId: latest?.id,
       });
@@ -1088,6 +1150,9 @@ export function computeProductionReadiness(state: QaStoreState): ProductionReadi
       blockingFailures.push({
         dimension: bug.failedComponent,
         reason: `Unresolved CRITICAL failure: ${bug.title}`,
+        recommendation:
+          bug.suggestedInvestigation ||
+          diagnoseFailure({ component: bug.failedComponent, title: bug.title, errorMessage: bug.errorMessage }).recommendation,
         bugId: bug.id,
         executionId: bug.executionId,
       });

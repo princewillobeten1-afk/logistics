@@ -12,7 +12,8 @@ import {
   resolvePostAuthRedirect,
 } from "./admin-guard";
 import { discoverRealAgentsWithTelemetry } from "./ai-eval-engine";
-import { invokeStatefulMockProvider } from "./assurance-engine";
+import { invokeStatefulMockProvider, REGRESSION_SUITES } from "./assurance-engine";
+import { diagnoseFailure } from "./diagnostics";
 import { getPlatformOwnerTelemetry } from "./platform-telemetry";
 import {
   BUSINESS_CATEGORIES,
@@ -377,12 +378,16 @@ test("Bug verified-retest enforcement and Production Readiness hard blocking gat
   const allowedWithRetest = validateBugStatusTransition(fakeBug, "RESOLVED", "run-retest-999");
   assert.equal(allowedWithRetest.ok, true);
 
-  // Critical open security bug must force NOT_READY verdict with blockingFailures populated
+  // Critical open security bug must force NOT_READY verdict with blockingFailures populated and actionable recommendation
   await saveBugRecord(fakeBug);
   const state = await loadQaState();
   const readiness = computeProductionReadiness(state);
   assert.equal(readiness.verdict, "NOT_READY");
   assert.ok(readiness.blockingFailures.length >= 1);
+  assert.ok(
+    typeof readiness.blockingFailures[0]?.recommendation === "string" &&
+      readiness.blockingFailures[0].recommendation.length > 10,
+  );
 });
 
 test("Platform Owner Telemetry aggregates real customer signups, auth failures, and excludes sandboxes from signup counts", async () => {
@@ -441,4 +446,76 @@ test("Platform Owner Telemetry aggregates real customer signups, auth failures, 
     actorRole: "ADMIN",
   });
 });
+
+test("Expanded 20-module regression catalog and full_site_audit execute cleanly with diagnostic recommendations", async () => {
+  resetQaStoreForTests();
+  assert.equal(REGRESSION_SUITES.length, 20);
+
+  const diag = diagnoseFailure({
+    title: "Customer Support Channel booking gate",
+    category: "REGRESSION",
+    errorMessage: "Order logged before customer gave cargo and weight",
+  });
+  assert.ok(diag.recommendation.length > 15);
+  assert.ok(diag.fixSteps.length >= 2);
+  assert.ok(diag.likelyFiles.length >= 1);
+
+  const sandbox = await createSimulatedBusiness({
+    config: { templateId: "medium_logistics" },
+    actorEmail: DEFAULT_PLATFORM_OWNER_EMAIL,
+    actorRole: "ADMIN",
+  });
+
+  try {
+    const newModulesRes = await executeQaTestRun({
+      action: "regression",
+      regressionSuites: [
+        "customer_support_channels",
+        "voice_agent",
+        "returns_documents",
+        "tactics_intelligence",
+      ],
+      sandboxId: sandbox.id,
+      actorEmail: DEFAULT_PLATFORM_OWNER_EMAIL,
+      actorRole: "ADMIN",
+    });
+    assert.equal(
+      newModulesRes.execution.status,
+      "PASSED",
+      `New regression modules failed: ${JSON.stringify(
+        newModulesRes.execution.steps.filter((s) => s.status !== "PASSED"),
+      )}`,
+    );
+
+    const fullSiteRes = await executeQaTestRun({
+      action: "full_site_audit",
+      sandboxId: sandbox.id,
+      executionMode: "DETERMINISTIC",
+      actorEmail: DEFAULT_PLATFORM_OWNER_EMAIL,
+      actorRole: "ADMIN",
+    });
+    assert.equal(
+      fullSiteRes.execution.status,
+      "PASSED",
+      `full_site_audit failed: ${JSON.stringify(
+        fullSiteRes.execution.steps.filter((s) => s.status !== "PASSED"),
+      )}`,
+    );
+
+    const state = await loadQaState();
+    const readiness = computeProductionReadiness(state);
+    assert.ok(
+      readiness.testedCount >= 10,
+      `Expected >=10 readiness dimensions tested after full_site_audit, got ${readiness.testedCount}`,
+    );
+    assert.equal(readiness.blockingFailures.length, 0);
+  } finally {
+    await deleteSimulatedBusiness({
+      businessId: sandbox.id,
+      actorEmail: DEFAULT_PLATFORM_OWNER_EMAIL,
+      actorRole: "ADMIN",
+    });
+  }
+});
+
 

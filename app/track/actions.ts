@@ -77,21 +77,18 @@ export async function lookupShipment(
   if (!row) return null;
 
   const delayed = Number(row.open_exceptions) > 0 || row.state === "EXCEPTION";
-  if (delayed && getServerGeminiKey()) {
-    const user = await currentUser();
-    if (user?.orgId) {
-      after(() => {
-        scheduleBackgroundAgent({
-          workflow: "tracking.monitor",
-          orgId: user.orgId,
-          reference: row.reference,
-          actorEmail: user.email,
-          task: `Verify latest transit milestone and delay ETA impact for ${row.reference}.`,
-          workKind: "tracking.delayed_check",
-          cooldownMs: 180_000,
-        });
+  if (delayed && getServerGeminiKey() && user.orgId) {
+    after(() => {
+      scheduleBackgroundAgent({
+        workflow: "tracking.monitor",
+        orgId: user.orgId,
+        reference: row.reference,
+        actorEmail: user.email,
+        task: `Verify latest transit milestone and delay ETA impact for ${row.reference}.`,
+        workKind: "tracking.delayed_check",
+        cooldownMs: 180_000,
       });
-    }
+    });
   }
 
   return {

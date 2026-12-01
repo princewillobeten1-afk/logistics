@@ -84,6 +84,7 @@ export interface QaRunRequest {
     | "database"
     | "browser_ux"
     | "regression"
+    | "full_site_audit"
     | "scenario";
   sandboxId?: string | null;
   scenarioId?: string | null;

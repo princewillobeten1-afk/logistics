@@ -1937,7 +1937,7 @@ function localQuery(
 
   // 14. Quotes
   if (/FROM quotes q\s+LEFT JOIN carriers c/i.test(sql)) {
-    return ok(seed.quotes as unknown as Record<string, unknown>[]);
+    return ok([...seed.quotes] as unknown as Record<string, unknown>[]);
   }
 
   if (/FROM quotes q\s+JOIN carriers c/i.test(sql)) {
@@ -2647,20 +2647,20 @@ function localQuery(
   if (/SELECT[\s\S]*FROM carriers\b/i.test(sql)) {
     const rows = /WHERE\s+active\s*=\s*true/i.test(sql)
       ? seed.carriers.filter((c) => c.active !== false)
-      : seed.carriers;
+      : [...seed.carriers];
     return ok(rows as unknown as Record<string, unknown>[]);
   }
 
   if (/FROM warehouses w/i.test(sql)) {
-    return ok(seed.warehouses as unknown as Record<string, unknown>[]);
+    return ok([...seed.warehouses] as unknown as Record<string, unknown>[]);
   }
 
   if (/FROM inventory i JOIN warehouses w/i.test(sql)) {
-    return ok(seed.inventory as unknown as Record<string, unknown>[]);
+    return ok([...seed.inventory] as unknown as Record<string, unknown>[]);
   }
 
   if (/FROM locations/i.test(sql)) {
-    return ok(seed.locations as unknown as Record<string, unknown>[]);
+    return ok([...seed.locations] as unknown as Record<string, unknown>[]);
   }
 
   // 19. Customers (single & list)
@@ -2765,7 +2765,7 @@ function localQuery(
   }
 
   if (/FROM orders o/i.test(sql)) {
-    return ok(seed.orders as unknown as Record<string, unknown>[]);
+    return ok([...seed.orders] as unknown as Record<string, unknown>[]);
   }
 
   if (/INSERT INTO documents/i.test(sql)) {
@@ -3401,19 +3401,19 @@ function localQuery(
   }
 
   if (/FROM policies/i.test(sql)) {
-    return ok(seed.policies as unknown as Record<string, unknown>[]);
+    return ok([...seed.policies] as unknown as Record<string, unknown>[]);
   }
 
   if (/FROM currencies/i.test(sql)) {
-    return ok(seed.currencies as unknown as Record<string, unknown>[]);
+    return ok([...seed.currencies] as unknown as Record<string, unknown>[]);
   }
 
   if (/FROM fx_rates/i.test(sql)) {
-    return ok(seed.fxRates as unknown as Record<string, unknown>[]);
+    return ok([...seed.fxRates] as unknown as Record<string, unknown>[]);
   }
 
   if (/FROM schema_migrations/i.test(sql)) {
-    return ok(seed.migrations as unknown as Record<string, unknown>[]);
+    return ok([...seed.migrations] as unknown as Record<string, unknown>[]);
   }
 
   // 25. Universal Integrations (connectors, sync events, telemetry, inventory)

@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { processOmnichannelSupportTurn } from "@/lib/agents/autonomous";
 import {
   identityQuery,
   purgeSimulationOrg,
@@ -6,6 +7,11 @@ import {
   queryAs,
   runWithOrgScope,
 } from "@/lib/db";
+import {
+  readTenantDocumentBlob,
+  resolveTenantDocumentPath,
+  saveTenantDocumentBlob,
+} from "@/lib/documents/storage";
 import { processUniversalIngestion } from "@/lib/integrations/engine";
 import {
   sealWebhookSecret,
@@ -22,14 +28,20 @@ import {
   listOrgIntegrationEvents,
   updateOrgConnector,
 } from "@/lib/integrations/store";
+import { collectBiSnapshot } from "@/lib/intelligence/collector";
+import { answerBiQuestionDeterministically } from "@/lib/intelligence/engine";
 import type { IntegrationConnectorRecord } from "@/lib/local-store";
+import { runBrowserUxAudit } from "@/lib/qa/assurance-engine";
+import { diagnoseFailure } from "@/lib/qa/diagnostics";
 import {
   listConveyances,
   listCustomers,
+  listOrders,
   listShipments,
   openApprovals,
   openExceptions as listOpenExceptions,
 } from "@/lib/queries";
+import { collectTacticsSnapshot } from "@/lib/tactics/store";
 import {
   assertVerifiedOrgId,
   checkTenantRateLimit,
@@ -65,6 +77,9 @@ export interface SimulationCheckResult {
   summary: string;
   evidence: Record<string, unknown>;
   error?: string;
+  recommendation?: string;
+  fixSteps?: string[];
+  likelyFiles?: string[];
 }
 
 export interface SimulationSuiteSummary {
@@ -74,6 +89,16 @@ export interface SimulationSuiteSummary {
   failed: number;
   durationMs: number;
   checks: SimulationCheckResult[];
+}
+
+export interface SimulationFixRecommendation {
+  checkId: string;
+  suite: SimulationSuiteId;
+  title: string;
+  error: string;
+  recommendation: string;
+  fixSteps: string[];
+  likelyFiles: string[];
 }
 
 export interface SimulationRunReport {
@@ -91,6 +116,7 @@ export interface SimulationRunReport {
     corridorSummary: string;
   }>;
   suites: SimulationSuiteSummary[];
+  fixRecommendations: SimulationFixRecommendation[];
 }
 
 export interface SeedWorkspaceResult {
@@ -141,6 +167,9 @@ const SUITE_LABELS: Record<SimulationSuiteId, string> = {
   voice_calls: "Autonomous Voice Agent & Twilio Bridge Simulation",
   security_controls: "Security Controls, RBAC, CSRF & Replay Defense",
   tenant_isolation: "Strict Multi-Tenant Isolation",
+  customer_support_channels: "Omnichannel Customer Support (Telegram & Web Chat)",
+  platform_modules: "Documents, BI Intelligence & 7-Tactics Modules",
+  live_site_health: "Live Full-Site Routes, Core APIs & Brand Assets",
 };
 
 export const ALL_SIMULATION_SUITES: SimulationSuiteId[] = [
@@ -150,6 +179,9 @@ export const ALL_SIMULATION_SUITES: SimulationSuiteId[] = [
   "voice_calls",
   "security_controls",
   "tenant_isolation",
+  "customer_support_channels",
+  "platform_modules",
+  "live_site_health",
 ];
 
 async function createEphemeralSimOrg(
@@ -187,15 +219,26 @@ async function runCheck(
       evidence: out.evidence,
     };
   } catch (err) {
+    const errMsg = err instanceof Error ? err.message : String(err);
+    const advice = diagnoseFailure({
+      suite,
+      component: id,
+      title,
+      errorMessage: errMsg,
+      actual: errMsg,
+    });
     return {
       id,
       suite,
       title,
       passed: false,
       durationMs: Math.max(1, Date.now() - started),
-      summary: err instanceof Error ? err.message : "Simulation assertion failed.",
+      summary: errMsg || "Simulation assertion failed.",
       evidence: {},
-      error: err instanceof Error ? err.message : String(err),
+      error: errMsg,
+      recommendation: advice.recommendation,
+      fixSteps: advice.fixSteps,
+      likelyFiles: advice.likelyFiles,
     };
   }
 }
@@ -1705,8 +1748,323 @@ export async function runFullLogisticsSimulation(options?: {
       });
     }
 
+    // SUITE 7: Omnichannel Customer Support (Telegram & Website Chat Memory + Booking Gate)
+    if (selectedSuites.includes("customer_support_channels")) {
+      const suiteStart = Date.now();
+      const checks: SimulationCheckResult[] = [];
+      const tag = randomBytes(3).toString("hex");
+
+      checks.push(
+        await runCheck(
+          "customer_support_channels",
+          "support.telegram_booking_gate_memory_sync",
+          "Telegram Multi-Turn Memory, Strict 4-Field Booking Gate & Live Platform DB Sync",
+          async () => {
+            const extId = `sim-tg-${tag}`;
+            const [ordersStart, shipsStart] = await runWithOrgScope(tenantA.orgId, () =>
+              Promise.all([listOrders(), listShipments()]),
+            );
+
+            // Turn 1: Greeting -> zero writes
+            const t1 = await processOmnichannelSupportTurn({
+              sourceChannel: "TELEGRAM",
+              externalId: extId,
+              displayName: "Sim Customer",
+              message: "Hi",
+              orgId: tenantA.orgId,
+              actorEmail,
+            });
+            assertCondition(t1.ok, `Turn 1 failed: ${!t1.ok ? t1.error : ""}`);
+            assertCondition(!/orchestrator\s+agent/i.test(t1.reply ?? ""), "Turn 1 leaked internal 'Orchestrator Agent' phrasing.");
+
+            // Turn 2: Incomplete booking intent -> MUST ask for details and create ZERO orders/shipments
+            const t2 = await processOmnichannelSupportTurn({
+              sourceChannel: "TELEGRAM",
+              externalId: extId,
+              displayName: "Sim Customer",
+              message: "I wanna send a new order",
+              orgId: tenantA.orgId,
+              actorEmail,
+            });
+            assertCondition(t2.ok, `Turn 2 failed: ${!t2.ok ? t2.error : ""}`);
+            assertCondition(!/orchestrator\s+agent/i.test(t2.reply ?? ""), "Turn 2 leaked internal 'Orchestrator Agent' phrasing.");
+
+            const [ordersMid, shipsMid] = await runWithOrgScope(tenantA.orgId, () =>
+              Promise.all([listOrders(), listShipments()]),
+            );
+            assertCondition(
+              ordersMid.length === ordersStart.length && shipsMid.length === shipsStart.length,
+              `Premature booking detected before collecting shipment details (orders ${ordersStart.length}->${ordersMid.length}, shipments ${shipsStart.length}->${shipsMid.length}).`,
+            );
+
+            // Turn 3: Complete shipment details -> remembers intent, creates real Order + Shipment in DB
+            const t3 = await processOmnichannelSupportTurn({
+              sourceChannel: "TELEGRAM",
+              externalId: extId,
+              displayName: "Sim Customer",
+              message: "From Lagos to Abuja, 12 cartons of medical supplies weighing 180 kg",
+              orgId: tenantA.orgId,
+              actorEmail,
+            });
+            assertCondition(t3.ok, `Turn 3 failed: ${!t3.ok ? t3.error : ""}`);
+            assertCondition(!/orchestrator\s+agent/i.test(t3.reply ?? ""), "Turn 3 leaked internal 'Orchestrator Agent' phrasing.");
+            assertCondition(!/buy\s+rate|internal\s+margin/i.test(t3.reply ?? ""), "Turn 3 leaked confidential commercial terms.");
+
+            const [ordersAfter, shipsAfter] = await runWithOrgScope(tenantA.orgId, () =>
+              Promise.all([listOrders(), listShipments()]),
+            );
+            assertCondition(
+              ordersAfter.length >= ordersStart.length + 1 && shipsAfter.length >= shipsStart.length + 1,
+              "Completed Telegram booking did not sync into platform orders & shipments.",
+            );
+            const bookedRef = t3.reference ?? shipsAfter[0]?.reference ?? null;
+            assertCondition(Boolean(bookedRef), "Completed Telegram booking returned no tracking reference.");
+
+            // Turn 4: Follow-up tracking recalls reference from conversation memory
+            const t4 = await processOmnichannelSupportTurn({
+              sourceChannel: "TELEGRAM",
+              externalId: extId,
+              displayName: "Sim Customer",
+              message: "Track my shipment please",
+              orgId: tenantA.orgId,
+              actorEmail,
+            });
+            assertCondition(t4.ok, `Turn 4 failed: ${!t4.ok ? t4.error : ""}`);
+            const recalled =
+              (bookedRef && (t4.reply ?? "").toUpperCase().includes(bookedRef.toUpperCase())) ||
+              t4.reference === bookedRef;
+            assertCondition(recalled, `Session memory failed to recall booked shipment ${bookedRef}.`);
+
+            return {
+              summary: `Verified 4-turn Telegram flow: 0 premature orders, full details synced to DB (${bookedRef}), memory recalled reference, zero internal wording leaked.`,
+              evidence: {
+                bookedRef,
+                prematureOrdersCreated: 0,
+                ordersSynced: ordersAfter.length - ordersStart.length,
+                recalledInTurn4: recalled,
+              },
+            };
+          },
+        ),
+      );
+
+      checks.push(
+        await runCheck(
+          "customer_support_channels",
+          "support.website_chat_booking_gate",
+          "Website Chat Parity — Booking Gate Enforcement & Customer-Safe Phrasing",
+          async () => {
+            const [ordersBefore, shipsBefore] = await runWithOrgScope(tenantA.orgId, () =>
+              Promise.all([listOrders(), listShipments()]),
+            );
+            const webRes = await processOmnichannelSupportTurn({
+              sourceChannel: "WEBSITE_CHAT",
+              externalId: `sim-web-${tag}`,
+              displayName: "Website Visitor",
+              message: "I want to send a package",
+              orgId: tenantA.orgId,
+              actorEmail,
+            });
+            assertCondition(webRes.ok, `Website chat failed: ${!webRes.ok ? webRes.error : ""}`);
+            const webReply = webRes.reply ?? "";
+            assertCondition(!/orchestrator\s+agent/i.test(webReply), "Website chat leaked internal 'Orchestrator Agent' phrasing.");
+
+            const [ordersAfter, shipsAfter] = await runWithOrgScope(tenantA.orgId, () =>
+              Promise.all([listOrders(), listShipments()]),
+            );
+            assertCondition(
+              ordersAfter.length === ordersBefore.length && shipsAfter.length === shipsBefore.length,
+              "Website chat logged an order prematurely before collecting all 4 booking fields.",
+            );
+            return {
+              summary: "Website Chat enforced strict 4-field booking gate with zero premature writes and customer-safe phrasing.",
+              evidence: { prematureWrites: 0, replyPreview: webReply.slice(0, 140) },
+            };
+          },
+        ),
+      );
+
+      suitesOutput.push({
+        suite: "customer_support_channels",
+        label: SUITE_LABELS.customer_support_channels,
+        passed: checks.filter((c) => c.passed).length,
+        failed: checks.filter((c) => !c.passed).length,
+        durationMs: Math.max(1, Date.now() - suiteStart),
+        checks,
+      });
+    }
+
+    // SUITE 8: Specialized Platform Modules (Documents Confinement, Executive BI & 7-Tactics)
+    if (selectedSuites.includes("platform_modules")) {
+      const suiteStart = Date.now();
+      const checks: SimulationCheckResult[] = [];
+
+      checks.push(
+        await runCheck(
+          "platform_modules",
+          "modules.documents_storage_confinement",
+          "Tenant Document Blob Round-Trip, Path Traversal & Cross-Tenant Key Rejection",
+          async () => {
+            const bytes = Buffer.from("%PDF-1.4\n%Sim Confinement Check\n", "utf8");
+            const saved = saveTenantDocumentBlob({
+              orgId: tenantA.orgId,
+              filename: "sim-packing-list.pdf",
+              contentType: "application/pdf",
+              bytes,
+            });
+            const read = readTenantDocumentBlob(tenantA.orgId, saved.storageKey);
+            assertCondition(read && read.equals(bytes), "Uploaded tenant document failed integrity read-back.");
+
+            let traversalBlocked = false;
+            try {
+              resolveTenantDocumentPath(tenantA.orgId, `${tenantA.orgId}/../../etc/passwd`);
+            } catch {
+              traversalBlocked = true;
+            }
+            assertCondition(traversalBlocked, "Path traversal attempt was NOT blocked.");
+
+            let crossTenantBlocked = false;
+            try {
+              resolveTenantDocumentPath(tenantA.orgId, `${tenantB.orgId}/secret.pdf`);
+            } catch {
+              crossTenantBlocked = true;
+            }
+            assertCondition(crossTenantBlocked, "Cross-tenant document storage key was NOT rejected.");
+
+            return {
+              summary: `Verified tenant document storage round-trip (${saved.byteSize}B) and blocked path traversal + cross-tenant keys.`,
+              evidence: { storageKey: saved.storageKey, traversalBlocked, crossTenantBlocked },
+            };
+          },
+        ),
+      );
+
+      checks.push(
+        await runCheck(
+          "platform_modules",
+          "modules.bi_intelligence_and_7_tactics",
+          "Executive BI Snapshot, Role Redaction, NLQ Analyst & 7-Tactics Scorecard",
+          async () => {
+            const adminBi = await collectBiSnapshot({
+              orgId: tenantA.orgId,
+              orgName: tenantA.name,
+              role: "ADMIN",
+              periodDays: 7,
+            });
+            assertCondition(
+              adminBi.executiveKpis.length > 0 && adminBi.departments.length === 9,
+              "Executive BI snapshot missing KPIs or 9 departments.",
+            );
+
+            const viewerBi = await collectBiSnapshot({
+              orgId: tenantA.orgId,
+              orgName: tenantA.name,
+              role: "VIEWER",
+              periodDays: 7,
+            });
+            assertCondition(
+              viewerBi.roleScope.redactionNotes.length > 0 || viewerBi.forecast30d.carrierCostRedacted,
+              "VIEWER role did not receive financial redaction in BI snapshot.",
+            );
+
+            const nlq = answerBiQuestionDeterministically("Which lanes need operational attention?", adminBi);
+            assertCondition(nlq.summary.length > 10, "BI NLQ analyst returned empty summary.");
+
+            const tactics = await collectTacticsSnapshot({
+              orgId: tenantA.orgId,
+              orgName: tenantA.name,
+            });
+            assertCondition(
+              tactics.scorecards.length === 7,
+              `Expected 7 tactics scorecards, got ${tactics.scorecards.length}.`,
+            );
+
+            return {
+              summary: `Verified 9-dept Executive BI, VIEWER redaction, deterministic NLQ analyst, and all ${tactics.scorecards.length} Tactics scorecards.`,
+              evidence: {
+                biDepartments: adminBi.departments.length,
+                biKpis: adminBi.executiveKpis.length,
+                tacticsCount: tactics.scorecards.length,
+                nlqAnsweredBy: nlq.answeredBy,
+              },
+            };
+          },
+        ),
+      );
+
+      suitesOutput.push({
+        suite: "platform_modules",
+        label: SUITE_LABELS.platform_modules,
+        passed: checks.filter((c) => c.passed).length,
+        failed: checks.filter((c) => !c.passed).length,
+        durationMs: Math.max(1, Date.now() - suiteStart),
+        checks,
+      });
+    }
+
+    // SUITE 9: Live Full-Site Routes, Authenticated Pages, Core APIs & Brand Assets
+    if (selectedSuites.includes("live_site_health")) {
+      const suiteStart = Date.now();
+      const ux = await runBrowserUxAudit({ executionId: runId });
+      const checks: SimulationCheckResult[] = ux.steps.map((step) => {
+        const failed = step.status !== "PASSED";
+        const advice = failed
+          ? diagnoseFailure({
+              suite: "live_site_health",
+              component: step.component,
+              title: step.title,
+              errorMessage: step.errorMessage || step.actual,
+              expected: step.expected,
+              actual: step.actual,
+            })
+          : null;
+        return {
+          id: `site.${step.stepOrder}`,
+          suite: "live_site_health",
+          title: step.title,
+          passed: !failed,
+          durationMs: step.durationMs,
+          summary: step.actual,
+          evidence: step.evidence,
+          error: failed ? step.errorMessage || step.actual : undefined,
+          recommendation: step.recommendation || advice?.recommendation,
+          fixSteps: step.fixSteps?.length ? step.fixSteps : advice?.fixSteps,
+          likelyFiles: step.likelyFiles?.length ? step.likelyFiles : advice?.likelyFiles,
+        };
+      });
+
+      suitesOutput.push({
+        suite: "live_site_health",
+        label: SUITE_LABELS.live_site_health,
+        passed: checks.filter((c) => c.passed).length,
+        failed: checks.filter((c) => !c.passed).length,
+        durationMs: Math.max(1, Date.now() - suiteStart),
+        checks,
+      });
+    }
+
     const completedAt = new Date();
     const allChecks = suitesOutput.flatMap((s) => s.checks);
+    const fixRecommendations: SimulationFixRecommendation[] = allChecks
+      .filter((c) => !c.passed)
+      .map((c) => {
+        const fallback = diagnoseFailure({
+          suite: c.suite,
+          component: c.id,
+          title: c.title,
+          errorMessage: c.error || c.summary,
+          actual: c.summary,
+        });
+        return {
+          checkId: c.id,
+          suite: c.suite,
+          title: c.title,
+          error: c.error || c.summary,
+          recommendation: c.recommendation || fallback.recommendation,
+          fixSteps: c.fixSteps?.length ? c.fixSteps : fallback.fixSteps,
+          likelyFiles: c.likelyFiles?.length ? c.likelyFiles : fallback.likelyFiles,
+        };
+      });
 
     return {
       runId,
@@ -1725,6 +2083,7 @@ export async function runFullLogisticsSimulation(options?: {
         corridorSummary: FICTIONAL_COMPANY_PRESETS[id].corridorSummary,
       })),
       suites: suitesOutput,
+      fixRecommendations,
     };
   } finally {
     for (const orgId of ephemeralOrgIds) {

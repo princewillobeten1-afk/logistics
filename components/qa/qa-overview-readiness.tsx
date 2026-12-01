@@ -44,6 +44,20 @@ export function QaOverviewPanel({
         <div className="qa-verdict-actions">
           <button
             type="button"
+            className="ws-btn ws-btn-primary"
+            disabled={busyAction !== null}
+            onClick={() =>
+              onRunTest(
+                { action: "full_site_audit", sandboxId: activeSandboxId },
+                "Complete Site Production QA Audit (All Pillars)",
+              )
+            }
+          >
+            <Play size={15} aria-hidden="true" />
+            <span>Run Complete Site QA Audit</span>
+          </button>
+          <button
+            type="button"
             className="ws-btn"
             onClick={() => onSelectSection("readiness")}
           >
@@ -236,14 +250,14 @@ export function QaOverviewPanel({
             onClick={() =>
               onRunTest(
                 { action: "regression", sandboxId: activeSandboxId },
-                "Full 15-Module Regression Suite",
+                `Full ${data.catalogs.regressionSuites.length}-Module Regression Suite`,
               )
             }
           >
             <Play size={16} aria-hidden="true" />
             <div>
-              <strong>Run Full Regression Suite</strong>
-              <span>Execute all 15 core logistics & governance modules</span>
+              <strong>Run Full {data.catalogs.regressionSuites.length}-Module Regression Suite</strong>
+              <span>Includes Support Channels, Voice Agent, Docs, BI/Tactics &amp; Live Routes</span>
             </div>
           </button>
         </div>
@@ -347,13 +361,13 @@ export function QaReadinessPanel({
             disabled={busyAction !== null}
             onClick={() =>
               onRunTest(
-                { action: "regression", sandboxId: activeSandboxId },
-                "Full Regression Verification",
+                { action: "full_site_audit", sandboxId: activeSandboxId },
+                "Complete Site Production QA Audit (All 14 Dimensions)",
               )
             }
           >
             <Play size={14} aria-hidden="true" />
-            <span>Run Full Verification</span>
+            <span>Run Full Site Verification</span>
           </button>
         </div>
       </section>
@@ -383,8 +397,15 @@ export function QaReadinessPanel({
               <li key={`${bf.dimension}-${idx}`}>
                 <XCircle size={15} className="qa-text-crit" aria-hidden="true" />
                 <div>
-                  <strong>{bf.dimension}</strong> — {bf.reason}
-                  {bf.bugId ? <span className="qa-mono"> ({bf.bugId})</span> : null}
+                  <div>
+                    <strong>{bf.dimension}</strong> — {bf.reason}
+                    {bf.bugId ? <span className="qa-mono"> ({bf.bugId})</span> : null}
+                  </div>
+                  {bf.recommendation ? (
+                    <div className="qa-muted" style={{ marginTop: "0.2rem" }}>
+                      <strong>Recommended Fix:</strong> {bf.recommendation}
+                    </div>
+                  ) : null}
                 </div>
               </li>
             ))}

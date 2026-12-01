@@ -69,6 +69,8 @@ async function setTelegramContinuityCookie(
 export async function hydrateTelegramFromContinuityCookie(orgId: string): Promise<void> {
   if (!isUsingLocalStore() || !orgId || orgId.startsWith("sim-sandbox-qa-")) return;
   try {
+    const user = await currentUser();
+    if (!user || user.orgId !== orgId) return;
     ensureTelegramPollerRunning();
     const jar = await cookies();
     const raw = jar.get(TELEGRAM_CONTINUITY_COOKIE)?.value;
@@ -350,9 +352,10 @@ export type ChannelRow = {
 /** Never selects `credentials`. The ciphertext has no business leaving the
  *  database, and a query that cannot fetch it cannot leak it. */
 export async function listChannels(): Promise<ChannelRow[]> {
+  const user = await currentUser();
+  if (!user) return [];
   try {
-    const user = await currentUser();
-    if (user?.orgId) {
+    if (user.orgId) {
       await hydrateTelegramFromContinuityCookie(user.orgId);
     }
   } catch {
@@ -368,6 +371,8 @@ export async function listChannels(): Promise<ChannelRow[]> {
 }
 
 export async function pendingChannelWork(): Promise<number> {
+  const user = await currentUser();
+  if (!user) return 0;
   const [row] = await query<{ n: string }>(
     `SELECT count(*)::text AS n FROM work_items
       WHERE kind = 'channels.configure' AND state IN ('PENDING','RUNNING')`,

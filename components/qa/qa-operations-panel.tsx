@@ -9,6 +9,7 @@ import {
   toneClassForStatus,
   type QaPanelSharedProps,
 } from "./qa-client-types";
+import { StepFixRecommendation } from "./qa-assurance-panel";
 
 export function QaOperationsPanel({
   data,
@@ -187,6 +188,7 @@ export function QaOperationsPanel({
                                 <strong>Actual:</strong> {step.actual}
                               </span>
                             </div>
+                            <StepFixRecommendation step={step} />
                             {Object.keys(step.evidence || {}).length > 0 && (
                               <pre className="qa-code-block">
                                 {JSON.stringify(step.evidence, null, 2)}

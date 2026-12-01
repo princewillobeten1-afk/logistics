@@ -6,6 +6,7 @@ import {
   evaluateOrchestratorSuite,
 } from "./ai-eval-engine";
 import {
+  REGRESSION_SUITES,
   runApiIntegrationSuite,
   runBrowserUxAudit,
   runDatabaseIntegrityAudit,
@@ -18,6 +19,7 @@ import {
   createSimulatedBusiness,
   getSandboxLiveCounts,
 } from "./business-engine";
+import { diagnoseFailure } from "./diagnostics";
 import { executeLogisticsOperationScenario } from "./operations-engine";
 import {
   acquireSandboxLock,
@@ -59,6 +61,7 @@ export interface LaunchExecutionInput {
     | "database"
     | "browser_ux"
     | "regression"
+    | "full_site_audit"
     | "scenario";
   sandboxId?: string | null;
   scenarioId?: string | null;
@@ -107,20 +110,23 @@ async function resolveOrProvisionSandbox(
   });
 }
 
-function defaultSuggestionFor(component: string, errorMessage: string): string {
-  if (/tenant|isolation|tamper/i.test(component + errorMessage)) {
-    return "Inspect queryAs/runWithOrgScope org_id predicate enforcement and verify RLS policies on the affected table.";
-  }
-  if (/approval|unauthorized|rbac|department/i.test(component + errorMessage)) {
-    return "Verify role, department, and approval-gate guards in lib/tenant-guard.ts and lib/auth.ts.";
-  }
-  if (/latency|timeout|rate/i.test(component + errorMessage)) {
-    return "Profile database indexes, pool concurrency, and upstream timeout thresholds under load.";
-  }
-  if (/orphan|duplicate|rollback|state/i.test(component + errorMessage)) {
-    return "Check foreign-key references, shipment state-transition guards, and transaction boundaries.";
-  }
-  return `Inspect ${component} execution logs and replay the failed assertion against the isolated sandbox.`;
+function enrichStepDiagnostics(step: TestStepResultRecord): TestStepResultRecord {
+  if (step.status !== "FAILED") return step;
+  if (step.recommendation && step.fixSteps && step.fixSteps.length > 0) return step;
+  const advice = diagnoseFailure({
+    component: step.component,
+    title: step.title,
+    errorMessage: step.errorMessage || step.actual,
+    expected: step.expected,
+    actual: step.actual,
+    evidence: step.evidence,
+  });
+  return {
+    ...step,
+    recommendation: step.recommendation || advice.recommendation,
+    fixSteps: step.fixSteps?.length ? step.fixSteps : advice.fixSteps,
+    likelyFiles: step.likelyFiles?.length ? step.likelyFiles : advice.likelyFiles,
+  };
 }
 
 function mapActionToMeta(input: LaunchExecutionInput): {
@@ -202,9 +208,16 @@ function mapActionToMeta(input: LaunchExecutionInput): {
       };
     case "regression":
       return {
-        title: `Regression Suite (${input.regressionSuites?.length || 15} modules)`,
+        title: `Regression Suite (${input.regressionSuites?.length || REGRESSION_SUITES.length} modules)`,
         category: "REGRESSION",
         suiteKey: "regression:suite",
+        needsSandbox: true,
+      };
+    case "full_site_audit":
+      return {
+        title: "Full-Site Production QA Audit (All Core Pillars & 20 Modules)",
+        category: "REGRESSION",
+        suiteKey: "full_site_audit",
         needsSandbox: true,
       };
     case "scenario":
@@ -253,10 +266,147 @@ export async function executeQaTestRun(
       input.loadProfileId = (arg as LoadTestProfileId) || "normal";
     } else if (prefix === "browser") {
       input.action = "browser_ux";
+    } else if (prefix === "regression") {
+      input.action = "regression";
+      if (arg && arg !== "suite") {
+        input.regressionSuites = [arg as RegressionSuiteId];
+      }
     } else {
       input.action = "operations";
       input.operationScenarioId = "scenario_a_delivery";
     }
+  }
+
+  // Handle full_site_audit by orchestrating every core pillar sequentially so ALL
+  // 14 Production Readiness dimensions record fresh verified evidence in one click.
+  if (input.action === "full_site_audit") {
+    const startMs = Date.now();
+    const sandbox = await resolveOrProvisionSandbox(
+      input.sandboxId,
+      input.actorEmail,
+      input.actorRole,
+      input.origin,
+    );
+    const pillarPlans: Array<{ label: string; req: LaunchExecutionInput }> = [
+      {
+        label: "Logistics Operations (Scenario A)",
+        req: { ...input, action: "operations", operationScenarioId: "scenario_a_delivery", sandboxId: sandbox.id },
+      },
+      {
+        label: "AI Specialist Agent Evaluation",
+        req: { ...input, action: "ai_agent", agentId: "shipment-management", sandboxId: sandbox.id },
+      },
+      {
+        label: "AI Orchestrator Stress Suite",
+        req: { ...input, action: "ai_orchestrator", sandboxId: sandbox.id },
+      },
+      {
+        label: "API Integrations, HMAC & SSRF",
+        req: { ...input, action: "api_integration", provider: "carrier-gateway", sandboxId: sandbox.id },
+      },
+      {
+        label: "Workflow Multi-Event Concurrency",
+        req: { ...input, action: "workflow", workflowTriggerId: "simultaneous_multi_event", sandboxId: sandbox.id },
+      },
+      {
+        label: "Security & Multi-Tenant Isolation",
+        req: { ...input, action: "security", sandboxId: sandbox.id },
+      },
+      {
+        label: "Database Integrity & Rollback",
+        req: { ...input, action: "database", sandboxId: sandbox.id },
+      },
+      {
+        label: "Performance & Load Benchmark",
+        req: { ...input, action: "performance", loadProfileId: "normal", sandboxId: sandbox.id },
+      },
+      {
+        label: "Full-Site Browser, Routes & APIs",
+        req: { ...input, action: "browser_ux", sandboxId: sandbox.id },
+      },
+      {
+        label: `Full Regression (${REGRESSION_SUITES.length} Modules inc. Support, Voice, Docs & BI)`,
+        req: {
+          ...input,
+          action: "regression",
+          regressionSuites: REGRESSION_SUITES.filter((s) => s.id !== "full_site_routes_apis").map((s) => s.id),
+          sandboxId: sandbox.id,
+        },
+      },
+    ];
+
+    const summaryExecutionId = `run-${randomUUID().slice(0, 8)}`;
+    const startedAt = new Date().toISOString();
+    const summarySteps: TestStepResultRecord[] = [];
+    const allFiledBugs: BugReportRecord[] = [];
+    let order = 1;
+
+    for (const pillar of pillarPlans) {
+      const sub = await executeQaTestRun({
+        ...pillar.req,
+        triggerType: "REGRESSION",
+        retestBugId: null,
+        scenarioId: null,
+      });
+      allFiledBugs.push(...sub.filedBugs);
+      const firstFail = sub.execution.steps.find((s) => s.status === "FAILED");
+      summarySteps.push(
+        enrichStepDiagnostics({
+          id: `step-${randomUUID().slice(0, 8)}`,
+          executionId: summaryExecutionId,
+          stepOrder: order++,
+          component: pillar.label,
+          title: sub.execution.title,
+          status: sub.execution.status === "PASSED" ? "PASSED" : "FAILED",
+          durationMs: sub.execution.durationMs,
+          expected: `All assertions in ${pillar.label} pass cleanly`,
+          actual: firstFail ? `${firstFail.title}: ${firstFail.actual}` : sub.execution.summary,
+          severityOnFail: firstFail?.severityOnFail ?? "HIGH",
+          evidence: {
+            pillarExecutionId: sub.execution.id,
+            passedSteps: sub.execution.passedSteps,
+            totalSteps: sub.execution.totalSteps,
+          },
+          logs: firstFail?.logs ?? [],
+          errorMessage: firstFail?.errorMessage ?? (sub.execution.status === "PASSED" ? null : sub.execution.summary),
+          recommendation: firstFail?.recommendation,
+          fixSteps: firstFail?.fixSteps,
+          likelyFiles: firstFail?.likelyFiles,
+        }),
+      );
+    }
+
+    const passedSteps = summarySteps.filter((s) => s.status === "PASSED").length;
+    const failedSteps = summarySteps.filter((s) => s.status === "FAILED").length;
+    const completedAt = new Date().toISOString();
+    const summaryExecution: TestExecutionRecord = {
+      id: summaryExecutionId,
+      title: `Full-Site Production QA Audit (${pillarPlans.length} Core Pillars)`,
+      category: "REGRESSION",
+      suiteKey: "full_site_audit",
+      scenarioId: null,
+      sandboxId: sandbox.id,
+      sandboxOrgId: sandbox.orgId,
+      sandboxName: sandbox.config.businessName,
+      status: failedSteps > 0 ? "FAILED" : "PASSED",
+      executionMode: input.executionMode ?? "DETERMINISTIC",
+      triggeredBy: input.actorEmail,
+      triggerType: "REGRESSION",
+      environment: process.env.DATABASE_URL ? "PostgreSQL Isolated Sandbox" : "Local Isolated Sandbox",
+      configSnapshot: { action: "full_site_audit", pillars: pillarPlans.map((p) => p.label) },
+      startedAt,
+      completedAt,
+      durationMs: Math.max(1, Date.now() - startMs),
+      totalSteps: summarySteps.length,
+      passedSteps,
+      failedSteps,
+      blockedSteps: 0,
+      summary: `Full-Site Production QA Audit completed across ${pillarPlans.length} core pillars (${passedSteps}/${summarySteps.length} passed, ${allFiledBugs.length} bug(s) filed).`,
+      metrics: { pillarsRun: pillarPlans.length, passedPillars: passedSteps, failedPillars: failedSteps },
+      steps: summarySteps,
+    };
+    await saveExecutionRecord(summaryExecution);
+    return { execution: summaryExecution, filedBugs: allFiledBugs };
   }
 
   const meta = mapActionToMeta(input);
@@ -408,18 +558,19 @@ export async function executeQaTestRun(
         throw new Error(`Unsupported QA execution action: ${input.action}`);
     }
 
+    const enrichedSteps = result.steps.map(enrichStepDiagnostics);
     const cancelled = isExecutionCancelRequested(executionId);
-    const passedSteps = result.steps.filter((s) => s.status === "PASSED").length;
-    const failedSteps = result.steps.filter((s) => s.status === "FAILED").length;
-    const blockedSteps = result.steps.filter((s) => s.status === "BLOCKED").length;
+    const passedSteps = enrichedSteps.filter((s) => s.status === "PASSED").length;
+    const failedSteps = enrichedSteps.filter((s) => s.status === "FAILED").length;
+    const blockedSteps = enrichedSteps.filter((s) => s.status === "BLOCKED").length;
 
-    execution.steps = result.steps;
-    execution.totalSteps = result.steps.length;
+    execution.steps = enrichedSteps;
+    execution.totalSteps = enrichedSteps.length;
     execution.passedSteps = passedSteps;
     execution.failedSteps = failedSteps;
     execution.blockedSteps = blockedSteps;
     execution.metrics = result.metrics;
-    execution.summary = cancelled ? `Execution cancelled safely after ${result.steps.length} step(s).` : result.summary;
+    execution.summary = cancelled ? `Execution cancelled safely after ${enrichedSteps.length} step(s).` : result.summary;
     execution.status = cancelled
       ? "CANCELLED"
       : failedSteps > 0
@@ -454,9 +605,17 @@ export async function executeQaTestRun(
       });
     }
 
-    // Auto-file Bug Reports for every failed assertion
+    // Auto-file Bug Reports for every failed assertion with concrete fix recommendations
     for (const step of execution.steps.filter((s) => s.status === "FAILED")) {
       const severity: BugSeverity = step.severityOnFail ?? "HIGH";
+      const advice = diagnoseFailure({
+        component: step.component,
+        title: step.title,
+        errorMessage: step.errorMessage || step.actual,
+        expected: step.expected,
+        actual: step.actual,
+        evidence: step.evidence,
+      });
       const bug: BugReportRecord = {
         id: `bug-${randomUUID().slice(0, 8)}`,
         executionId: execution.id,
@@ -475,7 +634,9 @@ export async function executeQaTestRun(
         severity,
         status: "NEW",
         environment: execution.environment,
-        suggestedInvestigation: defaultSuggestionFor(step.component, step.errorMessage || step.actual),
+        suggestedInvestigation: step.recommendation || advice.recommendation,
+        remediationSteps: step.fixSteps?.length ? step.fixSteps : advice.fixSteps,
+        likelyFiles: step.likelyFiles?.length ? step.likelyFiles : advice.likelyFiles,
         retestSuiteKey: execution.suiteKey,
         retestParams: execution.configSnapshot,
         verifiedRetestExecutionId: null,
@@ -523,6 +684,13 @@ export async function executeQaTestRun(
     execution.failedSteps = Math.max(1, execution.failedSteps);
     await saveExecutionRecord(execution);
 
+    const advice = diagnoseFailure({
+      component: execution.title,
+      title: `Execution Error: ${execution.title}`,
+      errorMessage: errMsg,
+      expected: "Test suite completes without uncaught exception",
+      actual: errMsg,
+    });
     const bug: BugReportRecord = {
       id: `bug-${randomUUID().slice(0, 8)}`,
       executionId: execution.id,
@@ -541,7 +709,9 @@ export async function executeQaTestRun(
       severity: "HIGH",
       status: "NEW",
       environment: execution.environment,
-      suggestedInvestigation: defaultSuggestionFor(execution.title, errMsg),
+      suggestedInvestigation: advice.recommendation,
+      remediationSteps: advice.fixSteps,
+      likelyFiles: advice.likelyFiles,
       retestSuiteKey: execution.suiteKey,
       retestParams: execution.configSnapshot,
       verifiedRetestExecutionId: null,

@@ -8,15 +8,48 @@ import {
   MonitorCheck,
   Play,
   ShieldAlert,
+  Wrench,
   XCircle,
 } from "lucide-react";
-import type { LoadTestProfileId, TestExecutionRecord } from "@/lib/qa/types";
+import type { LoadTestProfileId, TestExecutionRecord, TestStepResultRecord } from "@/lib/qa/types";
 import {
   formatMs,
   formatShortTime,
   toneClassForStatus,
   type QaPanelSharedProps,
 } from "./qa-client-types";
+
+export function StepFixRecommendation({ step }: { step: TestStepResultRecord }) {
+  if (step.status !== "FAILED") return null;
+  if (!step.recommendation && (!step.fixSteps || step.fixSteps.length === 0)) return null;
+
+  return (
+    <div className="qa-notice-row qa-notice-crit" style={{ marginTop: "0.5rem" }}>
+      <div style={{ display: "flex", alignItems: "flex-start", gap: "0.5rem" }}>
+        <Wrench size={14} className="qa-text-crit" aria-hidden="true" style={{ marginTop: "0.2rem", flexShrink: 0 }} />
+        <div style={{ display: "grid", gap: "0.35rem", width: "100%" }}>
+          {step.recommendation && (
+            <div>
+              <strong>Recommended Fix:</strong> {step.recommendation}
+            </div>
+          )}
+          {step.fixSteps && step.fixSteps.length > 0 && (
+            <ol style={{ margin: 0, paddingLeft: "1.2rem", display: "grid", gap: "0.2rem" }}>
+              {step.fixSteps.map((fs, i) => (
+                <li key={i}>{fs}</li>
+              ))}
+            </ol>
+          )}
+          {step.likelyFiles && step.likelyFiles.length > 0 && (
+            <div className="qa-cell-sub qa-mono">
+              <strong>Inspect files:</strong> {step.likelyFiles.join(", ")}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function StepEvidenceBlock({ run }: { run: TestExecutionRecord | null }) {
   if (!run) {
@@ -65,6 +98,7 @@ function StepEvidenceBlock({ run }: { run: TestExecutionRecord | null }) {
                 <strong>Actual:</strong> {step.actual}
               </span>
             </div>
+            <StepFixRecommendation step={step} />
             {Object.keys(step.evidence || {}).length > 0 && (
               <pre className="qa-code-block">{JSON.stringify(step.evidence, null, 2)}</pre>
             )}
@@ -307,9 +341,9 @@ export function QaBrowserUxPanel({
       <section className="qa-panel">
         <div className="qa-panel-head">
           <div>
-            <h3>Browser, Route Availability &amp; User Experience Verification</h3>
+            <h3>Full-Site Browser, Authenticated Routes, APIs &amp; Assets Audit</h3>
             <p className="qa-muted">
-              Verifies core application routes, auth gating on protected pages, semantic accessibility markers, and responsive layout readiness across desktop and mobile viewports.
+              Verifies public pages, unauthenticated redirects, all 26 authenticated workspace pages, 13 core GET APIs, Platform Owner 403 boundaries, and static brand logo/hero assets using an ephemeral auto-purged sandbox user.
             </p>
           </div>
           <button
@@ -317,11 +351,11 @@ export function QaBrowserUxPanel({
             className="ws-btn ws-btn-primary"
             disabled={busyAction !== null}
             onClick={() =>
-              onRunTest({ action: "browser_ux" }, "Browser & UX Route Verification")
+              onRunTest({ action: "browser_ux" }, "Full-Site Browser, Routes & APIs Audit")
             }
           >
             <MonitorCheck size={14} aria-hidden="true" />
-            <span>Run Browser &amp; UX Verification</span>
+            <span>Run Full-Site Browser Audit</span>
           </button>
         </div>
 

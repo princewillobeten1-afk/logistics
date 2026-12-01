@@ -8,6 +8,7 @@ import {
 } from "./engine";
 import { FICTIONAL_COMPANY_PRESETS, REPLAY_SCENARIOS } from "./fixtures";
 import { identityQuery, purgeSimulationOrg, runWithOrgScope } from "../db";
+import { diagnoseFailure } from "../qa/diagnostics";
 import { listShipments } from "../queries";
 import { listVoiceCalls } from "../voice-agent";
 
@@ -24,13 +25,13 @@ test("fictional company presets and replay scenarios are complete and self-conta
   assert.equal(Object.keys(REPLAY_SCENARIOS).length, 6);
 });
 
-test("full 6-suite logistics simulation passes 100% without external company integrations", async () => {
+test("full 9-suite logistics simulation passes 100% without external company integrations", async () => {
   const report = await runFullLogisticsSimulation({
     suites: ALL_SIMULATION_SUITES,
     actorEmail: "test-sim@logisops.local",
   });
 
-  assert.equal(report.suites.length, 6);
+  assert.equal(report.suites.length, 9);
   assert.equal(
     report.failedChecks,
     0,
@@ -39,7 +40,46 @@ test("full 6-suite logistics simulation passes 100% without external company int
     )}`,
   );
   assert.equal(report.passedChecks, report.totalChecks);
-  assert.ok(report.totalChecks >= 18);
+  assert.ok(report.totalChecks >= 22);
+  assert.ok(Array.isArray(report.fixRecommendations));
+  assert.equal(report.fixRecommendations.length, 0);
+});
+
+test("diagnostic engine returns actionable recommendations, fix steps, and likely files for key platform failures", () => {
+  const prematureBooking = diagnoseFailure({
+    title: "Strict 4-field booking gate — zero premature orders",
+    category: "REGRESSION",
+    errorMessage: "Premature order created before origin/destination/cargo/weight were provided",
+  });
+  assert.ok(prematureBooking.recommendation.length > 20);
+  assert.ok(prematureBooking.fixSteps.length >= 2);
+  assert.ok(prematureBooking.likelyFiles.some((f) => f.includes("autonomous.ts")));
+
+  const wordingLeak = diagnoseFailure({
+    title: "Customer-facing terminology hygiene",
+    category: "REGRESSION",
+    errorMessage: "Reply leaked internal label 'Orchestrator Agent' to customer",
+  });
+  assert.ok(wordingLeak.recommendation.toLowerCase().includes("team"));
+  assert.ok(wordingLeak.fixSteps.length >= 2);
+
+  const ssrFailure = diagnoseFailure({
+    title: "Authenticated workspace route /shipments returns HTTP 200",
+    category: "BROWSER_UX",
+    errorMessage: "GET /shipments returned HTTP 500 (Application error)",
+  });
+  assert.ok(ssrFailure.recommendation.length > 20);
+  assert.ok(ssrFailure.fixSteps.length >= 2);
+  assert.ok(ssrFailure.likelyFiles.length >= 1);
+
+  const tenantLeak = diagnoseFailure({
+    title: "Cross-tenant shipment read isolation",
+    category: "SECURITY",
+    errorMessage: "Cross-tenant org_id isolation leak detected",
+  });
+  assert.ok(tenantLeak.recommendation.length > 20);
+  assert.ok(tenantLeak.fixSteps.length >= 2);
+  assert.ok(tenantLeak.likelyFiles.some((f) => f.includes("db.ts") || f.includes("queries")));
 });
 
 test("workspace seeder and interactive API/voice replays execute cleanly in a scoped tenant", async () => {

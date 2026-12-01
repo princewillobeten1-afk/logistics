@@ -29,7 +29,9 @@ import {
   formatShortTime,
   toneClassForStatus,
   type QaPanelSharedProps,
+  type QaRunRequest,
 } from "./qa-client-types";
+import { StepFixRecommendation } from "./qa-assurance-panel";
 
 export function QaRegressionPanel({
   data,
@@ -70,9 +72,9 @@ export function QaRegressionPanel({
       <section className="qa-panel">
         <div className="qa-panel-head">
           <div>
-            <h3>Automated 15-Module Regression Suite</h3>
+            <h3>Automated {data.catalogs.regressionSuites.length}-Module Regression Suite</h3>
             <p className="qa-muted">
-              Select specific core LogisOps modules or execute the full 15-module regression sweep. Compares against the previous regression run to highlight newly introduced regressions.
+              Select specific core LogisOps modules or execute the full {data.catalogs.regressionSuites.length}-module regression sweep (including Telegram/Web Chat Support, Voice Agent, Documents, BI &amp; 7-Tactics, and Full-Site Routes). Compares against the previous run to highlight newly introduced regressions.
             </p>
           </div>
           <div className="qa-toolbar-group">
@@ -81,7 +83,7 @@ export function QaRegressionPanel({
               className="ws-btn"
               onClick={() => setSelected(data.catalogs.regressionSuites.map((s) => s.id))}
             >
-              Select All 15
+              Select All {data.catalogs.regressionSuites.length}
             </button>
             <button
               type="button"
@@ -154,7 +156,10 @@ export function QaRegressionPanel({
                       </td>
                       <td className="qa-mono">{prev ?? "—"}</td>
                       <td className="qa-num">{formatMs(st.durationMs)}</td>
-                      <td>{st.actual}</td>
+                      <td>
+                        <div>{st.actual}</div>
+                        <StepFixRecommendation step={st} />
+                      </td>
                     </tr>
                   );
                 })}
@@ -183,7 +188,11 @@ const ACTION_OPTIONS = [
   { value: "security:full_audit", label: "Security — 14-Entity Tenant Isolation" },
   { value: "performance:normal", label: "Performance — Normal Load Profile" },
   { value: "database:full_integrity", label: "Database — Integrity & Rollback" },
-  { value: "browser:ux_audit", label: "Browser — UX Route Verification" },
+  { value: "browser:ux_audit", label: "Browser — Full-Site Routes, APIs & Assets" },
+  { value: "regression:customer_support_channels", label: "Customer Support — Telegram & Web Chat Memory + Booking Gate" },
+  { value: "regression:voice_agent", label: "Voice Agent — Policy Gates, Twilio HMAC & Privacy" },
+  { value: "regression:returns_documents", label: "Documents — Tenant Storage & Path Traversal Guard" },
+  { value: "regression:tactics_intelligence", label: "BI Intelligence & 7-Tactics Engine" },
 ];
 
 export function QaScenariosPanel({
@@ -619,17 +628,15 @@ export function QaHistoryPanel({
                           onClick={() =>
                             onRunTest(
                               {
-                                action: (cfg.action as QaPanelSharedProps["onRunTest"] extends never
-                                  ? never
-                                  : never) || (cfg.action as "operations") || "operations",
+                                action: (cfg.action as QaRunRequest["action"]) || "operations",
                                 sandboxId: run.sandboxId,
                                 scenarioId: run.scenarioId,
-                                operationScenarioId: cfg.operationScenarioId as never,
-                                agentId: cfg.agentId as never,
+                                operationScenarioId: cfg.operationScenarioId as QaRunRequest["operationScenarioId"],
+                                agentId: cfg.agentId as QaRunRequest["agentId"],
                                 provider: cfg.provider as string | undefined,
-                                workflowTriggerId: cfg.workflowTriggerId as never,
-                                loadProfileId: cfg.loadProfileId as never,
-                                regressionSuites: cfg.regressionSuites as never,
+                                workflowTriggerId: cfg.workflowTriggerId as QaRunRequest["workflowTriggerId"],
+                                loadProfileId: cfg.loadProfileId as QaRunRequest["loadProfileId"],
+                                regressionSuites: cfg.regressionSuites as QaRunRequest["regressionSuites"],
                                 executionMode: run.executionMode,
                               },
                               `Retry — ${run.title}`,
@@ -673,6 +680,7 @@ export function QaHistoryPanel({
                                 <strong>Actual:</strong> {step.actual}
                               </span>
                             </div>
+                            <StepFixRecommendation step={step} />
                           </li>
                         ))}
                       </ol>
@@ -880,9 +888,27 @@ export function QaBugsPanel({
                       <dd>{bug.actualResult}</dd>
                     </div>
                     <div>
-                      <dt>Suggested Investigation</dt>
+                      <dt>Recommended Fix</dt>
                       <dd>{bug.suggestedInvestigation}</dd>
                     </div>
+                    {bug.remediationSteps && bug.remediationSteps.length > 0 && (
+                      <div>
+                        <dt>Step-by-Step Fix Checklist</dt>
+                        <dd>
+                          <ol style={{ margin: 0, paddingLeft: "1.2rem", display: "grid", gap: "0.25rem" }}>
+                            {bug.remediationSteps.map((stepText, i) => (
+                              <li key={i}>{stepText}</li>
+                            ))}
+                          </ol>
+                        </dd>
+                      </div>
+                    )}
+                    {bug.likelyFiles && bug.likelyFiles.length > 0 && (
+                      <div>
+                        <dt>Likely Files to Inspect</dt>
+                        <dd className="qa-mono">{bug.likelyFiles.join(", ")}</dd>
+                      </div>
+                    )}
                     {bug.verifiedRetestExecutionId && (
                       <div>
                         <dt>Verified Retest</dt>
