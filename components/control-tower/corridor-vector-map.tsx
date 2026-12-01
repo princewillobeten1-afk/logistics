@@ -223,37 +223,48 @@ export function CorridorVectorMap({
           ))}
         </g>
 
-        {/* Network Hubs */}
-        {hubs.map((hub) => {
-          const hx = projectLon(hub.lon);
-          const hy = projectLat(hub.lat);
-          const isOrigin =
-            hub.city?.toLowerCase() === originCity.toLowerCase();
-          const isDest =
-            hub.city?.toLowerCase() === destinationCity.toLowerCase();
-          const isEndpoint = isOrigin || isDest;
-          return (
-            <g key={hub.id}>
-              <circle
-                cx={hx}
-                cy={hy}
-                r={round2(isEndpoint ? scaleStroke * 3.8 : scaleStroke * 2.1)}
-                className={isEndpoint ? "ct-hub-active" : "ct-hub-dot"}
-              />
-              {framing === "REGIONAL" && isEndpoint ? (
-                <text
-                  x={hx}
-                  y={round2(isDest && hy < oPt.y ? hy - scaleStroke * 8 : hy + scaleStroke * 13)}
-                  textAnchor="middle"
-                  fontSize={round2(scaleStroke * 8.5)}
-                  className="ct-hub-label"
-                >
-                  {hub.code?.slice(0, 3) ?? hub.city?.slice(0, 3).toUpperCase()}
-                </text>
-              ) : null}
-            </g>
-          );
-        })}
+        {/* Network Hubs (deduplicated endpoint labels so multi-warehouse cities never stack text) */}
+        {(() => {
+          const renderedEndpointCities = new Set<string>();
+          return hubs.map((hub) => {
+            const hx = projectLon(hub.lon);
+            const hy = projectLat(hub.lat);
+            const cityKey = (hub.city ?? hub.code ?? hub.id).toLowerCase();
+            const isOrigin =
+              hub.city?.toLowerCase() === originCity.toLowerCase();
+            const isDest =
+              hub.city?.toLowerCase() === destinationCity.toLowerCase();
+            const isEndpoint = isOrigin || isDest;
+            const showEndpointLabel =
+              framing === "REGIONAL" &&
+              isEndpoint &&
+              !renderedEndpointCities.has(cityKey);
+            if (showEndpointLabel) {
+              renderedEndpointCities.add(cityKey);
+            }
+            return (
+              <g key={hub.id}>
+                <circle
+                  cx={hx}
+                  cy={hy}
+                  r={round2(isEndpoint ? scaleStroke * 3.8 : scaleStroke * 2.1)}
+                  className={isEndpoint ? "ct-hub-active" : "ct-hub-dot"}
+                />
+                {showEndpointLabel ? (
+                  <text
+                    x={hx}
+                    y={round2(isDest && hy < oPt.y ? hy - scaleStroke * 9 : hy + scaleStroke * 13.5)}
+                    textAnchor="middle"
+                    fontSize={round2(scaleStroke * 8.2)}
+                    className="ct-hub-label"
+                  >
+                    {hub.code?.slice(0, 3) ?? hub.city?.slice(0, 3).toUpperCase()}
+                  </text>
+                ) : null}
+              </g>
+            );
+          });
+        })()}
 
         {/* Dashed curved corridor path */}
         <path

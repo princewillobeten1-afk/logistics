@@ -486,7 +486,7 @@ export function HeroWorkflowShowcase() {
                         />
                         <text
                           x={activeCorridor.stormCenter.x}
-                          y={activeCorridor.stormCenter.y + 42}
+                          y={activeCorridor.stormCenter.y + 48}
                           textAnchor="middle"
                           fill="#fbbf24"
                           fontSize="10"
@@ -553,10 +553,24 @@ export function HeroWorkflowShowcase() {
                           stroke="#0a0e0e"
                           strokeWidth="2"
                         />
-                        <text x="0" y="-14" textAnchor="middle" fill="#f4f5f3" fontSize="10.5" fontWeight="600">
+                        <text
+                          x="0"
+                          y={weatherRouting ? -15 : -28}
+                          textAnchor="middle"
+                          fill="#f4f5f3"
+                          fontSize="10.5"
+                          fontWeight="600"
+                        >
                           {activeHub.name}
                         </text>
-                        <text x="0" y="20" textAnchor="middle" fill={weatherRouting ? "#2dd4bf" : "#fbbf24"} fontSize="9.5" fontWeight="600">
+                        <text
+                          x="0"
+                          y={weatherRouting ? 20 : -15}
+                          textAnchor="middle"
+                          fill={weatherRouting ? "#2dd4bf" : "#fbbf24"}
+                          fontSize="9.5"
+                          fontWeight="600"
+                        >
                           {activeHub.coords}
                         </text>
                       </motion.g>

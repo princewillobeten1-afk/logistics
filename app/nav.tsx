@@ -149,10 +149,10 @@ function BrandEmblem() {
   return (
     <span className="brand-mark brand-mark-logo" aria-hidden="true">
       <Image
-        src="/images/landing/logisops-logo.jpg"
-        alt=""
-        width={28}
-        height={28}
+        src="/assets/aistudio/CF109B98-EA50-453C-9C0A-55C737153CD4_355067db.png"
+        alt="LogisOps"
+        width={38}
+        height={32}
         className="brand-mark-img"
         referrerPolicy="no-referrer"
       />

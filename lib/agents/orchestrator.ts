@@ -183,8 +183,10 @@ const SUPPORT_REPLY_SCHEMA: Schema = {
         cargoDescription: { type: Type.STRING, nullable: true },
         weightKg: { type: Type.NUMBER, nullable: true },
         quantity: { type: Type.NUMBER, nullable: true },
+        preferredMode: { type: Type.STRING, nullable: true },
         deadlineIso: { type: Type.STRING, nullable: true },
         customerName: { type: Type.STRING, nullable: true },
+        receiverName: { type: Type.STRING, nullable: true },
         hazmat: { type: Type.BOOLEAN, nullable: true },
         reefer: { type: Type.BOOLEAN, nullable: true },
         missingFields: {
@@ -594,8 +596,10 @@ export interface SupportAutonomousHandoff {
   cargoDescription: string | null;
   weightKg: number | null;
   quantity: number | null;
+  preferredMode: string | null;
   deadlineIso: string | null;
   customerName: string | null;
+  receiverName: string | null;
   hazmat: boolean;
   reefer: boolean;
   missingFields: string[];
@@ -608,6 +612,7 @@ export async function runCustomerSupportWithGemini({
   history,
   sourceChannel = "WEBSITE_CHAT",
   draftContext,
+  contactDisplayName,
 }: {
   reference?: string | null;
   shipmentId: string | null;
@@ -615,6 +620,7 @@ export async function runCustomerSupportWithGemini({
   history: Array<{ role: string; text: string }>;
   sourceChannel?: string;
   draftContext?: Record<string, unknown> | null;
+  contactDisplayName?: string | null;
 }): Promise<{
   reply: string;
   shouldEscalate: boolean;
@@ -633,8 +639,17 @@ export async function runCustomerSupportWithGemini({
         shipment: (snapshot.focusShipment as Record<string, unknown>).shipment,
       }
     : null;
+  const cleanCustomerName =
+    contactDisplayName &&
+    !/^(Customer|Telegram\s+\d+|WhatsApp\s+\d+|Widget\s+|hub-sandbox|portal:)/i.test(
+      contactDisplayName.trim(),
+    )
+      ? contactDisplayName.trim()
+      : null;
+
   const compactCustomerContext = {
     sourceChannel,
+    customerDisplayName: cleanCustomerName,
     inProgressBookingDraft: draftContext ?? null,
     focusShipment: safeFocus,
     customerSafeShipments: Array.isArray(snapshot.customerSafeShipments)
@@ -651,18 +666,29 @@ export async function runCustomerSupportWithGemini({
   }>({
     thinkingDepth: "LOW",
     systemInstruction: [
-      "You are the AI Customer Support Agent for a logistics operations platform, operating across Website Chat, WhatsApp, Telegram, and Email.",
-      "SECURITY ALLOWLIST RULE: You may only share shipment status, route cities, promised deadline, projected arrival, carrier name/code, and cargo summary.",
-      "NEVER disclose carrier buy rates, quotes, scoring weights, profit margins, internal policy rationales, or internal specialist agent names.",
-      "If the customer is lodging a complaint, reporting damaged/lost cargo, requesting a refund/claim, or asking for a human agent, set shouldEscalate=true with a clear escalationReason.",
-      "If the customer wants to book a new shipment or order cargo, extract originCity, destinationCity, cargoDescription, weightKg, quantity, deadlineIso, customerName, hazmat, reefer into autonomousHandoff. If both originCity and destinationCity are known, confirm in reply that the operations team has started processing their order/shipment immediately. If origin or destination is still missing, list missingFields and politely ask for them.",
-      "For ALL operational requests (booking/order, route/planning change, reschedule, delay/exception report, customs/documents, billing/invoice, or status follow-up), populate autonomousHandoff accurately with shouldDispatch=true so our backend Autonomous Agent initiates work immediately.",
+      "You are a warm, sharp, conversational AI Customer Support Assistant for a logistics company, chatting with customers on Website Chat, WhatsApp, Telegram, and Email.",
+      "CONVERSATIONAL STYLE & MEMORY:",
+      "- Speak naturally like a knowledgeable human logistics coordinator — friendly, empathetic, and responsive to the flow of conversation.",
+      "- NEVER mention internal system names like 'Orchestrator Agent', 'Orchestration Agent', 'Autonomous Agent', or 'Specialist Agent' to the customer. Always say 'our team' or 'our operations team'.",
+      "- Use recentTurns and inProgressBookingDraft as your active conversation memory. Remember the customer's name, cargo details, cities, weight, transport mode, and preferences from earlier messages without asking them to repeat anything they already told you.",
+      "- When the customer answers a follow-up question (e.g. giving a city name, cargo description, or weight), combine their new answer with inProgressBookingDraft and recentTurns into autonomousHandoff.",
+      "BOOKING & DETAILS COLLECTION RULES:",
+      "- Whenever a customer wants to send or book a new order/shipment, you MUST collect ALL of these required details before the booking can be logged in the system: (1) pickup/origin city (originCity), (2) delivery/destination city (destinationCity), (3) what items/cargo they are sending (cargoDescription), and (4) the weight or quantity (weightKg or quantity).",
+      "- NEVER set originCity, destinationCity, or cargoDescription to placeholder phrases like 'needed', 'missing', 'new order', 'unknown', or 'cities are needed'. If a field has not been provided by the customer yet, set it to null in autonomousHandoff and list its name in autonomousHandoff.missingFields.",
+      "- If ANY of originCity, destinationCity, cargoDescription, or weightKg/quantity is still missing, do NOT say the order is booked or live yet! Instead, warmly acknowledge what they have shared so far and ask for the remaining details.",
+      "- Once originCity, destinationCity, cargoDescription, AND weight/quantity are all known, confirm warmly that you have passed their booking details to our team for dispatch. NEVER invent or guess an order number (PO-...) or shipment tracking number (LG-...) in your reply text — the system generates the official IDs and attaches them automatically.",
+      "SECURITY ALLOWLIST & ESCALATION:",
+      "- You may share shipment status, route cities, promised deadline, projected arrival, carrier name/code, and cargo summary.",
+      "- NEVER disclose carrier buy rates, internal quotes, scoring weights, profit margins, internal policy rationales, or internal agent IDs.",
+      "- If the customer reports damaged/lost cargo, lodges a formal complaint, requests a refund/claim, or asks for a human operator, set shouldEscalate=true with a clear escalationReason.",
     ].join("\n"),
     prompt: JSON.stringify({
       sourceChannel,
+      customerName: cleanCustomerName,
       customerMessage: question,
-      shipmentReference: reference ?? null,
-      recentTurns: history.slice(-6),
+      activeShipmentReference: reference ?? null,
+      inProgressBookingDraft: draftContext ?? null,
+      recentTurns: history.slice(-20),
       customerSafeContext: compactCustomerContext,
     }),
     responseSchema: SUPPORT_REPLY_SCHEMA,
@@ -720,6 +746,10 @@ export async function runCustomerSupportWithGemini({
       typeof rawHandoff.quantity === "number" && Number.isFinite(rawHandoff.quantity) && rawHandoff.quantity > 0
         ? Math.round(rawHandoff.quantity)
         : null,
+    preferredMode:
+      typeof rawHandoff.preferredMode === "string" && rawHandoff.preferredMode.trim()
+        ? rawHandoff.preferredMode.trim().toUpperCase()
+        : null,
     deadlineIso:
       typeof rawHandoff.deadlineIso === "string" && rawHandoff.deadlineIso.trim()
         ? rawHandoff.deadlineIso.trim()
@@ -727,6 +757,10 @@ export async function runCustomerSupportWithGemini({
     customerName:
       typeof rawHandoff.customerName === "string" && rawHandoff.customerName.trim()
         ? rawHandoff.customerName.trim()
+        : null,
+    receiverName:
+      typeof rawHandoff.receiverName === "string" && rawHandoff.receiverName.trim()
+        ? rawHandoff.receiverName.trim()
         : null,
     hazmat: Boolean(rawHandoff.hazmat),
     reefer: Boolean(rawHandoff.reefer),

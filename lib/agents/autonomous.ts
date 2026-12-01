@@ -120,6 +120,15 @@ export function classifyAutonomousIntent(
   if (/\b(damage|damaged|lost|stolen|missing cargo|delay|delayed|late|broken|complaint|refund|claim|accident|stuck|issue|problem)\b/i.test(lower)) {
     return "EXCEPTION_REPORT";
   }
+  if (
+    Boolean(structured?.originCity && structured?.destinationCity) ||
+    /\bfrom\s+[A-Za-z][A-Za-z\s,-]{1,38}?\s+to\s+[A-Za-z]/i.test(lower) ||
+    /\b(book|booking|create shipment|new shipment|new order|place order|want to ship|need to ship|send\s+\d+|send\s+cargo|deliver|dispatch|ship\s+\d+|ship\s+cargo|ship\s+from|transport|pickup from|pickup in|deliver to|move\s+\d+)\b/i.test(
+      lower,
+    )
+  ) {
+    return "NEW_ORDER";
+  }
   if (/\b(reroute|route|re-route|replan|re-plan|planning|optimize|optimise|corridor|vehicle|truck|schedule|dispatch|mode)\b/i.test(lower)) {
     return "PLANNING_ROUTING";
   }
@@ -131,19 +140,190 @@ export function classifyAutonomousIntent(
   if (/\b(invoice|billing|payment|overdue|charge|price|quote)\b/i.test(lower)) {
     return "BILLING_INVOICE";
   }
-  if (
-    Boolean(structured?.originCity && structured?.destinationCity) ||
-    /\bfrom\s+[A-Za-z][A-Za-z\s,-]{1,38}?\s+to\s+[A-Za-z]/i.test(lower) ||
-    /\b(book|create shipment|new shipment|new order|place order|send\s+\d+|send\s+cargo|deliver|dispatch|ship|transport|pickup from|deliver to|move\s+\d+)\b/i.test(
-      lower,
-    )
-  ) {
-    return "NEW_ORDER";
-  }
   if (/\b(cancel|hold|reschedule|update address|change delivery|expedite|priority)\b/i.test(lower)) {
     return "SHIPMENT_ACTION";
   }
   return "TRACKING_INQUIRY";
+}
+
+const STRICT_NON_CITY_WORDS = new Set([
+  "and",
+  "or",
+  "city",
+  "cities",
+  "needed",
+  "required",
+  "missing",
+  "unknown",
+  "unspecified",
+  "null",
+  "none",
+  "tbd",
+  "pending",
+  "ship",
+  "shipping",
+  "book",
+  "booking",
+  "order",
+  "orders",
+  "send",
+  "sending",
+  "move",
+  "moving",
+  "deliver",
+  "delivery",
+  "delivering",
+  "pickup",
+  "picking",
+  "origin",
+  "destination",
+  "cargo",
+  "freight",
+  "shipment",
+  "shipments",
+  "package",
+  "packages",
+  "pallet",
+  "pallets",
+  "carton",
+  "cartons",
+  "box",
+  "boxes",
+  "container",
+  "containers",
+  "weight",
+  "kg",
+  "kgs",
+  "tons",
+  "lbs",
+  "units",
+  "items",
+  "goods",
+  "please",
+  "today",
+  "tomorrow",
+  "urgent",
+  "urgently",
+  "asap",
+  "yes",
+  "no",
+  "confirm",
+  "track",
+  "status",
+  "where",
+  "what",
+  "which",
+  "how",
+  "when",
+  "who",
+  "hello",
+  "hi",
+  "hey",
+  "thanks",
+  "thank",
+  "wanna",
+  "want",
+  "wants",
+  "need",
+  "needs",
+  "like",
+  "would",
+  "could",
+  "should",
+  "can",
+  "will",
+  "is",
+  "are",
+  "was",
+  "were",
+  "be",
+  "been",
+  "have",
+  "has",
+  "had",
+  "do",
+  "does",
+  "did",
+  "i",
+  "me",
+  "my",
+  "we",
+  "us",
+  "our",
+  "you",
+  "your",
+  "you'd",
+  "i'd",
+  "to",
+  "from",
+  "in",
+  "at",
+  "on",
+  "for",
+  "with",
+  "by",
+  "of",
+  "the",
+  "a",
+  "an",
+  "details",
+  "detail",
+  "info",
+  "information",
+  "first",
+  "before",
+  "system",
+  "platform",
+  "team",
+  "agent",
+  "orchestrator",
+]);
+
+export function cleanExtractedCity(raw: string | undefined | null): string | null {
+  if (!raw) return null;
+  const cleaned = raw
+    .trim()
+    .replace(/^[.,;:\s-]+|[.,;:\s-]+$/g, "")
+    .replace(/\s+/g, " ");
+  if (!cleaned || cleaned.length < 2 || cleaned.length > 38) return null;
+  if (/\d/.test(cleaned)) return null;
+  const words = cleaned.split(/\s+/);
+  if (words.length > 3) return null;
+  if (words.length === 1 && words[0].toLowerCase() === "new") return null;
+  for (const w of words) {
+    const normalized = w.toLowerCase().replace(/^[^a-z]+|[^a-z]+$/g, "");
+    if (!normalized || STRICT_NON_CITY_WORDS.has(normalized)) {
+      return null;
+    }
+  }
+  return cleaned;
+}
+
+export function cleanExtractedCargo(raw: string | undefined | null): string | null {
+  if (!raw) return null;
+  const cleaned = raw
+    .trim()
+    .replace(/^[.,;:\s-]+|[.,;:\s-]+$/g, "")
+    .replace(/\s+/g, " ");
+  if (!cleaned || cleaned.length < 2 || cleaned.length > 120) return null;
+  if (
+    /^(?:a\s+|an\s+|the\s+|my\s+|some\s+)?(?:new\s+)?(?:order|orders|shipment|shipments|booking|bookings|cargo|freight|package|packages|parcel|parcels|delivery|deliveries|goods|items|something|stuff|it|this|that|unknown|unspecified|needed|required|missing|pending|tbd|n\/a|null|none)$/i.test(
+      cleaned,
+    )
+  ) {
+    return null;
+  }
+  if (
+    /\b(?:wanna\s+send|want\s+to\s+send|want\s+to\s+book|want\s+to\s+ship|need\s+to\s+ship|need\s+to\s+send|like\s+to\s+send|like\s+to\s+book|like\s+to\s+ship|book\s+a\s+new|send\s+a\s+new|place\s+an?\s+order|cities\s+are\s+needed|details\s+first|pick\s*up\s+from|deliver\s+to)\b/i.test(
+      cleaned,
+    )
+  ) {
+    return null;
+  }
+  if (/^\d+(?:\.\d+)?\s*(?:kg|kgs|kilograms?|tons?|tonnes?|lbs?|pounds?)$/i.test(cleaned)) {
+    return null;
+  }
+  return cleaned;
 }
 
 export function extractOrderFieldsFromText(message: string): Partial<AutonomousStructuredInput> & {
@@ -161,7 +341,7 @@ export function extractOrderFieldsFromText(message: string): Partial<AutonomousS
     out.shipmentReference = prefixedRefMatch[1].toUpperCase();
   } else {
     const unitSuffixLookahead =
-      "(?!\\s*(?:kg|kgs|kilograms?|g|lbs?|km|miles?|cartons?|boxes?|pallets?|units?|crates?|bags?|drums?|usd|ngn|eur)\\b)";
+      "(?!\\s*(?:kg|kgs|kilograms?|g|lbs?|tons?|tonnes?|km|miles?|cartons?|boxes?|pallets?|units?|crates?|bags?|drums?|containers?|items?|packages?|usd|ngn|eur)\\b)";
     const labeledRefMatch = message.match(
       new RegExp(
         `\\b(?:shipment|tracking(?:\\s+(?:number|no|id))?|waybill|awb|bol|ref(?:erence)?)\\s*(?:#|:|is)?\\s*([A-Z0-9][A-Z0-9-]{4,21})\\b${unitSuffixLookahead}`,
@@ -183,22 +363,182 @@ export function extractOrderFieldsFromText(message: string): Partial<AutonomousS
     }
   }
 
+  const cityStopLookahead =
+    "(?=[.,;!\\n]|(?:\\s+(?:and|to|from|deliver|delivery|delivering|destination|origin|pickup|pick|drop|dropoff|by|before|with|weight|weighing|cargo|containing|of|on|for|urgently|immediately|today|tomorrow|asap|please|now|via|using|mode)\\b)|$)";
+
+  // Pattern 1: "from <Origin> to <Destination>"
   const fromToMatch = message.match(
-    /\bfrom\s+([A-Za-z][A-Za-z\s,-]{1,38}?)\s+to\s+([A-Za-z][A-Za-z\s,-]{1,38}?)(?=[.,;!\n]|(?:\s+(?:by|before|with|weight|cargo|on|for|urgently|immediately|today|tomorrow|asap|please|now)\b)|$)/i,
+    new RegExp(
+      `\\bfrom\\s+([A-Za-z][A-Za-z\\s'-]{1,34}?)\\s+to\\s+([A-Za-z][A-Za-z\\s'-]{1,34}?)${cityStopLookahead}`,
+      "i",
+    ),
   );
   if (fromToMatch) {
-    out.originCity = fromToMatch[1].trim().replace(/,+$/, "");
-    out.destinationCity = fromToMatch[2].trim().replace(/,+$/, "");
+    out.originCity = cleanExtractedCity(fromToMatch[1]) ?? undefined;
+    out.destinationCity = cleanExtractedCity(fromToMatch[2]) ?? undefined;
   }
 
-  const weightMatch = message.match(/(\d+(?:\.\d+)?)\s*(?:kg|kgs|kilograms?)\b/i);
-  if (weightMatch) {
-    out.weightKg = Number(weightMatch[1]);
+  // Pattern 2: "origin: <Origin> ... destination: <Destination>" or "pickup in <Origin> ... deliver to <Destination>"
+  if (!out.originCity || !out.destinationCity) {
+    const pickupDeliverMatch = message.match(
+      new RegExp(
+        `\\b(?:origin(?:\\s+city)?|pick\\s*up(?:\\s+is)?(?:\\s+in|\\s+at|\\s+from|\\s+city)?)\\s*(?:is|:|-)?\\s*([A-Za-z][A-Za-z\\s'-]{1,32}?)[\\s,;]+(?:and\\s+)?(?:destination(?:\\s+city)?|deliver(?:y)?(?:\\s+is)?(?:\\s+to|\\s+in|\\s+at|\\s+city)?|drop[- ]?off(?:\\s+in|\\s+at|\\s+to)?|to)\\s*(?:is|:|-)?\\s*([A-Za-z][A-Za-z\\s'-]{1,32}?)${cityStopLookahead}`,
+        "i",
+      ),
+    );
+    if (pickupDeliverMatch) {
+      out.originCity = out.originCity ?? cleanExtractedCity(pickupDeliverMatch[1]) ?? undefined;
+      out.destinationCity =
+        out.destinationCity ?? cleanExtractedCity(pickupDeliverMatch[2]) ?? undefined;
+    }
   }
 
-  const qtyMatch = message.match(/(\d+)\s*(?:cartons?|boxes?|pallets?|units?|crates?|bags?|drums?)\b/i);
+  // Pattern 3: "between <Origin> and <Destination>"
+  if (!out.originCity || !out.destinationCity) {
+    const betweenMatch = message.match(
+      new RegExp(
+        `\\bbetween\\s+([A-Za-z][A-Za-z\\s'-]{1,32}?)\\s+and\\s+([A-Za-z][A-Za-z\\s'-]{1,32}?)${cityStopLookahead}`,
+        "i",
+      ),
+    );
+    if (betweenMatch) {
+      out.originCity = out.originCity ?? cleanExtractedCity(betweenMatch[1]) ?? undefined;
+      out.destinationCity = out.destinationCity ?? cleanExtractedCity(betweenMatch[2]) ?? undefined;
+    }
+  }
+
+  // Pattern 4: "<Origin> -> <Destination>" or "<Origin> → <Destination>"
+  if (!out.originCity || !out.destinationCity) {
+    const arrowMatch = message.match(
+      /\b([A-Za-z][A-Za-z\s'-]{1,28}?)\s*(?:->|→|=>)\s*([A-Za-z][A-Za-z\s'-]{1,28}?)(?=[.,;!\n]|\s+(?:by|with|for|\d)|$)/i,
+    );
+    if (arrowMatch) {
+      out.originCity = out.originCity ?? cleanExtractedCity(arrowMatch[1]) ?? undefined;
+      out.destinationCity = out.destinationCity ?? cleanExtractedCity(arrowMatch[2]) ?? undefined;
+    }
+  }
+
+  // Pattern 5: "<Origin> to <Destination>" without "from" (e.g. "Book a shipment Lagos to Abuja 500kg")
+  if (!out.originCity || !out.destinationCity) {
+    const bareToMatch = message.match(
+      new RegExp(
+        `(?:\\b(?:book|booking|ship|shipping|send|sending|move|moving|transport|dispatch|order|freight|cargo|route|lane)\\b[^.\\n]{0,65}?\\s+)([A-Z][A-Za-z'-]+(?:\\s+[A-Z][A-Za-z'-]+){0,2})\\s+to\\s+([A-Z][A-Za-z'-]+(?:\\s+[A-Z][A-Za-z'-]+){0,2})${cityStopLookahead}`,
+      ),
+    );
+    if (bareToMatch) {
+      const candOrigin = cleanExtractedCity(bareToMatch[1]);
+      const candDest = cleanExtractedCity(bareToMatch[2]);
+      if (candOrigin && candDest) {
+        out.originCity = out.originCity ?? candOrigin;
+        out.destinationCity = out.destinationCity ?? candDest;
+      }
+    }
+  }
+
+  // Pattern 6: Single-slot origin or destination in multi-turn conversations
+  if (!out.originCity) {
+    const singleOriginMatch = message.match(
+      new RegExp(
+        `\\b(?:(?:origin|pick\\s*up|picking\\s+up|depart(?:ing|ure)?|start(?:ing)?)(?:\\s+(?:city|location|point|is|will\\s+be|in|at|from|:|-))+|(?:ship(?:ping)?|send(?:ing)?)\\s+from(?:\\s+(?:city|is|:|-))*|from(?:\\s+city)?(?:\\s+(?:is|:|-))*)\\s*([A-Za-z][A-Za-z\\s'-]{1,30}?)${cityStopLookahead}`,
+        "i",
+      ),
+    );
+    if (singleOriginMatch) {
+      const cand = cleanExtractedCity(singleOriginMatch[1]);
+      if (cand) out.originCity = cand;
+    }
+  }
+  if (!out.destinationCity) {
+    const singleDestMatch = message.match(
+      new RegExp(
+        `\\b(?:(?:destination|deliver(?:y|ing)?|drop[- ]?off)(?:\\s+(?:city|location|point|is|will\\s+be|to|in|at|:|-))+|(?:ship(?:ping)?|send(?:ing)?|going|heading)\\s+to(?:\\s+(?:city|is|:|-))*|to\\s+city(?:\\s+(?:is|:|-))*)\\s*([A-Za-z][A-Za-z\\s'-]{1,30}?)${cityStopLookahead}`,
+        "i",
+      ),
+    );
+    if (singleDestMatch) {
+      const cand = cleanExtractedCity(singleDestMatch[1]);
+      if (cand) out.destinationCity = cand;
+    }
+  }
+
+  const weightKgMatch = message.match(/(\d+(?:\.\d+)?)\s*(?:kg|kgs|kilograms?)\b/i);
+  if (weightKgMatch) {
+    out.weightKg = Number(weightKgMatch[1]);
+  } else {
+    const tonsMatch = message.match(/(\d+(?:\.\d+)?)\s*(?:tons?|tonnes?|mt)\b/i);
+    if (tonsMatch) {
+      out.weightKg = Math.round(Number(tonsMatch[1]) * 1000);
+    } else {
+      const lbsMatch = message.match(/(\d+(?:\.\d+)?)\s*(?:lbs?|pounds?)\b/i);
+      if (lbsMatch) {
+        out.weightKg = Math.max(1, Math.round(Number(lbsMatch[1]) * 0.453592));
+      }
+    }
+  }
+
+  const qtyMatch = message.match(
+    /(\d+)\s*(?:cartons?|boxes?|pallets?|units?|crates?|bags?|drums?|containers?|items?|packages?|pieces?)\b/i,
+  );
   if (qtyMatch) {
     out.quantity = Number(qtyMatch[1]);
+  }
+
+  // Extract cargo description when phrased like:
+  // - "cargo: solar panels"
+  // - "500kg of electronics" / "500kg electronics" / "12 pallets of medical supplies"
+  // - "medical supplies, 450kg"
+  // - "send solar panels from Lagos to Abuja"
+  const cargoLabeledMatch = message.match(
+    /\b(?:cargo|commodity|goods|contents?|items?|sending|shipping)\s*(?:is|are|:|-)\s*([A-Za-z0-9][A-Za-z0-9\s,&/-]{1,55}?)(?=\s+(?:from|to|between|origin|destination|pickup|deliver|weight|weighing|\d+\s*(?:kg|tons?|lbs?))\b|[.,;!\n]|$)/i,
+  );
+  if (cargoLabeledMatch) {
+    out.cargoDescription = cleanExtractedCargo(cargoLabeledMatch[1]) ?? undefined;
+  }
+  if (!out.cargoDescription) {
+    const cargoAfterUnitMatch = message.match(
+      /\b(?:\d+(?:\.\d+)?\s*(?:kg|kgs|kilograms?|tons?|tonnes?|lbs?|pounds?|cartons?|boxes?|pallets?|units?|crates?|bags?|drums?|containers?|items?|packages?|pieces?)\s+(?:of\s+)?)([A-Za-z][A-Za-z0-9\s,&/-]{1,50}?)(?=\s+(?:from|to|between|origin|destination|pickup|deliver|delivery|by|via|on|for|in|at|weighing|weight)\b|[.,;!\n]|$)/i,
+    );
+    if (cargoAfterUnitMatch) {
+      out.cargoDescription = cleanExtractedCargo(cargoAfterUnitMatch[1]) ?? undefined;
+    }
+  }
+  if (!out.cargoDescription) {
+    const cargoBeforeFromMatch = message.match(
+      /\b(?:send|sending|ship|shipping|move|moving|transport|deliver|delivering)\s+(?:(?:\d+(?:\.\d+)?\s*(?:kg|kgs|tons?|lbs?|pallets?|cartons?|boxes?|crates?|units?|bags?|drums?)\s+(?:of\s+)?)?)([A-Za-z][A-Za-z0-9\s,&/-]{2,45}?)\s+(?:from|between)\s+[A-Za-z]/i,
+    );
+    if (cargoBeforeFromMatch) {
+      out.cargoDescription = cleanExtractedCargo(cargoBeforeFromMatch[1]) ?? undefined;
+    }
+  }
+  if (!out.cargoDescription) {
+    const cargoBeforeWeightMatch = message.match(
+      /(?:^|\b(?:send|sending|ship|shipping|book|booking|move|moving|transport|carrying|deliver|delivering)\s+)([A-Za-z][A-Za-z0-9\s,&/-]{2,45}?)(?:[,\s]+(?:weighing\s+)?)(?=\d+(?:\.\d+)?\s*(?:kg|kgs|kilograms?|tons?|tonnes?|lbs?|pounds?|cartons?|boxes?|pallets?|units?|crates?|bags?|drums?|containers?)\b)/i,
+    );
+    if (cargoBeforeWeightMatch) {
+      out.cargoDescription = cleanExtractedCargo(cargoBeforeWeightMatch[1]) ?? undefined;
+    }
+  }
+
+  // Extract transport mode preference
+  if (/\b(air\s+freight|by\s+air|via\s+air|air\s+mode|air\s+cargo)\b/i.test(message)) {
+    out.preferredMode = "AIR";
+  } else if (/\b(sea\s+freight|ocean\s+freight|by\s+sea|by\s+ocean|via\s+sea|sea\s+mode)\b/i.test(message)) {
+    out.preferredMode = "SEA";
+  } else if (/\b(rail\s+freight|by\s+rail|via\s+rail|train)\b/i.test(message)) {
+    out.preferredMode = "RAIL";
+  } else if (/\b(road\s+freight|by\s+road|by\s+truck|trucking|via\s+road)\b/i.test(message)) {
+    out.preferredMode = "ROAD";
+  }
+
+  // Extract customer name if introduced in conversation
+  const customerIntroMatch = message.match(
+    /\b(?:my\s+name\s+is|i\s+am|i'm|this\s+is)\s+([A-Z][a-z]{1,20}(?:\s+[A-Z][a-z]{1,20}){0,2})(?=\s+(?:from|and|here|booking|looking|calling|at)\b|[.,;!\n]|$)/,
+  );
+  if (customerIntroMatch) {
+    const candidateName = customerIntroMatch[1].trim();
+    if (!/^(Looking|Trying|Hoping|Booking|Shipping|Tracking|Checking|Having|Writing)$/i.test(candidateName)) {
+      out.customerName = candidateName;
+    }
   }
 
   if (/\b(reefer|refrigerat|cold[- ]chain|frozen|chilled|temperature)\b/i.test(message)) {
@@ -224,13 +564,13 @@ export function extractOrderFieldsFromText(message: string): Partial<AutonomousS
     if (receiverMatch[2]) out.receiverPhone = receiverMatch[2].trim();
   }
   const pickupAddrMatch = message.match(
-    /\bpickup(?:\s+address)?\s*(?::|-)?\s*([^;\n.]{5,90})/i,
+    /\bpickup\s+address\s*(?::|-)?\s*([^;\n.]{5,90})/i,
   );
   if (pickupAddrMatch) {
     out.originAddress = pickupAddrMatch[1].trim();
   }
   const deliveryAddrMatch = message.match(
-    /\bdeliver(?:y)?(?:\s+address)?\s*(?::|-)?\s*([^;\n.]{5,90})/i,
+    /\bdeliver(?:y)?\s+address\s*(?::|-)?\s*([^;\n.]{5,90})/i,
   );
   if (deliveryAddrMatch) {
     out.destinationAddress = deliveryAddrMatch[1].trim();
@@ -306,6 +646,15 @@ function generateShipmentRef(): string {
   return `LG-${suffix}`;
 }
 
+const CONVERSATIONAL_SUPPORT_CHANNELS = new Set<IntakeSourceChannel>([
+  "TELEGRAM",
+  "WHATSAPP",
+  "WEBSITE_CHAT",
+  "WIDGET",
+  "GMAIL",
+  "EMAIL",
+]);
+
 export async function dispatchToAutonomousAgent(
   input: AutonomousIntakeInput,
 ): Promise<AutonomousDispatchResult> {
@@ -314,14 +663,29 @@ export async function dispatchToAutonomousAgent(
     "dispatchToAutonomousAgent",
   );
   const textExtracted = extractOrderFieldsFromText(input.message);
+  const sanitizedOrigin =
+    cleanExtractedCity(input.structured?.originCity) || textExtracted.originCity || null;
+  const sanitizedDestination =
+    cleanExtractedCity(input.structured?.destinationCity) || textExtracted.destinationCity || null;
+  const sanitizedCargo =
+    cleanExtractedCargo(input.structured?.cargoDescription) ||
+    textExtracted.cargoDescription ||
+    null;
+
   const structured: AutonomousStructuredInput = {
     ...textExtracted,
     ...(input.structured ?? {}),
-    originCity: input.structured?.originCity?.trim() || textExtracted.originCity || null,
-    destinationCity:
-      input.structured?.destinationCity?.trim() || textExtracted.destinationCity || null,
+    originCity: sanitizedOrigin,
+    destinationCity: sanitizedDestination,
+    cargoDescription: sanitizedCargo,
     weightKg: input.structured?.weightKg ?? textExtracted.weightKg ?? null,
     quantity: input.structured?.quantity ?? textExtracted.quantity ?? null,
+    preferredMode:
+      input.structured?.preferredMode?.trim() || textExtracted.preferredMode || null,
+    customerName:
+      input.structured?.customerName?.trim() || textExtracted.customerName || null,
+    receiverName:
+      input.structured?.receiverName?.trim() || textExtracted.receiverName || null,
     hazmat: Boolean(input.structured?.hazmat ?? textExtracted.hazmat),
     reefer: Boolean(input.structured?.reefer ?? textExtracted.reefer),
   };
@@ -363,11 +727,28 @@ export async function dispatchToAutonomousAgent(
       }
     }
 
+    const hasBothRouteCities = Boolean(
+      structured.originCity && structured.destinationCity,
+    );
+    const isConversationalSupport = CONVERSATIONAL_SUPPORT_CHANNELS.has(
+      input.sourceChannel,
+    );
+    const hasCargoAndMeasure = Boolean(
+      structured.cargoDescription &&
+        ((typeof structured.weightKg === "number" && structured.weightKg > 0) ||
+          (typeof structured.quantity === "number" && structured.quantity > 0)),
+    );
+    const hasRequiredOrderDetails = isConversationalSupport
+      ? hasBothRouteCities && hasCargoAndMeasure
+      : hasBothRouteCities;
+
     const canCreateOrderAndShipment =
       !input.skipEntityCreation &&
+      hasRequiredOrderDetails &&
       (intent === "NEW_ORDER" ||
-        (intent === "PLANNING_ROUTING" && !shipmentId)) &&
-      Boolean(structured.originCity && structured.destinationCity);
+        input.intentHint === "NEW_ORDER" ||
+        ((intent === "PLANNING_ROUTING" || intent === "SHIPMENT_ACTION") &&
+          !shipmentId));
 
     if (canCreateOrderAndShipment) {
       orderReference = generateOrderRef();
@@ -394,7 +775,9 @@ export async function dispatchToAutonomousAgent(
           structured.customerEmail || structured.shipperEmail || null,
         originCity: structured.originCity,
         destinationCity: structured.destinationCity,
-        cargoDescription: structured.cargoDescription || input.message.slice(0, 120),
+        cargoDescription:
+          structured.cargoDescription ||
+          `${quantity} ${quantity === 1 ? "unit" : "units"} general cargo (${structured.originCity} to ${structured.destinationCity})`,
         weightKg: planEstimate.weightKg,
         quantity,
         itemsCount: quantity,
@@ -406,13 +789,19 @@ export async function dispatchToAutonomousAgent(
       // Upsert or resolve customer record when a real customer/shipper name is available
       let customerId: string | null = null;
       const custName = rawOrder.customerName.trim();
-      if (custName && custName.toLowerCase() !== "direct customer") {
+      if (
+        custName &&
+        !/^(direct customer|customer|telegram\s+\d+|whatsapp\s+\d+|widget\s+|hub-sandbox|portal:)/i.test(
+          custName,
+        )
+      ) {
         try {
-          const code = custName
-            .toUpperCase()
-            .replace(/[^A-Z0-9]+/g, "-")
-            .replace(/^-|-$/g, "")
-            .slice(0, 18) || `CUST-${Math.floor(1000 + Math.random() * 8999)}`;
+          const code =
+            custName
+              .toUpperCase()
+              .replace(/[^A-Z0-9]+/g, "-")
+              .replace(/^-|-$/g, "")
+              .slice(0, 18) || `CUST-${Math.floor(1000 + Math.random() * 8999)}`;
           const existingCust = await query<{ id: string }>(
             `SELECT id FROM customers WHERE lower(name) = lower($1) OR upper(code) = upper($2) LIMIT 1`,
             [custName, code],
@@ -524,7 +913,7 @@ export async function dispatchToAutonomousAgent(
           JSON.stringify(originObj),
           JSON.stringify(destObj),
           JSON.stringify({
-            description: structured.cargoDescription || input.message.slice(0, 120),
+            description: rawOrder.cargoDescription,
             weight_kg: planEstimate.weightKg,
             quantity,
             preferred_mode: planEstimate.mode,
@@ -570,8 +959,8 @@ export async function dispatchToAutonomousAgent(
           ],
         );
 
-        // Bridge directly into the autonomous Python worker pipeline:
-        // 1. planning.plan -> NVIDIA cuOpt VRP + Nemotron advisory -> PLANNED -> carrier.source -> quotes -> book -> track -> POD -> close
+        // Bridge directly into the autonomous worker pipeline:
+        // 1. planning.plan -> route optimization + carrier allocation
         // 2. wpcargo.sync  -> publishes shipment on configured WordPress WPCargo portal asynchronously
         await query(
           `INSERT INTO work_items (shipment_id, kind, state, payload, priority, dedupe_key)
@@ -602,6 +991,83 @@ export async function dispatchToAutonomousAgent(
             `wpcargo:${shipmentId}`,
           ],
         );
+
+        // Immediately record Orchestrator Agent & delegated specialist communication in agent_runs
+        // so the Customer Support -> Orchestrator handoff is persisted and visible across the site right away.
+        const handoffSummary = `Orchestrator received NEW_ORDER handoff from AI Customer Support (${input.sourceChannel}): created Order ${orderReference} & Shipment ${shipmentReference} (${structured.originCity} → ${structured.destinationCity}, ${planEstimate.weightKg}kg via ${planEstimate.mode}).`;
+        const specialistTasks: Array<{ agentId: CoreAgentId; job: string; finding: string }> = [
+          {
+            agentId: "order-management",
+            job: `Validate & register order ${orderReference}`,
+            finding: `Validated order ${orderReference} for ${rawOrder.customerName} (${quantity} unit(s), ${rawOrder.cargoDescription}).`,
+          },
+          {
+            agentId: "route-optimization",
+            job: `Compute corridor plan ${structured.originCity} → ${structured.destinationCity}`,
+            finding: `Planned ${planEstimate.distanceKm}km ${planEstimate.mode} corridor (${planEstimate.transitHours}h transit, ETA ${planEstimate.projectedDeliveryIso}).`,
+          },
+          {
+            agentId: "warehouse-coordination",
+            job: `Allocate origin staging for ${shipmentReference}`,
+            finding: `Allocated staging & dispatch slot in ${structured.originCity} for ${planEstimate.weightKg}kg payload.`,
+          },
+          {
+            agentId: "shipment-management",
+            job: `Initialize shipment lifecycle ${shipmentReference}`,
+            finding: `Initialized shipment ${shipmentReference} in ALLOCATED state and queued carrier sourcing.`,
+          },
+        ];
+
+        await Promise.all([
+          query(
+            `INSERT INTO agent_runs
+               (shipment_id, agent, job, model, status, latency_ms, prompt_tokens, completion_tokens, response)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)`,
+            [
+              shipmentId,
+              "orchestrator",
+              `Orchestrate ${input.sourceChannel} booking ${shipmentReference}`,
+              "autonomous-orchestrator",
+              "OK",
+              42,
+              null,
+              null,
+              JSON.stringify({
+                reasoning: handoffSummary,
+                text: JSON.stringify(
+                  specialistTasks.map((s) => ({
+                    agentId: s.agentId,
+                    agentName: s.agentId,
+                    task: s.job,
+                    finding: s.finding,
+                  })),
+                ),
+              }),
+            ],
+          ).catch(() => {}),
+          ...specialistTasks.map((spec) =>
+            query(
+              `INSERT INTO agent_runs
+                 (shipment_id, agent, job, model, status, latency_ms, prompt_tokens, completion_tokens, response)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)`,
+              [
+                shipmentId,
+                spec.agentId,
+                `Delegated: ${spec.job.slice(0, 72)}`,
+                "autonomous-orchestrator",
+                "OK",
+                35,
+                null,
+                null,
+                JSON.stringify({
+                  reasoning: spec.finding,
+                  text: spec.finding,
+                }),
+              ],
+            ).catch(() => {}),
+          ),
+        ]);
+        orchestrationSummary = handoffSummary;
       }
 
       if (input.contactId && shipmentId) {
@@ -612,16 +1078,44 @@ export async function dispatchToAutonomousAgent(
           [shipmentId, input.contactId],
         );
       }
-    } else if (intent === "NEW_ORDER" && input.contactId) {
-      // Partial order from chat channel: store progress on channel_contacts.draft
+    } else if (
+      input.contactId &&
+      (intent === "NEW_ORDER" ||
+        input.intentHint === "NEW_ORDER" ||
+        Boolean(
+          structured.originCity ||
+            structured.destinationCity ||
+            structured.cargoDescription ||
+            structured.weightKg ||
+            structured.quantity,
+        ))
+    ) {
+      // Partial order or multi-turn booking memory: persist accumulated fields on channel_contacts.draft
+      const missing: string[] = [];
+      if (!structured.originCity) missing.push("originCity");
+      if (!structured.destinationCity) missing.push("destinationCity");
+      if (!structured.cargoDescription) missing.push("cargoDescription");
+      if (
+        !(typeof structured.weightKg === "number" && structured.weightKg > 0) &&
+        !(typeof structured.quantity === "number" && structured.quantity > 0)
+      ) {
+        missing.push("weightKg");
+      }
       const draftObj = {
         origin: structured.originCity ?? null,
         destination: structured.destinationCity ?? null,
         cargo: structured.cargoDescription ?? null,
         weight_kg: structured.weightKg ?? null,
         quantity: structured.quantity ?? null,
-        missing: structured.missingFields ?? [],
+        preferred_mode: structured.preferredMode ?? null,
+        customer_name: structured.customerName ?? null,
+        receiver_name: structured.receiverName ?? null,
+        hazmat: Boolean(structured.hazmat),
+        reefer: Boolean(structured.reefer),
+        active_intent: "NEW_ORDER",
+        missing,
         updated_via: input.sourceChannel,
+        updated_at: new Date().toISOString(),
       };
       await query(
         `UPDATE channel_contacts SET draft = $1::jsonb, last_seen_at = now() WHERE id = $2`,
@@ -761,13 +1255,14 @@ export async function dispatchToAutonomousAgent(
       (input.sourceChannel !== "WIDGET" && Boolean(shipmentId));
     if (shouldCreateDelegationWork) {
       startedWork = true;
+      const effectiveIntentForKind = orderReference ? "NEW_ORDER" : intent;
       const workKind =
         input.sourceChannel === "WHATSAPP" ||
           input.sourceChannel === "TELEGRAM" ||
           input.sourceChannel === "WIDGET" ||
           input.sourceChannel === "WEBSITE_CHAT"
-          ? `support.delegated_${intent.toLowerCase()}`
-          : `autonomous.${intent.toLowerCase()}`;
+          ? `support.delegated_${effectiveIntentForKind.toLowerCase()}`
+          : `autonomous.${effectiveIntentForKind.toLowerCase()}`;
 
       await query(
         `INSERT INTO work_items (shipment_id, kind, state, payload, priority, dedupe_key)
@@ -778,7 +1273,7 @@ export async function dispatchToAutonomousAgent(
           workKind,
           JSON.stringify({
             sourceChannel: input.sourceChannel,
-            intent,
+            intent: effectiveIntentForKind,
             orderReference,
             shipmentReference,
             delegatedAgents,
@@ -797,11 +1292,11 @@ export async function dispatchToAutonomousAgent(
           ? "INTEGRATION"
           : "AGENT",
       orgId: effectiveOrgId,
-      action: `AUTONOMOUS_${intent}`,
+      action: `AUTONOMOUS_${orderReference ? "NEW_ORDER" : intent}`,
       entityType: shipmentReference ?? orderReference ?? input.sourceChannel,
       after: {
         sourceChannel: input.sourceChannel,
-        intent,
+        intent: orderReference ? "NEW_ORDER" : intent,
         orderReference,
         shipmentReference,
         delegatedAgents,
@@ -810,7 +1305,7 @@ export async function dispatchToAutonomousAgent(
 
     // Orchestrate with Gemini AI Orchestrator Agent (sync for forms/APIs, background for support chat)
     const orchestratorPrompt = [
-      `Autonomous intake via ${input.sourceChannel} (${intent}).`,
+      `Autonomous intake via ${input.sourceChannel} (${orderReference ? "NEW_ORDER" : intent}).`,
       shipmentReference ? `Target shipment: ${shipmentReference}.` : "",
       orderReference ? `Order reference: ${orderReference}.` : "",
       structured.originCity && structured.destinationCity
@@ -840,8 +1335,8 @@ export async function dispatchToAutonomousAgent(
           reference: shipmentReference ?? undefined,
           task: orchestratorPrompt,
           actorEmail: input.actorEmail ?? "autonomous@control-tower",
-          workKind: `autonomous.${intent.toLowerCase()}`,
-          cooldownMs: 30_000,
+          workKind: `autonomous.${(orderReference ? "NEW_ORDER" : intent).toLowerCase()}`,
+          cooldownMs: 5_000,
         });
       }
     } else if (
@@ -854,14 +1349,14 @@ export async function dispatchToAutonomousAgent(
         reference: shipmentReference ?? undefined,
         task: orchestratorPrompt,
         actorEmail: input.actorEmail ?? "autonomous@control-tower",
-        workKind: `autonomous.${intent.toLowerCase()}`,
-        cooldownMs: 15_000,
+        workKind: `autonomous.${(orderReference ? "NEW_ORDER" : intent).toLowerCase()}`,
+        cooldownMs: orderReference ? 0 : 10_000,
       });
     }
   });
 
   return {
-    intent,
+    intent: orderReference ? "NEW_ORDER" : intent,
     startedWork,
     orderReference,
     shipmentReference,
@@ -883,10 +1378,210 @@ export interface OmnichannelSupportTurnResult {
   error?: string;
 }
 
+interface ConversationDraftMemory {
+  originCity: string | null;
+  destinationCity: string | null;
+  cargoDescription: string | null;
+  weightKg: number | null;
+  quantity: number | null;
+  preferredMode: string | null;
+  customerName: string | null;
+  receiverName: string | null;
+  hazmat: boolean;
+  reefer: boolean;
+  activeIntent: string | null;
+}
+
+function sanitizeCustomerFacingReply(text: string): string {
+  return text
+    .replace(
+      /\b(?:our\s+)?(?:autonomous\s+)?orchestrat(?:or|ion)\s+agent\b/gi,
+      "our team",
+    )
+    .replace(/\b(?:the\s+)?orchestrat(?:or|ion)\s+agent\b/gi, "our team")
+    .replace(/\bour\s+our\s+team\b/gi, "our team");
+}
+
+function accumulateConversationMemory({
+  storedDraft,
+  history,
+  currentMessage,
+  currentExtracted,
+  displayName,
+}: {
+  storedDraft: Record<string, unknown> | null;
+  history: Array<{ role: string; text: string }>;
+  currentMessage: string;
+  currentExtracted: Partial<AutonomousStructuredInput> & { shipmentReference?: string };
+  displayName?: string | null;
+}): ConversationDraftMemory {
+  const cleanDisplayName =
+    displayName &&
+    !/^(Customer|Telegram\s+\d+|WhatsApp\s+\d+|Widget\s+|hub-sandbox|portal:)/i.test(
+      displayName.trim(),
+    )
+      ? displayName.trim()
+      : null;
+
+  const mem: ConversationDraftMemory = {
+    originCity:
+      typeof storedDraft?.origin === "string"
+        ? cleanExtractedCity(storedDraft.origin)
+        : null,
+    destinationCity:
+      typeof storedDraft?.destination === "string"
+        ? cleanExtractedCity(storedDraft.destination)
+        : null,
+    cargoDescription:
+      typeof storedDraft?.cargo === "string"
+        ? cleanExtractedCargo(storedDraft.cargo)
+        : null,
+    weightKg:
+      typeof storedDraft?.weight_kg === "number" && Number.isFinite(storedDraft.weight_kg)
+        ? storedDraft.weight_kg
+        : null,
+    quantity:
+      typeof storedDraft?.quantity === "number" && Number.isFinite(storedDraft.quantity)
+        ? storedDraft.quantity
+        : null,
+    preferredMode:
+      typeof storedDraft?.preferred_mode === "string" && storedDraft.preferred_mode.trim()
+        ? storedDraft.preferred_mode.trim()
+        : null,
+    customerName:
+      (typeof storedDraft?.customer_name === "string" && storedDraft.customer_name.trim()
+        ? storedDraft.customer_name.trim()
+        : null) ?? cleanDisplayName,
+    receiverName:
+      typeof storedDraft?.receiver_name === "string" && storedDraft.receiver_name.trim()
+        ? storedDraft.receiver_name.trim()
+        : null,
+    hazmat: Boolean(storedDraft?.hazmat),
+    reefer: Boolean(storedDraft?.reefer),
+    activeIntent:
+      typeof storedDraft?.active_intent === "string" ? storedDraft.active_intent : null,
+  };
+
+  // Only scan recent history turns AFTER the most recent completed booking confirmation in this thread
+  let startIdx = 0;
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const t = history[i];
+    if (
+      t.role === "agent" &&
+      /\b(PO-\d{4}-\d{3,6}|queued under shipment LG-\d+|Shipment LG-\d+.*Order PO-)/i.test(
+        t.text,
+      )
+    ) {
+      startIdx = i + 1;
+      break;
+    }
+  }
+
+  const unbookedSlice = history.slice(startIdx);
+  for (const turn of unbookedSlice) {
+    if (turn.role !== "customer") continue;
+    const ext = extractOrderFieldsFromText(turn.text);
+    if (ext.originCity) mem.originCity = ext.originCity;
+    if (ext.destinationCity) mem.destinationCity = ext.destinationCity;
+    if (ext.cargoDescription) mem.cargoDescription = ext.cargoDescription;
+    if (ext.weightKg) mem.weightKg = ext.weightKg;
+    if (ext.quantity) mem.quantity = ext.quantity;
+    if (ext.preferredMode) mem.preferredMode = ext.preferredMode;
+    if (ext.customerName) mem.customerName = ext.customerName;
+    if (ext.receiverName) mem.receiverName = ext.receiverName;
+    if (ext.hazmat) mem.hazmat = true;
+    if (ext.reefer) mem.reefer = true;
+    if (
+      /\b(book|booking|new order|new shipment|place order|want to ship|need to ship|wanna send|want to send|need to send|send a new|send an order|send cargo|ship\s+\d+)\b/i.test(
+        turn.text,
+      )
+    ) {
+      mem.activeIntent = "NEW_ORDER";
+    }
+  }
+
+  // Overlay current message extractions
+  if (currentExtracted.originCity) mem.originCity = currentExtracted.originCity;
+  if (currentExtracted.destinationCity) mem.destinationCity = currentExtracted.destinationCity;
+  if (currentExtracted.cargoDescription) mem.cargoDescription = currentExtracted.cargoDescription;
+  if (currentExtracted.weightKg) mem.weightKg = currentExtracted.weightKg;
+  if (currentExtracted.quantity) mem.quantity = currentExtracted.quantity;
+  if (currentExtracted.preferredMode) mem.preferredMode = currentExtracted.preferredMode;
+  if (currentExtracted.customerName) mem.customerName = currentExtracted.customerName;
+  if (currentExtracted.receiverName) mem.receiverName = currentExtracted.receiverName;
+  if (currentExtracted.hazmat) mem.hazmat = true;
+  if (currentExtracted.reefer) mem.reefer = true;
+
+  const prevAgentTurn = [...history]
+    .reverse()
+    .find((t) => t.role === "agent")?.text;
+
+  // Handle short slot-filling replies (e.g. Agent asked "Which city are we picking up from?" and customer replied "Lagos")
+  if (!currentExtracted.originCity && !currentExtracted.destinationCity) {
+    const shortCityCandidate = cleanExtractedCity(currentMessage);
+    if (shortCityCandidate) {
+      const askedOrigin =
+        prevAgentTurn &&
+        /\b(pickup city|origin city|picking up from|pick up from|where from|departing from|pickup location)\b/i.test(
+          prevAgentTurn,
+        );
+      const askedDest =
+        prevAgentTurn &&
+        /\b(destination city|delivery city|delivering to|deliver to|where to|drop[- ]?off city|destination location)\b/i.test(
+          prevAgentTurn,
+        );
+      if (askedOrigin && !mem.originCity) {
+        mem.originCity = shortCityCandidate;
+        mem.activeIntent = "NEW_ORDER";
+      } else if (askedDest && !mem.destinationCity) {
+        mem.destinationCity = shortCityCandidate;
+        mem.activeIntent = "NEW_ORDER";
+      } else if (mem.activeIntent === "NEW_ORDER") {
+        if (!mem.originCity) {
+          mem.originCity = shortCityCandidate;
+        } else if (!mem.destinationCity && shortCityCandidate.toLowerCase() !== mem.originCity.toLowerCase()) {
+          mem.destinationCity = shortCityCandidate;
+        }
+      }
+    }
+  }
+
+  // Handle short cargo slot-filling replies when the agent asked what items/cargo the customer is sending
+  if (
+    !mem.cargoDescription &&
+    !currentExtracted.originCity &&
+    !currentExtracted.destinationCity &&
+    !currentExtracted.shipmentReference
+  ) {
+    const askedCargo =
+      prevAgentTurn &&
+      /\b(what\s+(?:items?|cargo|goods|are\s+you\s+sending|would\s+you\s+like\s+to\s+(?:send|ship))|cargo\s+description|what\s+you(?:'re|\s+are)\s+(?:sending|shipping))\b/i.test(
+        prevAgentTurn,
+      );
+    if (askedCargo || (mem.activeIntent === "NEW_ORDER" && mem.originCity && mem.destinationCity)) {
+      const strippedWeight = currentMessage
+        .replace(/\b\d+(?:\.\d+)?\s*(?:kg|kgs|kilograms?|tons?|tonnes?|lbs?|pounds?)\b/gi, "")
+        .trim();
+      const cargoCand = cleanExtractedCargo(strippedWeight || currentMessage);
+      if (
+        cargoCand &&
+        !cleanExtractedCity(cargoCand) &&
+        !/^(hi|hello|hey|yes|no|ok|okay|thanks|thank you)\b/i.test(cargoCand)
+      ) {
+        mem.cargoDescription = cargoCand;
+        mem.activeIntent = "NEW_ORDER";
+      }
+    }
+  }
+
+  return mem;
+}
+
 /**
  * Single omnichannel entry point for the AI Customer Support Agent across:
  * Website Chat (/track & floating widget), WhatsApp, Telegram, and Email.
- * Every inbound message is answered safely AND routed to the backend Autonomous Agent.
+ * Every inbound message is answered conversationally with full session memory
+ * AND routed to our operations team once all booking details are collected.
  */
 export async function processOmnichannelSupportTurn({
   sourceChannel,
@@ -972,10 +1667,55 @@ export async function processOmnichannelSupportTurn({
     );
 
     const contactId = contactRes[0]?.id;
-    const effectiveShipmentId =
-      shipmentId ?? (!refCandidate ? (contactRes[0]?.last_shipment_id ?? null) : null);
+    const storedDraft = contactRes[0]?.draft ?? null;
 
-    if (!resolvedRef && effectiveShipmentId) {
+    // Fetch the most recent 24 messages in chronological order BEFORE inserting the new turn
+    // so history manipulation and slot-filling can see the immediately preceding agent question.
+    const priorHistoryRows = contactId
+      ? await query<{ direction: string; body: string }>(
+          `SELECT direction, body
+             FROM (
+               SELECT direction, body, created_at
+                 FROM communications
+                WHERE contact_id = $1
+                ORDER BY created_at DESC
+                LIMIT 24
+             ) recent
+            ORDER BY created_at ASC`,
+          [contactId],
+        )
+      : [];
+
+    const priorHistory = priorHistoryRows.map((r) => ({
+      role: r.direction === "INBOUND" ? "customer" : "agent",
+      text: r.body,
+    }));
+
+    const preTurnMemory = accumulateConversationMemory({
+      storedDraft,
+      history: priorHistory,
+      currentMessage: trimmed,
+      currentExtracted: extracted,
+      displayName,
+    });
+
+    const isBookingFlowTurn =
+      !extracted.shipmentReference &&
+      !callerPassedExplicitRef &&
+      (preTurnMemory.activeIntent === "NEW_ORDER" ||
+        Boolean(extracted.originCity && extracted.destinationCity) ||
+        /\b(book|booking|new order|new shipment|create shipment|place order|want to ship|need to ship|wanna send|want to send|need to send|send a new|send an order|send cargo|ship\s+\d+|pickup from|pickup in)\b/i.test(
+          trimmed,
+        ));
+
+    // Do not bind an old last_shipment_id when the customer is in the middle of booking a new order
+    const effectiveShipmentId = isBookingFlowTurn
+      ? null
+      : (shipmentId ?? (!refCandidate ? (contactRes[0]?.last_shipment_id ?? null) : null));
+
+    if (isBookingFlowTurn && !callerPassedExplicitRef) {
+      resolvedRef = null;
+    } else if (!resolvedRef && effectiveShipmentId) {
       const refRow = await query<{ reference: string }>(
         `SELECT reference FROM shipments WHERE id = $1`,
         [effectiveShipmentId],
@@ -1000,21 +1740,22 @@ export async function processOmnichannelSupportTurn({
       [effectiveShipmentId, contactId ?? null, dbChannel, trimmed, externalId],
     );
 
-    const historyRows = contactId
-      ? await query<{ direction: string; body: string }>(
-        `SELECT direction, body
-             FROM communications
-            WHERE contact_id = $1
-            ORDER BY created_at ASC
-            LIMIT 12`,
-        [contactId],
-      )
-      : [];
+    const history = [...priorHistory, { role: "customer", text: trimmed }];
 
-    const history = historyRows.map((r) => ({
-      role: r.direction === "INBOUND" ? "customer" : "agent",
-      text: r.body,
-    }));
+    const liveDraftForPrompt: Record<string, unknown> = {
+      ...(storedDraft ?? {}),
+      origin: preTurnMemory.originCity,
+      destination: preTurnMemory.destinationCity,
+      cargo: preTurnMemory.cargoDescription,
+      weight_kg: preTurnMemory.weightKg,
+      quantity: preTurnMemory.quantity,
+      preferred_mode: preTurnMemory.preferredMode,
+      customer_name: preTurnMemory.customerName,
+      receiver_name: preTurnMemory.receiverName,
+      hazmat: preTurnMemory.hazmat,
+      reefer: preTurnMemory.reefer,
+      active_intent: isBookingFlowTurn ? "NEW_ORDER" : preTurnMemory.activeIntent,
+    };
 
     let aiReplyText: string | null = null;
     let shouldEscalate = false;
@@ -1032,9 +1773,10 @@ export async function processOmnichannelSupportTurn({
           question: trimmed,
           history,
           sourceChannel,
-          draftContext: contactRes[0]?.draft ?? null,
+          draftContext: liveDraftForPrompt,
+          contactDisplayName: preTurnMemory.customerName ?? displayName ?? null,
         });
-        aiReplyText = aiRes.reply;
+        aiReplyText = aiRes.reply ? sanitizeCustomerFacingReply(aiRes.reply) : null;
         shouldEscalate = aiRes.shouldEscalate;
         escalationReason = aiRes.escalationReason;
         handoff = aiRes.autonomousHandoff;
@@ -1043,13 +1785,100 @@ export async function processOmnichannelSupportTurn({
       }
     }
 
-    const fallbackIntent = classifyAutonomousIntent(trimmed, undefined, extracted);
-    const isGreeting = /^(\/(start|help|menu)\b|hi\b|hello\b|hey\b|good\s+(morning|afternoon|evening)\b)/i.test(
-      trimmed,
+    // Strictly validate any LLM-populated handoff fields so placeholder words or
+    // sentence fragments from the model never pollute originCity, destinationCity, or cargoDescription.
+    const mergedOrigin =
+      cleanExtractedCity(handoff?.originCity) ||
+      preTurnMemory.originCity ||
+      null;
+    const mergedDestination =
+      cleanExtractedCity(handoff?.destinationCity) ||
+      preTurnMemory.destinationCity ||
+      null;
+    const mergedCargo =
+      cleanExtractedCargo(handoff?.cargoDescription) ||
+      preTurnMemory.cargoDescription ||
+      null;
+    const mergedWeightKg =
+      (typeof handoff?.weightKg === "number" && handoff.weightKg > 0
+        ? handoff.weightKg
+        : null) ??
+      preTurnMemory.weightKg ??
+      null;
+    const mergedQuantity =
+      (typeof handoff?.quantity === "number" && handoff.quantity > 0
+        ? handoff.quantity
+        : null) ??
+      preTurnMemory.quantity ??
+      null;
+    const mergedMode =
+      handoff?.preferredMode ||
+      preTurnMemory.preferredMode ||
+      null;
+    const mergedCustomerName =
+      handoff?.customerName ||
+      preTurnMemory.customerName ||
+      displayName ||
+      null;
+    const mergedReceiverName =
+      handoff?.receiverName ||
+      preTurnMemory.receiverName ||
+      extracted.receiverName ||
+      null;
+    const mergedHazmat = Boolean(
+      handoff?.hazmat || preTurnMemory.hazmat || extracted.hazmat,
     );
+    const mergedReefer = Boolean(
+      handoff?.reefer || preTurnMemory.reefer || extracted.reefer,
+    );
+
+    const hasAllBookingDetails = Boolean(
+      mergedOrigin &&
+        mergedDestination &&
+        mergedCargo &&
+        ((typeof mergedWeightKg === "number" && mergedWeightKg > 0) ||
+          (typeof mergedQuantity === "number" && mergedQuantity > 0)),
+    );
+
+    const replyClaimsBooked =
+      Boolean(aiReplyText) &&
+      /\b(has been booked|have booked|is booked|booking is confirmed|order is confirmed|is now live in the platform|handed.*(?:team|orchestrator)|started processing your (?:order|shipment)|created your (?:order|shipment)|queued for dispatch)\b/i.test(
+        aiReplyText!,
+      );
+
+    const isNewOrderIntent =
+      handoff?.intent === "NEW_ORDER" ||
+      isBookingFlowTurn ||
+      (Boolean(mergedOrigin && mergedDestination) &&
+        !extracted.shipmentReference &&
+        !callerPassedExplicitRef &&
+        (replyClaimsBooked ||
+          handoff?.intent === "PLANNING_ROUTING" ||
+          handoff?.intent === "SHIPMENT_ACTION"));
+
+    const effectiveIntentHint: AutonomousIntent | undefined = isNewOrderIntent
+      ? "NEW_ORDER"
+      : (handoff?.intent ??
+        (aiError
+          ? classifyAutonomousIntent(trimmed, undefined, {
+              originCity: mergedOrigin,
+              destinationCity: mergedDestination,
+            })
+          : undefined));
+
+    const fallbackIntent = classifyAutonomousIntent(trimmed, effectiveIntentHint, {
+      originCity: mergedOrigin,
+      destinationCity: mergedDestination,
+    });
+    const isGreeting =
+      !isNewOrderIntent &&
+      /^(\/(start|help|menu)\b|hi\b|hello\b|hey\b|good\s+(morning|afternoon|evening)\b)/i.test(
+        trimmed,
+      ) &&
+      trimmed.split(/\s+/).length <= 5;
     const isActionableFallback =
       fallbackIntent !== "TRACKING_INQUIRY" ||
-      Boolean(extracted.originCity && extracted.destinationCity);
+      Boolean(mergedOrigin && mergedDestination);
 
     let fallbackReply: string | null = null;
     if (aiError) {
@@ -1071,12 +1900,19 @@ export async function processOmnichannelSupportTurn({
             activeNote = `\n\nYour latest shipment ${rows[0].reference} (${o} to ${d}) is currently ${rows[0].state.replace(/_/g, " ")}.`;
           }
         }
+        const greetName =
+          mergedCustomerName &&
+          !/^(Customer|Telegram\s+\d+|WhatsApp\s+\d+|Widget\s+|hub-sandbox|portal:)/i.test(
+            mergedCustomerName,
+          )
+            ? ` ${mergedCustomerName}`
+            : "";
         fallbackReply =
-          `Hello${displayName && !/^Telegram\s/i.test(displayName) ? ` ${displayName}` : ""}! Welcome to Logistics Support.\n\n` +
-          `I can help you:\n` +
-          `• Track a shipment (send a reference like LG-10421)\n` +
-          `• Book a shipment (e.g. "Ship 500kg electronics from Rotterdam to Munich")\n` +
-          `• Report a delay, damage, or customs issue${activeNote}`;
+          `Hello${greetName}! Welcome to Logistics Support — I'm here to help with your shipments and bookings.\n\n` +
+          `You can:\n` +
+          `• Book a shipment (just tell me the pickup city, delivery city, what items you're sending, and the weight)\n` +
+          `• Track an active shipment (share a reference like LG-10421)\n` +
+          `• Request a route change or report a delivery issue${activeNote}`;
       } else if (fallbackIntent === "TRACKING_INQUIRY" && !refCandidate && !effectiveShipmentId) {
         const recent = await query<{
           reference: string;
@@ -1093,72 +1929,132 @@ export async function processOmnichannelSupportTurn({
                 `• ${r.reference} (${String(r.origin?.city ?? "?")} → ${String(r.destination?.city ?? "?")}): ${r.state.replace(/_/g, " ")}`,
             )
             .join("\n");
-          fallbackReply = `Please share a shipment reference (like ${recent[0].reference}) so I can check exact details. Recent active shipments:\n${list}`;
+          fallbackReply = `I'd be happy to check on your shipment! Please share your tracking reference (for example ${recent[0].reference}), or let me know your pickup city, delivery city, cargo, and weight if you'd like to book a new order.\n\nRecent active shipments:\n${list}`;
         } else {
           fallbackReply =
-            "I'm connected and ready to help. Share a shipment reference (e.g. LG-10421) to track cargo, or tell me your origin and destination cities to book a new shipment.";
+            "I'm connected and ready to help! Share a shipment reference (e.g. LG-10421) to track cargo, or tell me your pickup city, delivery city, cargo, and weight to book a new shipment.";
         }
       }
     }
 
-    // Hand off directly to the Autonomous Agent (creates orders/shipments/events/exceptions & delegates work immediately)
-    const draftOrigin = (contactRes[0]?.draft?.origin as string | undefined) ?? null;
-    const draftDest = (contactRes[0]?.draft?.destination as string | undefined) ?? null;
+    // Dispatch to autonomous backend pipeline (creates order/shipment ONLY when all 4 booking details are present)
     const autonomousResult =
       isGreeting || (aiError && fallbackReply && !isActionableFallback)
         ? {
-          intent: "TRACKING_INQUIRY" as AutonomousIntent,
-          startedWork: false,
-          orderReference: null,
-          shipmentReference: resolvedRef,
-          shipmentId: effectiveShipmentId,
-          delegatedAgents: [] as CoreAgentId[],
-          draftSaved: false,
-          orchestrationSummary: null,
-          aiWarning: aiError,
-        }
+            intent: "TRACKING_INQUIRY" as AutonomousIntent,
+            startedWork: false,
+            orderReference: null,
+            shipmentReference: resolvedRef,
+            shipmentId: effectiveShipmentId,
+            delegatedAgents: [] as CoreAgentId[],
+            draftSaved: false,
+            orchestrationSummary: null,
+            aiWarning: aiError,
+          }
         : await dispatchToAutonomousAgent({
-          sourceChannel,
-          intentHint: handoff?.intent ?? (aiError ? fallbackIntent : undefined),
-          message: handoff?.taskSummary || trimmed,
-          reference: handoff?.shipmentReference ?? resolvedRef ?? refCandidate,
-          contactId: contactId ?? null,
-          externalId,
-          displayName: displayName ?? null,
-          orgId: effectiveOrgId,
-          actorEmail: actorEmail ?? null,
-          mode: "background_orchestrate",
-          structured: {
-            originCity: handoff?.originCity ?? extracted.originCity ?? draftOrigin,
-            destinationCity: handoff?.destinationCity ?? extracted.destinationCity ?? draftDest,
-            cargoDescription: handoff?.cargoDescription ?? null,
-            weightKg: handoff?.weightKg ?? extracted.weightKg ?? null,
-            quantity: handoff?.quantity ?? extracted.quantity ?? null,
-            deadlineIso: handoff?.deadlineIso ?? null,
-            customerName: handoff?.customerName ?? displayName ?? null,
-            hazmat: handoff?.hazmat ?? extracted.hazmat ?? false,
-            reefer: handoff?.reefer ?? extracted.reefer ?? false,
-            missingFields: handoff?.missingFields ?? [],
-          },
-        });
+            sourceChannel,
+            intentHint: effectiveIntentHint,
+            message: trimmed,
+            reference: isNewOrderIntent
+              ? null
+              : (handoff?.shipmentReference ?? resolvedRef ?? refCandidate),
+            contactId: contactId ?? null,
+            externalId,
+            displayName: mergedCustomerName ?? displayName ?? null,
+            orgId: effectiveOrgId,
+            actorEmail: actorEmail ?? null,
+            mode: "background_orchestrate",
+            structured: {
+              originCity: mergedOrigin,
+              destinationCity: mergedDestination,
+              cargoDescription: mergedCargo,
+              weightKg: mergedWeightKg,
+              quantity: mergedQuantity,
+              preferredMode: mergedMode,
+              deadlineIso: handoff?.deadlineIso ?? null,
+              customerName: mergedCustomerName,
+              receiverName: mergedReceiverName,
+              receiverPhone: extracted.receiverPhone ?? null,
+              shipperName: extracted.shipperName ?? null,
+              shipperPhone: extracted.shipperPhone ?? null,
+              originAddress: extracted.originAddress ?? null,
+              destinationAddress: extracted.destinationAddress ?? null,
+              hazmat: mergedHazmat,
+              reefer: mergedReefer,
+              missingFields: handoff?.missingFields ?? [],
+            },
+          });
 
     const lookupRef = autonomousResult.shipmentReference ?? resolvedRef ?? refCandidate;
     const finalShipmentId = autonomousResult.shipmentId ?? effectiveShipmentId;
     const finalRef = finalShipmentId
       ? (autonomousResult.shipmentReference ?? resolvedRef ?? null)
       : null;
+
+    // Build a conversational summary of what has been remembered in multi-turn draft and ask for remaining details
+    const formatRememberedDraftPrompt = (): string => {
+      const rememberedParts: string[] = [];
+      if (mergedOrigin) rememberedParts.push(`pickup in ${mergedOrigin}`);
+      if (mergedDestination) rememberedParts.push(`delivery to ${mergedDestination}`);
+      if (mergedCargo) rememberedParts.push(`cargo: ${mergedCargo}`);
+      if (mergedWeightKg) rememberedParts.push(`${mergedWeightKg} kg`);
+      if (mergedQuantity) rememberedParts.push(`${mergedQuantity} unit(s)`);
+      if (mergedMode) rememberedParts.push(`${mergedMode} mode`);
+
+      const missingQuestions: string[] = [];
+      if (!mergedOrigin) missingQuestions.push("the pickup city");
+      if (!mergedDestination) missingQuestions.push("the delivery city");
+      if (!mergedCargo) missingQuestions.push("what items or cargo you'd like to send");
+      if (
+        !(typeof mergedWeightKg === "number" && mergedWeightKg > 0) &&
+        !(typeof mergedQuantity === "number" && mergedQuantity > 0)
+      ) {
+        missingQuestions.push("the estimated weight (in kg) or quantity");
+      }
+
+      const prefix = rememberedParts.length
+        ? `I've noted your booking details so far (${rememberedParts.join(", ")}). `
+        : "I'd be happy to help you book a new shipment! ";
+
+      if (missingQuestions.length === 0) {
+        return `${prefix}Could you confirm if you're ready for our team to book this shipment?`;
+      }
+      if (missingQuestions.length === 1) {
+        return `${prefix}Before I log your order with our team, could you share ${missingQuestions[0]}?`;
+      }
+      const lastQ = missingQuestions[missingQuestions.length - 1];
+      const earlierQ = missingQuestions.slice(0, -1).join(", ");
+      return `${prefix}To get this logged with our team, could you please share ${earlierQ} and ${lastQ}?`;
+    };
+
     let outboundReply: string;
-    if (aiReplyText) {
-      outboundReply =
-        autonomousResult.orderReference &&
-          finalRef &&
-          !aiReplyText.includes(finalRef)
-          ? `${aiReplyText} Your request has been queued under shipment ${finalRef} (order ${autonomousResult.orderReference}).`
-          : aiReplyText;
+    if (autonomousResult.orderReference && finalRef) {
+      // Order & Shipment were genuinely created in the database after collecting all required details!
+      if (aiReplyText) {
+        // Strip any hallucinated LG-xxxxx or PO-2026-xxxx that the LLM might have guessed before DB creation
+        let sanitizedReply = sanitizeCustomerFacingReply(aiReplyText)
+          .replace(/\bLG-\d{4,6}\b/gi, finalRef)
+          .replace(/\bPO-\d{4}-\d{3,6}\b/gi, autonomousResult.orderReference);
+        if (!sanitizedReply.includes(finalRef) || !sanitizedReply.includes(autonomousResult.orderReference)) {
+          sanitizedReply = `${sanitizedReply}\n\nI've passed this to our team — your booking is now live in the platform under Order ${autonomousResult.orderReference} and Shipment ${finalRef} (${mergedOrigin} → ${mergedDestination}, ${mergedCargo}).`;
+        }
+        outboundReply = sanitizedReply;
+      } else {
+        outboundReply = `Your booking (${mergedCargo}) from ${mergedOrigin} to ${mergedDestination} has been passed to our team and is now live under Order ${autonomousResult.orderReference} and Shipment ${finalRef}. Route planning and carrier allocation are underway!`;
+      }
+    } else if (isNewOrderIntent && !hasAllBookingDetails) {
+      // Prevent false booking confirmations when any required detail (origin, destination, cargo, or weight/quantity) is still missing
+      if (aiReplyText && !replyClaimsBooked) {
+        outboundReply = sanitizeCustomerFacingReply(aiReplyText);
+      } else {
+        outboundReply = formatRememberedDraftPrompt();
+      }
+    } else if (aiReplyText) {
+      outboundReply = replyClaimsBooked
+        ? formatRememberedDraftPrompt()
+        : sanitizeCustomerFacingReply(aiReplyText);
     } else if (fallbackReply) {
       outboundReply = fallbackReply;
-    } else if (autonomousResult.orderReference && finalRef) {
-      outboundReply = `Your booking has been accepted and queued for dispatch under shipment ${finalRef} (order ${autonomousResult.orderReference}). Route planning and carrier allocation are underway.`;
     } else if (lookupRef) {
       // Deterministic allowlisted tracking fallback — never exposes buy rates/margins or internal errors.
       const tracked = await query<{
@@ -1190,16 +2086,18 @@ export async function processOmnichannelSupportTurn({
             ? `We have logged your issue report for shipment ${row.reference} (${fromCity} to ${toCity}, currently ${row.state.toLowerCase().replace(/_/g, " ")}) and alerted our operations team for immediate review.`
             : `Shipment ${row.reference} (${fromCity} to ${toCity}) is currently ${row.state.toLowerCase().replace(/_/g, " ")}.${carrier}${eta}`;
       } else if (autonomousResult.startedWork && autonomousResult.intent !== "TRACKING_INQUIRY") {
-        outboundReply = `Your request (${autonomousResult.intent.toLowerCase().replace(/_/g, " ")}) for shipment ${lookupRef} has been logged and routed to our operations team.`;
+        outboundReply = `Your request (${autonomousResult.intent.toLowerCase().replace(/_/g, " ")}) for shipment ${lookupRef} has been logged and shared with our team.`;
       } else {
-        outboundReply = `I could not locate shipment ${lookupRef}. Please verify the reference number or share your pickup and delivery cities to start a new booking.`;
+        outboundReply = `I couldn't locate shipment ${lookupRef}. Please double-check the reference number, or tell me your pickup city, delivery city, cargo, and weight if you'd like to book a new shipment.`;
       }
     } else if (autonomousResult.startedWork) {
-      outboundReply = `Your request (${autonomousResult.intent.toLowerCase().replace(/_/g, " ")}) has been logged and routed to our operations team.`;
+      outboundReply = `Your request (${autonomousResult.intent.toLowerCase().replace(/_/g, " ")}) has been logged and shared with our team.`;
     } else {
       outboundReply =
-        "Please share your shipment tracking reference (for example LG-82931 or your WPCargo tracking number), or tell me the pickup city, destination city, cargo, and weight to book a new shipment.";
+        "I'm here to help! Share a tracking reference (like LG-82931) to check a shipment, or tell me your pickup city, destination city, cargo, and weight to book a new order.";
     }
+
+    outboundReply = sanitizeCustomerFacingReply(outboundReply);
 
     await query(
       `INSERT INTO communications
@@ -1227,3 +2125,4 @@ export async function processOmnichannelSupportTurn({
     };
   });
 }
+

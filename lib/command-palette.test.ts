@@ -8,12 +8,31 @@ import {
 } from "./command-palette";
 
 describe("command-palette pure helpers", () => {
-  it("indexes all 27 Control Tower routes with unique ids and hrefs", () => {
-    assert.equal(COMMAND_ITEMS.length, 27);
+  it("indexes all 29 Control Tower routes with unique ids and hrefs", () => {
+    assert.equal(COMMAND_ITEMS.length, 29);
     const ids = new Set(COMMAND_ITEMS.map((i) => i.id));
     const hrefs = new Set(COMMAND_ITEMS.map((i) => i.href));
-    assert.equal(ids.size, 27);
-    assert.equal(hrefs.size, 27);
+    assert.equal(ids.size, 29);
+    assert.equal(hrefs.size, 29);
+  });
+
+  it("hides Platform Builder routes from customer workspaces while exposing them to platform admins", () => {
+    const customerVisible = filterCommandItems("", COMMAND_ITEMS, {
+      isPlatformAdmin: false,
+    });
+    assert.equal(customerVisible.length, 26);
+    assert.equal(
+      customerVisible.some((i) => i.platformBuilderOnly),
+      false,
+    );
+
+    const ownerVisible = filterCommandItems("", COMMAND_ITEMS, {
+      isPlatformAdmin: true,
+    });
+    assert.equal(ownerVisible.length, 29);
+    assert.ok(ownerVisible.some((i) => i.href === "/platform-admin"));
+    assert.ok(ownerVisible.some((i) => i.href === "/qa-centre"));
+    assert.ok(ownerVisible.some((i) => i.href === "/simulation"));
   });
 
   it("prioritizes exact and prefix label matches over description matches", () => {

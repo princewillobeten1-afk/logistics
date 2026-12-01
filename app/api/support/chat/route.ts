@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { currentUser } from "@/lib/auth";
 import { handleFrontendLogisticsAction } from "@/lib/controllers/action-controller";
 import { query, runWithOrgScope } from "@/lib/db";
+import { verifySameOriginMutation } from "@/lib/request-origin";
 import {
   detectWorkspaceTampering,
   hasDepartmentAccess,
@@ -59,7 +60,11 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const contacts = await query<{ id: string; last_ref: string | null }>(
+    const contacts = await query<{
+      id: string;
+      last_ref: string | null;
+      draft?: Record<string, unknown> | null;
+    }>(
       `SELECT c.id,
               (SELECT s.reference FROM shipments s WHERE s.id = c.last_shipment_id) AS last_ref
          FROM channel_contacts c
@@ -70,7 +75,7 @@ export async function GET(req: NextRequest) {
 
     const contact = contacts[0];
     if (!contact) {
-      return NextResponse.json({ activeReference: null, turns: [] });
+      return NextResponse.json({ activeReference: null, draft: null, turns: [] });
     }
 
     const rows = await query<{ direction: string; body: string; created_at: Date }>(
@@ -83,6 +88,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       activeReference: contact.last_ref ?? null,
+      draft: contact.draft ?? null,
       turns: rows.map((r) => ({
         role: r.direction === "INBOUND" ? "customer" : "agent",
         text: r.body,
@@ -93,6 +99,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  if (!verifySameOriginMutation(req)) {
+    return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
+  }
   const user = await currentUser();
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

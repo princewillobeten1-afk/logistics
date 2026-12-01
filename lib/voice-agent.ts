@@ -1594,6 +1594,14 @@ export async function finalizeVoiceCallOutcome(
     return { ok: false, error: "Voice call not found." };
   }
 
+  if (
+    existing.completedAt !== null &&
+    (existing.status === "COMPLETED" || existing.status === "FAILED") &&
+    existing.outcome
+  ) {
+    return { ok: true, call: existing, outcome: existing.outcome };
+  }
+
   const sanitizedTranscript: VoiceTranscriptTurn[] = (
     input.transcript.length > 0 ? input.transcript : existing.transcript
   )

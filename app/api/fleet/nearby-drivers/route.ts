@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { scheduleBackgroundAgent } from "@/lib/agents/background";
 import { currentUser, may } from "@/lib/auth";
 import { isReachable, query, runWithOrgScope } from "@/lib/db";
+import { verifySameOriginMutation } from "@/lib/request-origin";
 import {
   detectWorkspaceTampering,
   hasDepartmentAccess,
@@ -278,6 +279,12 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  if (!verifySameOriginMutation(request)) {
+    return NextResponse.json(
+      { error: "Cross-origin request rejected." },
+      { status: 403 },
+    );
+  }
   const user = await currentUser();
   if (!user) {
     return NextResponse.json(

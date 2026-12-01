@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { currentUser, may } from "@/lib/auth";
+import { verifySameOriginMutation } from "@/lib/request-origin";
 import {
   ensureTelegramPollerRunning,
   syncTelegramUpdatesNow,
@@ -25,6 +26,13 @@ export async function POST(req: NextRequest) {
     ensureTelegramPollerRunning();
     const summary = await syncTelegramUpdatesNow({ longPollTimeoutSec: 0 });
     return NextResponse.json({ ok: true, mode: "worker", ...summary });
+  }
+
+  if (!verifySameOriginMutation(req)) {
+    return NextResponse.json(
+      { error: "Cross-origin request rejected." },
+      { status: 403 },
+    );
   }
 
   const user = await currentUser();

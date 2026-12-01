@@ -8,6 +8,7 @@ import {
   type FrontendLogisticsRequest,
 } from "@/lib/controllers/action-controller";
 import type { IntakeSourceChannel } from "@/lib/agents/autonomous";
+import { verifySameOriginMutation } from "@/lib/request-origin";
 import { detectWorkspaceTampering } from "@/lib/tenant-guard";
 
 export const dynamic = "force-dynamic";
@@ -59,6 +60,12 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  if (!verifySameOriginMutation(req)) {
+    return NextResponse.json(
+      { ok: false, error: "Cross-origin request rejected." },
+      { status: 403 },
+    );
+  }
   const user = await currentUser();
   if (!user) {
     return NextResponse.json(

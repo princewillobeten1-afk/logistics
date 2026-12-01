@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { claimDistributedWebhookReplay } from "@/lib/distributed-guard";
 import { resolvePublicOrigin } from "@/lib/request-origin";
 import {
   finalizeVoiceCallOutcome,
@@ -87,6 +88,14 @@ export async function POST(req: NextRequest) {
   }
 
   if (["completed", "failed", "busy", "no-answer", "canceled"].includes(callStatus)) {
+    const replay = await claimDistributedWebhookReplay(
+      org.id,
+      "TWILIO_STATUS",
+      `${call.id}:${callStatus}`,
+    );
+    if (!replay.fresh) {
+      return NextResponse.json({ ok: true, duplicate: true });
+    }
     const finalStatus = callStatus === "completed" ? "COMPLETED" : "FAILED";
     await finalizeVoiceCallOutcome(org.id, call.id, {
       transcript: call.transcript,

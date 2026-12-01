@@ -11,6 +11,7 @@ import { OnboardingModal } from "@/components/onboarding-modal";
 import { currentUser, requireUser } from "@/lib/auth";
 import { getWorkspaceNavAdaptation } from "@/lib/business-config/store";
 import { isPlatformAdminUser } from "@/lib/qa/admin-guard";
+import { hydrateTelegramFromContinuityCookie } from "@/app/settings/channel-actions";
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -22,12 +23,13 @@ export const metadata: Metadata = {
   title: "LogisOps",
   description: "LogisOps enterprise logistics operations, fleet planning, and dispatch platform.",
   icons: {
-    icon: "/images/landing/logisops-logo.jpg",
-    apple: "/images/landing/logisops-logo.jpg",
+    icon: "/assets/aistudio/CF109B98-EA50-453C-9C0A-55C737153CD4_355067db.png",
+    apple: "/assets/aistudio/CF109B98-EA50-453C-9C0A-55C737153CD4_355067db.png",
   },
   openGraph: {
     title: "LogisOps",
     description: "LogisOps enterprise logistics operations, fleet planning, and dispatch platform.",
+    images: ["/assets/aistudio/CF109B98-EA50-453C-9C0A-55C737153CD4_355067db.png"],
   },
 };
 
@@ -84,7 +86,10 @@ export default async function RootLayout({
     user = await requireUser();
   }
 
-  const navAdaptation = await getWorkspaceNavAdaptation(user.orgId);
+  const [navAdaptation] = await Promise.all([
+    getWorkspaceNavAdaptation(user.orgId),
+    hydrateTelegramFromContinuityCookie(user.orgId),
+  ]);
   const isPlatformAdmin = isPlatformAdminUser(user);
 
   return (

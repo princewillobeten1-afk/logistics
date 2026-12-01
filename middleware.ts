@@ -37,6 +37,8 @@ const PUBLIC_PATHS = new Set([
   "/api/platform-help/escalate",
   "/api/webhooks/whatsapp",
   "/api/webhooks/telegram",
+  "/api/webhooks/twilio/voice",
+  "/api/webhooks/twilio/status",
   "/api/channels/telegram/sync",
   "/api/intake/external",
   "/api/v1/ingest",

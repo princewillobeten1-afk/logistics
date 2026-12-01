@@ -9,6 +9,7 @@ import { executeAgentTask } from "@/lib/agents/orchestrator";
 import { currentUser, may } from "@/lib/auth";
 import { runWithOrgScope } from "@/lib/db";
 import { checkDistributedTenantRateLimit } from "@/lib/distributed-guard";
+import { verifySameOriginMutation } from "@/lib/request-origin";
 import {
   departmentForAgent,
   detectWorkspaceTampering,
@@ -18,6 +19,9 @@ import {
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
+  if (!verifySameOriginMutation(req)) {
+    return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
+  }
   const user = await currentUser();
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

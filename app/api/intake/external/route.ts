@@ -10,6 +10,7 @@ import {
   checkDistributedTenantRateLimit,
   claimDistributedWebhookReplay,
 } from "@/lib/distributed-guard";
+import { verifySameOriginMutation } from "@/lib/request-origin";
 import {
   detectWorkspaceTampering,
   hasDepartmentAccess,
@@ -46,6 +47,12 @@ export async function POST(req: NextRequest) {
 
   const user = await currentUser();
   if (user) {
+    if (!verifySameOriginMutation(req)) {
+      return NextResponse.json(
+        { error: "Cross-origin request rejected." },
+        { status: 403 },
+      );
+    }
     if (!may(user.role, "EDIT_SHIPMENT") || !hasDepartmentAccess(user, "ORDERS")) {
       return NextResponse.json(
         { error: "Your role or department does not permit external order intake." },

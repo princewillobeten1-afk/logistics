@@ -5,6 +5,7 @@ import type {
   BiDepartmentId,
   BiSnapshot,
 } from "@/lib/intelligence/types";
+import { verifySameOriginMutation } from "@/lib/request-origin";
 
 const ALL_DEPARTMENTS: BiDepartmentId[] = [
   "finance",
@@ -237,32 +238,36 @@ export function sanitizeInternalPath(path: string | null | undefined, fallback =
  * Verifies same-origin for cookie-authenticated POST mutations (CSRF protection).
  */
 export function isSameOriginMutation(req: NextRequest): boolean {
+  if (verifySameOriginMutation(req)) {
+    return true;
+  }
+  const requestedWith = req.headers.get("x-requested-with")?.trim();
+  if (requestedWith === "ControlTowerBI") {
+    return true;
+  }
   const origin = req.headers.get("origin");
   if (!origin) {
-    // Allow non-browser / same-origin fetch without Origin when X-Requested-With is set or referer matches
-    const requestedWith = req.headers.get("x-requested-with");
-    if (requestedWith === "XMLHttpRequest" || requestedWith === "ControlTowerBI") {
-      return true;
-    }
     const referer = req.headers.get("referer");
-    if (!referer) return true;
-    try {
-      const refHost = new URL(referer).host.toLowerCase();
-      const host = (req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? "").toLowerCase();
-      return !host || refHost === host;
-    } catch {
-      return false;
+    if (referer) {
+      try {
+        const refHost = new URL(referer).host.toLowerCase().replace(/:(80|443)$/, "");
+        const forwardedHost = req.headers
+          .get("x-forwarded-host")
+          ?.split(",")[0]
+          ?.trim()
+          .toLowerCase()
+          .replace(/:(80|443)$/, "");
+        const host = req.headers
+          .get("host")
+          ?.split(",")[0]
+          ?.trim()
+          .toLowerCase()
+          .replace(/:(80|443)$/, "");
+        return Boolean((forwardedHost && refHost === forwardedHost) || (host && refHost === host));
+      } catch {
+        return false;
+      }
     }
   }
-  try {
-    const originHost = new URL(origin).host.toLowerCase();
-    const expectedHost = (
-      req.headers.get("x-forwarded-host") ??
-      req.headers.get("host") ??
-      ""
-    ).toLowerCase();
-    return Boolean(expectedHost) && originHost === expectedHost;
-  } catch {
-    return false;
-  }
+  return false;
 }

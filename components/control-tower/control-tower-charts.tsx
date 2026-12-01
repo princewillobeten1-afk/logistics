@@ -59,6 +59,8 @@ export function ControlTowerCharts({
 
   const [hoveredLeft, setHoveredLeft] = useState<number>(0);
   const [hoveredRight, setHoveredRight] = useState<number>(0);
+  const [leftPointerActive, setLeftPointerActive] = useState<boolean>(false);
+  const [rightPointerActive, setRightPointerActive] = useState<boolean>(false);
 
   const [visibleModes, setVisibleModes] = useState<{
     sea: boolean;
@@ -168,11 +170,11 @@ export function ControlTowerCharts({
             <div className="ct-chart-legend" aria-hidden="true">
               <span>
                 <i className="ct-legend-line is-blue" />
-                Bookings
+                Bookings{leftHasData && activeLeft ? ` (${activeLeft.bookings})` : ""}
               </span>
               <span>
                 <i className="ct-legend-line is-emerald" />
-                Quotes
+                Quotes{leftHasData && activeLeft ? ` (${activeLeft.quotes})` : ""}
               </span>
             </div>
           </div>
@@ -188,7 +190,11 @@ export function ControlTowerCharts({
           </button>
         </div>
 
-        <div className="ct-chart-canvas-wrap">
+        <div
+          className="ct-chart-canvas-wrap"
+          onMouseEnter={() => setLeftPointerActive(true)}
+          onMouseLeave={() => setLeftPointerActive(false)}
+        >
           <svg
             viewBox={`0 0 ${W} ${H}`}
             className="ct-chart-svg"
@@ -216,7 +222,7 @@ export function ControlTowerCharts({
             })}
 
             {/* Active vertical guide */}
-            {bookingPts[safeLeftIdx] ? (
+            {bookingPts[safeLeftIdx] && leftPointerActive ? (
               <line
                 x1={bookingPts[safeLeftIdx].x}
                 y1={PAD_T}
@@ -272,8 +278,15 @@ export function ControlTowerCharts({
                     tabIndex={0}
                     role="button"
                     aria-label={`${d.label}: ${d.bookings} bookings, ${d.quotes} quotes`}
-                    onMouseEnter={() => setHoveredLeft(i)}
-                    onFocus={() => setHoveredLeft(i)}
+                    onMouseEnter={() => {
+                      setHoveredLeft(i);
+                      setLeftPointerActive(true);
+                    }}
+                    onFocus={() => {
+                      setHoveredLeft(i);
+                      setLeftPointerActive(true);
+                    }}
+                    onBlur={() => setLeftPointerActive(false)}
                     onClick={() => setHoveredLeft(i)}
                   />
                 </g>
@@ -292,11 +305,11 @@ export function ControlTowerCharts({
             ) : null}
           </svg>
 
-          {leftHasData && activeLeft && bookingPts[safeLeftIdx] ? (
+          {leftHasData && activeLeft && bookingPts[safeLeftIdx] && leftPointerActive ? (
             <div
               className="ct-chart-popover"
               style={{
-                left: `${Math.min(72, Math.max(12, (bookingPts[safeLeftIdx].x / W) * 100)).toFixed(2)}%`,
+                left: `${Math.min(78, Math.max(20, (bookingPts[safeLeftIdx].x / W) * 100)).toFixed(2)}%`,
               }}
             >
               <div className="ct-popover-title">{activeLeft.label}</div>
@@ -332,7 +345,7 @@ export function ControlTowerCharts({
                 onClick={() => toggleMode("sea")}
               >
                 <Ship size={12} strokeWidth={2} aria-hidden="true" />
-                <span>Sea</span>
+                <span>Sea{rightHasData && activeRight ? ` (${activeRight.sea})` : ""}</span>
               </button>
               <button
                 type="button"
@@ -341,7 +354,7 @@ export function ControlTowerCharts({
                 onClick={() => toggleMode("air")}
               >
                 <Plane size={12} strokeWidth={2} aria-hidden="true" />
-                <span>Air</span>
+                <span>Air{rightHasData && activeRight ? ` (${activeRight.air})` : ""}</span>
               </button>
               <button
                 type="button"
@@ -350,7 +363,7 @@ export function ControlTowerCharts({
                 onClick={() => toggleMode("road")}
               >
                 <Truck size={12} strokeWidth={2} aria-hidden="true" />
-                <span>Road</span>
+                <span>Road{rightHasData && activeRight ? ` (${activeRight.road})` : ""}</span>
               </button>
             </div>
           </div>
@@ -366,7 +379,11 @@ export function ControlTowerCharts({
           </button>
         </div>
 
-        <div className="ct-chart-canvas-wrap">
+        <div
+          className="ct-chart-canvas-wrap"
+          onMouseEnter={() => setRightPointerActive(true)}
+          onMouseLeave={() => setRightPointerActive(false)}
+        >
           <svg
             viewBox={`0 0 ${W} ${H}`}
             className="ct-chart-svg"
@@ -392,7 +409,7 @@ export function ControlTowerCharts({
               );
             })}
 
-            {roadPts[safeRightIdx] ? (
+            {roadPts[safeRightIdx] && rightPointerActive ? (
               <line
                 x1={roadPts[safeRightIdx].x}
                 y1={PAD_T}
@@ -439,8 +456,15 @@ export function ControlTowerCharts({
                     tabIndex={0}
                     role="button"
                     aria-label={`${d.label}: Sea ${d.sea}, Air ${d.air}, Road ${d.road}`}
-                    onMouseEnter={() => setHoveredRight(i)}
-                    onFocus={() => setHoveredRight(i)}
+                    onMouseEnter={() => {
+                      setHoveredRight(i);
+                      setRightPointerActive(true);
+                    }}
+                    onFocus={() => {
+                      setHoveredRight(i);
+                      setRightPointerActive(true);
+                    }}
+                    onBlur={() => setRightPointerActive(false)}
                     onClick={() => setHoveredRight(i)}
                   />
                 </g>
@@ -459,11 +483,11 @@ export function ControlTowerCharts({
             ) : null}
           </svg>
 
-          {rightHasData && activeRight && roadPts[safeRightIdx] ? (
+          {rightHasData && activeRight && roadPts[safeRightIdx] && rightPointerActive ? (
             <div
               className="ct-chart-popover"
               style={{
-                left: `${Math.min(72, Math.max(12, (roadPts[safeRightIdx].x / W) * 100)).toFixed(2)}%`,
+                left: `${Math.min(78, Math.max(20, (roadPts[safeRightIdx].x / W) * 100)).toFixed(2)}%`,
               }}
             >
               <div className="ct-popover-title">{activeRight.label}</div>

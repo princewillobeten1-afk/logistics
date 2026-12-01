@@ -12,6 +12,7 @@ import {
 } from "@/lib/auth";
 import {
   configureTelegramChannelInDb,
+  ensureTelegramPollerRunning,
   syncTelegramUpdatesNow,
   triggerTelegramPollNow,
 } from "@/lib/channels/telegram";
@@ -65,9 +66,10 @@ async function setTelegramContinuityCookie(
   }
 }
 
-async function hydrateTelegramFromContinuityCookie(orgId: string): Promise<void> {
-  if (!isUsingLocalStore() || !orgId) return;
+export async function hydrateTelegramFromContinuityCookie(orgId: string): Promise<void> {
+  if (!isUsingLocalStore() || !orgId || orgId.startsWith("sim-sandbox-qa-")) return;
   try {
+    ensureTelegramPollerRunning();
     const jar = await cookies();
     const raw = jar.get(TELEGRAM_CONTINUITY_COOKIE)?.value;
     if (!raw) return;
@@ -75,13 +77,13 @@ async function hydrateTelegramFromContinuityCookie(orgId: string): Promise<void>
     const parsed = JSON.parse(unsealed) as Partial<SealedTelegramContinuity>;
     if (
       !parsed ||
-      parsed.orgId !== orgId ||
       typeof parsed.sealedCredentials !== "string" ||
       !parsed.sealedCredentials
     ) {
       return;
     }
 
+    let hydrated = false;
     await runWithOrgScope(orgId, async () => {
       const rows = await query<{ state: string; has_credentials?: boolean }>(
         `SELECT state, (credentials IS NOT NULL) AS has_credentials
@@ -117,7 +119,12 @@ async function hydrateTelegramFromContinuityCookie(orgId: string): Promise<void>
           "TELEGRAM",
         ],
       );
+      hydrated = true;
     });
+
+    if (hydrated) {
+      triggerTelegramPollNow();
+    }
   } catch {
     // Ignore malformed continuity cookie
   }

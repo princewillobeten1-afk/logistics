@@ -212,6 +212,25 @@ test("tenant-scoped voice calls, approval gating, rules, and post-call finalizat
       assert.equal(done.outcome.confirmedDockBay, "7");
       assert.ok(done.call.followUpAgents.includes("warehouse-coordination"));
       assert.ok(done.call.appliedUpdates.length >= 1);
+
+      // Duplicate status callback / replay must be idempotent and not duplicate appliedUpdates
+      const replay = await finalizeVoiceCallOutcome(orgId, routine.call.id, {
+        durationSec: 99,
+        actor: "twilio-status-webhook",
+        transcript: [
+          {
+            speaker: "counterparty",
+            text: "Dock 99 conflict replay",
+            at: new Date().toISOString(),
+          },
+        ],
+      });
+      assert.equal(replay.ok, true);
+      if (replay.ok) {
+        assert.equal(replay.call.durationSec, 42);
+        assert.equal(replay.outcome.confirmedDockBay, "7");
+        assert.equal(replay.call.appliedUpdates.length, done.call.appliedUpdates.length);
+      }
     }
   }
 

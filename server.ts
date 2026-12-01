@@ -15,7 +15,9 @@ const port = Number(process.env.PORT ?? 3000);
 
 const LIVE_MODEL = "gemini-3.8-live";
 const SESSION_COOKIE = "logistics_session";
-const LOCAL_STORE_PATH = path.join(tmpdir(), "logistics-local-store.json");
+const LOCAL_STORE_PATH =
+  process.env.LOGISTICS_LOCAL_STORE_PATH?.trim() ||
+  path.join(tmpdir(), "logistics-local-store.json");
 const ALLOWED_VOICES = new Set(["Zephyr", "Puck", "Charon", "Kore", "Fenrir"]);
 
 interface AuthContext {

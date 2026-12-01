@@ -7,6 +7,7 @@ import {
 import { MissingGeminiKeyError } from "@/lib/agents/gemini-client";
 import { currentUser, may } from "@/lib/auth";
 import { checkDistributedTenantRateLimit } from "@/lib/distributed-guard";
+import { verifySameOriginMutation } from "@/lib/request-origin";
 import { detectWorkspaceTampering } from "@/lib/tenant-guard";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +22,9 @@ const VALID_SCOPES = new Set<OperationsSweepScope>([
 ]);
 
 export async function POST(req: NextRequest) {
+  if (!verifySameOriginMutation(req)) {
+    return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
+  }
   const user = await currentUser();
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

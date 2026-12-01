@@ -58,6 +58,21 @@ function verdictToneClass(verdict: string): string {
   return "qa-tone-crit";
 }
 
+function formatVerdictLabel(verdict: string): string {
+  switch (verdict) {
+    case "READY_FOR_PRODUCTION_DEPLOYMENT":
+      return "Production Ready";
+    case "READY_FOR_CONTROLLED_PILOT":
+      return "Controlled Pilot Ready";
+    case "READY_WITH_OUTSTANDING_LIMITATIONS":
+      return "Ready with Limitations";
+    case "NOT_READY_FOR_PRODUCTION":
+      return "Not Ready (Blockers)";
+    default:
+      return verdict.replace(/_/g, " ");
+  }
+}
+
 function matchesWindow(iso: string | null | undefined, window: TimeWindow, anchorIso: string): boolean {
   if (window === "ALL") return true;
   if (!iso) return false;
@@ -249,9 +264,9 @@ export function PlatformOwnerDashboard({
             {data.health.ai.successRatePct}% AI
           </div>
           <div className="qa-kpi-sub">
-            <span className="qa-num">{data.health.ai.totalRuns}</span> AI runs · QA{" "}
-            <span className={`qa-mono ${verdictToneClass(data.health.qa.readinessVerdict)}`}>
-              {data.health.qa.readinessVerdict}
+            <span className="qa-num">{data.health.ai.totalRuns}</span> AI runs ·{" "}
+            <span className={verdictToneClass(data.health.qa.readinessVerdict)}>
+              {formatVerdictLabel(data.health.qa.readinessVerdict)}
             </span>{" "}
             (<span className="qa-num">{data.health.qa.readinessScore}</span>/100)
           </div>
@@ -462,8 +477,11 @@ export function PlatformOwnerDashboard({
                 Aggregate execution reliability across Gemini orchestration, external connectors, and internal QA readiness.
               </p>
             </div>
-            <span className={`qa-status-label ${verdictToneClass(data.health.qa.readinessVerdict)}`}>
-              {data.health.qa.readinessVerdict}
+            <span
+              className={`qa-status-label ${verdictToneClass(data.health.qa.readinessVerdict)}`}
+              title={data.health.qa.readinessVerdict}
+            >
+              {formatVerdictLabel(data.health.qa.readinessVerdict)}
             </span>
           </div>
 

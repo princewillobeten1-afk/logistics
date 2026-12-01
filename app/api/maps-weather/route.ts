@@ -9,6 +9,7 @@ import {
 } from "@/lib/map-layers";
 import { getServerMapsApiKey } from "@/lib/maps-config";
 import { isQuotaErrorMessage } from "@/lib/maps-grounding";
+import { verifySameOriginMutation } from "@/lib/request-origin";
 
 interface WeatherPointInput {
   id: string;
@@ -241,6 +242,9 @@ async function fetchOpenMeteoForPoints(
 }
 
 export async function POST(req: NextRequest) {
+  if (!verifySameOriginMutation(req)) {
+    return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
+  }
   const user = await currentUser();
   if (!user) {
     return NextResponse.json({ error: "Authentication required." }, { status: 401 });

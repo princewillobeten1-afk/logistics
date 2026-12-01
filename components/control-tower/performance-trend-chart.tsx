@@ -100,6 +100,7 @@ export function PerformanceTrendChart({
   }, [data]);
 
   const [hoveredIdx, setHoveredIdx] = useState<number>(defaultIdx);
+  const [isPointerActive, setIsPointerActive] = useState<boolean>(false);
 
   const summary = useMemo(() => summarizeSevenDayPerformance(data), [data]);
 
@@ -117,7 +118,7 @@ export function PerformanceTrendChart({
   const H = 228;
   const PAD_L = 56;
   const PAD_R = 66;
-  const PAD_T = 20;
+  const PAD_T = 22;
   const PAD_B = 34;
   const plotW = W - PAD_L - PAD_R;
   const plotH = H - PAD_T - PAD_B;
@@ -194,7 +195,7 @@ export function PerformanceTrendChart({
     return formatCompactCurrency(maxCost * frac, currency);
   }
 
-  const popoverLeftPct = Math.min(76, Math.max(12, (activeX / W) * 100)).toFixed(2);
+  const popoverLeftPct = Math.min(82, Math.max(18, (activeX / W) * 100)).toFixed(2);
 
   return (
     <section
@@ -209,6 +210,31 @@ export function PerformanceTrendChart({
               Daily shipment volume, CO₂e emissions, and average cost per shipment
             </p>
           </div>
+          {summary.hasAnyData && activeDay ? (
+            <div className="ct-chart-active-pill" aria-live="polite">
+              <span className="ct-active-pill-date">
+                {activeDay.weekday}, {activeDay.label}
+              </span>
+              {visible.shipments ? (
+                <span>
+                  <i className="ct-popover-ring is-blue" aria-hidden="true" />
+                  <strong>{activeDay.shipments}</strong> loads
+                </span>
+              ) : null}
+              {visible.emissions ? (
+                <span>
+                  <i className="ct-popover-ring is-emerald" aria-hidden="true" />
+                  <strong>{formatKg(activeDay.emissionsKg)}</strong>
+                </span>
+              ) : null}
+              {visible.costPerShipment ? (
+                <span>
+                  <i className="ct-popover-ring is-amber" aria-hidden="true" />
+                  <strong>{formatFullCurrency(activeDay.costPerShipmentMinor, currency)}</strong>
+                </span>
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
         <div
@@ -284,7 +310,11 @@ export function PerformanceTrendChart({
         </div>
       </dl>
 
-      <div className="ct-chart-canvas-wrap ct-perf-canvas">
+      <div
+        className="ct-chart-canvas-wrap ct-perf-canvas"
+        onMouseEnter={() => setIsPointerActive(true)}
+        onMouseLeave={() => setIsPointerActive(false)}
+      >
         <svg
           viewBox={`0 0 ${W} ${H}`}
           className="ct-chart-svg"
@@ -448,8 +478,15 @@ export function PerformanceTrendChart({
                   tabIndex={0}
                   role="button"
                   aria-label={`${d.weekday} ${d.label}: ${d.shipments} shipments, ${formatKg(d.emissionsKg)} CO2e, average cost ${formatFullCurrency(d.costPerShipmentMinor, currency)}`}
-                  onMouseEnter={() => setHoveredIdx(i)}
-                  onFocus={() => setHoveredIdx(i)}
+                  onMouseEnter={() => {
+                    setHoveredIdx(i);
+                    setIsPointerActive(true);
+                  }}
+                  onFocus={() => {
+                    setHoveredIdx(i);
+                    setIsPointerActive(true);
+                  }}
+                  onBlur={() => setIsPointerActive(false)}
                   onClick={() => setHoveredIdx(i)}
                 />
               </g>
@@ -468,7 +505,7 @@ export function PerformanceTrendChart({
           ) : null}
         </svg>
 
-        {summary.hasAnyData && activeDay ? (
+        {summary.hasAnyData && activeDay && isPointerActive ? (
           <div
             className="ct-chart-popover ct-perf-popover"
             style={{ left: `${popoverLeftPct}%` }}

@@ -135,9 +135,21 @@ export function CustomerSupportHub({
   const [sandboxError, setSandboxError] = useState<string | null>(null);
   const [createdShipmentRef, setCreatedShipmentRef] = useState<string | null>(null);
   const [createdOrderRef, setCreatedOrderRef] = useState<string | null>(null);
-  const [sessionKey] = useState(
-    () => `hub-sandbox:${Math.random().toString(36).slice(2, 10)}`,
-  );
+  const [sandboxDraft, setSandboxDraft] = useState<Record<string, unknown> | null>(null);
+  const [sessionKey, setSessionKey] = useState<string>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = window.localStorage.getItem("logisops_hub_sandbox_session_v1");
+        if (saved && saved.trim()) return saved.trim();
+        const generated = `hub-sandbox:${Math.random().toString(36).slice(2, 10)}`;
+        window.localStorage.setItem("logisops_hub_sandbox_session_v1", generated);
+        return generated;
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    return "hub-sandbox:default";
+  });
   const sandboxEndRef = useRef<HTMLDivElement>(null);
 
   // Deploy & Website Chat Widget config state
@@ -177,6 +189,55 @@ export function CustomerSupportHub({
     sandboxEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [sandboxTurns, sandboxSending]);
 
+  // Load persisted multi-turn conversation history and draft memory whenever channel or sessionKey changes
+  useEffect(() => {
+    let active = true;
+    const scopedKey = `${sandboxChannel.toLowerCase()}:${sessionKey}`;
+    void (async () => {
+      try {
+        const res = await fetch(
+          `/api/support/chat?channel=${encodeURIComponent(sandboxChannel)}&sessionKey=${encodeURIComponent(scopedKey)}`,
+          { cache: "no-store" },
+        );
+        if (!res.ok || !active) return;
+        const data = (await res.json()) as {
+          activeReference?: string | null;
+          draft?: Record<string, unknown> | null;
+          turns?: SandboxTurn[];
+        };
+        if (!active) return;
+        if (Array.isArray(data.turns)) {
+          setSandboxTurns(data.turns);
+        }
+        setSandboxDraft(data.draft ?? null);
+        if (data.activeReference) {
+          setCreatedShipmentRef(data.activeReference);
+        }
+      } catch {
+        // Non-fatal history load error
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [sandboxChannel, sessionKey]);
+
+  function startNewSandboxConversation() {
+    const nextKey = `hub-sandbox:${Math.random().toString(36).slice(2, 10)}`;
+    try {
+      window.localStorage.setItem("logisops_hub_sandbox_session_v1", nextKey);
+    } catch {
+      // Ignore storage error
+    }
+    setSessionKey(nextKey);
+    setSandboxTurns([]);
+    setSandboxDraft(null);
+    setCreatedShipmentRef(null);
+    setCreatedOrderRef(null);
+    setSandboxRef("");
+    setSandboxError(null);
+  }
+
   const filteredThreads =
     channelFilter === "ALL"
       ? threads
@@ -197,6 +258,8 @@ export function CustomerSupportHub({
     ]);
     setSandboxSending(true);
 
+    const scopedKey = `${sandboxChannel.toLowerCase()}:${sessionKey}`;
+
     try {
       const res = await fetch("/api/support/chat", {
         method: "POST",
@@ -208,7 +271,7 @@ export function CustomerSupportHub({
           channel: sandboxChannel,
           message: trimmed,
           reference: sandboxRef.trim() || undefined,
-          sessionKey: `${sandboxChannel.toLowerCase()}:${sessionKey}`,
+          sessionKey: scopedKey,
         }),
       });
 
@@ -238,6 +301,23 @@ export function CustomerSupportHub({
       }
       if (data.orderReference) {
         setCreatedOrderRef(data.orderReference);
+        setSandboxDraft(null);
+      } else {
+        // Refresh draft memory snapshot so the operator sees remembered multi-turn slots
+        try {
+          const histRes = await fetch(
+            `/api/support/chat?channel=${encodeURIComponent(sandboxChannel)}&sessionKey=${encodeURIComponent(scopedKey)}`,
+            { cache: "no-store" },
+          );
+          if (histRes.ok) {
+            const histData = (await histRes.json()) as {
+              draft?: Record<string, unknown> | null;
+            };
+            setSandboxDraft(histData.draft ?? null);
+          }
+        } catch {
+          // Non-fatal
+        }
       }
       if (data.autonomousStarted || data.orderReference || data.reference) {
         router.refresh();
@@ -614,10 +694,28 @@ export function CustomerSupportHub({
                 className="support-ref-input"
                 value={sandboxRef}
                 onChange={(e) => setSandboxRef(e.target.value)}
-                placeholder="Optional shipment reference (e.g. SHP-1001)"
+                placeholder="Optional shipment reference (e.g. LG-10421)"
                 aria-label="Optional shipment reference for customer simulation"
               />
+              {sandboxTurns.length > 0 ? (
+                <button
+                  type="button"
+                  className="btn-ghost-sm"
+                  onClick={startNewSandboxConversation}
+                  title="Reset session memory and start a new conversation"
+                >
+                  New conversation
+                </button>
+              ) : null}
             </div>
+
+            {sandboxDraft && draftSummary(sandboxDraft) ? (
+              <div className="hub-sandbox-handoff" role="status">
+                <span>
+                  <strong>Bot Conversation Memory:</strong> {draftSummary(sandboxDraft)}
+                </span>
+              </div>
+            ) : null}
 
             <div className="hub-sandbox-log">
               {sandboxTurns.length === 0 ? (
@@ -632,8 +730,8 @@ export function CustomerSupportHub({
                           ? "WhatsApp"
                           : "Telegram"}
                     </strong>
-                    . Replies stay strictly tenant-scoped and never expose
-                    carrier buy rates or internal margins.
+                    . The bot remembers multi-turn context across messages and
+                    hands confirmed bookings directly to your Orchestrator Agent.
                   </p>
                   <div className="support-quick-prompts">
                     {SANDBOX_PROMPTS[sandboxChannel].map((sample) => (
@@ -671,18 +769,25 @@ export function CustomerSupportHub({
             {createdShipmentRef || createdOrderRef ? (
               <div className="hub-sandbox-handoff">
                 <span>
-                  Fulfillment triggered
+                  Orchestrator Handoff Complete
                   {createdOrderRef ? ` · Order ${createdOrderRef}` : ""}
                   {createdShipmentRef ? ` · Shipment ${createdShipmentRef}` : ""}
                 </span>
-                {createdShipmentRef ? (
-                  <Link
-                    href={`/shipments/${encodeURIComponent(createdShipmentRef)}`}
-                    className="hub-inline-link"
-                  >
-                    Open shipment
-                  </Link>
-                ) : null}
+                <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
+                  {createdOrderRef ? (
+                    <Link href="/orders" className="hub-inline-link">
+                      View in Orders
+                    </Link>
+                  ) : null}
+                  {createdShipmentRef ? (
+                    <Link
+                      href={`/shipments/${encodeURIComponent(createdShipmentRef)}`}
+                      className="hub-inline-link"
+                    >
+                      Open shipment
+                    </Link>
+                  ) : null}
+                </div>
               </div>
             ) : null}
 

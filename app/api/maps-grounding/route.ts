@@ -4,6 +4,7 @@ import {
   MissingGeminiKeyError,
 } from "@/lib/agents/gemini-client";
 import { currentUser } from "@/lib/auth";
+import { verifySameOriginMutation } from "@/lib/request-origin";
 import {
   buildCorridorGroundingPrompt,
   extractMapsGroundingSources,
@@ -21,6 +22,12 @@ interface MapsGroundingBody {
 }
 
 export async function POST(req: NextRequest) {
+  if (!verifySameOriginMutation(req)) {
+    return NextResponse.json(
+      { error: "Cross-origin request rejected." },
+      { status: 403 },
+    );
+  }
   const user = await currentUser();
   if (!user) {
     return NextResponse.json(

@@ -32,9 +32,20 @@ export function TrackChat({ initialReference }: { initialReference?: string }) {
     orderReference: string | null;
   } | null>(null);
   const [pending, startTransition] = useTransition();
-  const [sessionKey] = useState(
-    () => `portal:${Math.random().toString(36).slice(2, 10)}`,
-  );
+  const [sessionKey] = useState<string>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = window.localStorage.getItem("logisops_track_session_v1");
+        if (saved && saved.trim()) return saved.trim();
+        const generated = `portal:${Math.random().toString(36).slice(2, 10)}`;
+        window.localStorage.setItem("logisops_track_session_v1", generated);
+        return generated;
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    return "portal:default";
+  });
   const [followUpTicks, setFollowUpTicks] = useState(0);
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -42,20 +53,36 @@ export function TrackChat({ initialReference }: { initialReference?: string }) {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [turns, pending]);
 
-  // Auto-load shipment details when linked via `/track?ref=...`
+  // Auto-load conversation history (and shipment details when linked via `/track?ref=...`)
   useEffect(() => {
-    if (!initialReference?.trim()) return;
     let active = true;
     void (async () => {
-      const found = await lookupShipment(initialReference);
-      if (active && found) {
-        setShipment(found);
-        const conv = await conversation(
-          found.reference,
-          `${channel.toLowerCase()}:${sessionKey}`,
-          channel,
-        );
-        if (active) setTurns(conv.turns);
+      if (initialReference?.trim()) {
+        const found = await lookupShipment(initialReference);
+        if (active && found) {
+          setShipment(found);
+          const conv = await conversation(
+            found.reference,
+            `${channel.toLowerCase()}:${sessionKey}`,
+            channel,
+          );
+          if (active) setTurns(conv.turns);
+          return;
+        }
+      }
+      const conv = await conversation(
+        "",
+        `${channel.toLowerCase()}:${sessionKey}`,
+        channel,
+      );
+      if (!active) return;
+      setTurns(conv.turns);
+      if (conv.activeReference) {
+        const found = await lookupShipment(conv.activeReference);
+        if (active && found) {
+          setShipment(found);
+          setReference(found.reference);
+        }
       }
     })();
     return () => {

@@ -15,6 +15,7 @@ export interface DistributedRateLimitResult {
 export type WebhookReplayChannel =
   | "WHATSAPP"
   | "TELEGRAM"
+  | "TWILIO_STATUS"
   | "EXTERNAL_INTAKE"
   | "INTEGRATION_WEBHOOK";
 

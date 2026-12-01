@@ -20,10 +20,10 @@ export default async function ResetPasswordPage({
             <div className="lp-auth-logo-lock">
               <span className="lp-brand-mark lp-brand-mark-sm">
                 <Image
-                  src="/images/landing/logisops-logo.jpg"
+                  src="/assets/aistudio/CF109B98-EA50-453C-9C0A-55C737153CD4_355067db.png"
                   alt="LogisOps logo"
-                  width={26}
-                  height={26}
+                  width={34}
+                  height={28}
                   className="lp-brand-mark-img"
                   referrerPolicy="no-referrer"
                 />
@@ -44,10 +44,10 @@ export default async function ResetPasswordPage({
               <div className="lp-auth-logo-lock">
                 <span className="lp-brand-mark lp-brand-mark-sm">
                   <Image
-                    src="/images/landing/logisops-logo.jpg"
+                    src="/assets/aistudio/CF109B98-EA50-453C-9C0A-55C737153CD4_355067db.png"
                     alt="LogisOps logo"
-                    width={24}
-                    height={24}
+                    width={34}
+                    height={28}
                     className="lp-brand-mark-img"
                     referrerPolicy="no-referrer"
                   />
