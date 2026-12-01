@@ -17578,17 +17578,62 @@ a.pagination-btn:focus-visible {
   min-width: 0;
 }
 
-.help-drawer-badge {
-  width: 1.875rem;
-  height: 1.875rem;
-  border-radius: var(--radius-sm);
-  background: rgba(45, 212, 191, 0.14);
-  border: 1px solid rgba(45, 212, 191, 0.35);
-  color: #2dd4bf;
+.help-launcher-logo {
+  width: 1.55rem;
+  height: 1.3rem;
+  padding: 1px;
+  border-radius: 5px;
+  background: #010d1f;
+  border: 1px solid rgba(251, 146, 60, 0.35);
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
   flex-shrink: 0;
+}
+
+.help-drawer-badge {
+  width: 2.15rem;
+  height: 1.85rem;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: #010d1f;
+  border: 1px solid rgba(251, 146, 60, 0.35);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.support-bot-brand-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.625rem 0.875rem;
+  background: color-mix(in srgb, var(--surface-raised, var(--surface)) 92%, var(--accent) 8%);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  margin-bottom: 0.625rem;
+}
+
+.support-bot-brand-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.support-bot-brand-copy strong {
+  font-size: 0.84375rem;
+  font-weight: 650;
+  color: var(--ink);
+  line-height: 1.2;
+}
+
+.support-bot-brand-copy span {
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+  line-height: 1.25;
 }
 
 .help-drawer-title strong {

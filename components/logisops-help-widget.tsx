@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -7,7 +8,6 @@ import {
   ArrowRight,
   Check,
   Copy,
-  LifeBuoy,
   Mail,
   Send,
   Ticket,
@@ -395,7 +395,16 @@ export function LogisOpsHelpWidget({
           onClick={() => setOpen(true)}
           aria-label="Open LogisOps Help platform support"
         >
-          <LifeBuoy size={16} strokeWidth={2} aria-hidden="true" />
+          <span className="help-launcher-logo" aria-hidden="true">
+            <Image
+              src="/assets/aistudio/CF109B98-EA50-453C-9C0A-55C737153CD4_355067db.png"
+              alt=""
+              width={24}
+              height={20}
+              className="brand-mark-img"
+              referrerPolicy="no-referrer"
+            />
+          </span>
           <span>LogisOps Help</span>
         </button>
       ) : null}
@@ -415,7 +424,14 @@ export function LogisOpsHelpWidget({
             <header className="help-drawer-head">
               <div className="help-drawer-title">
                 <span className="help-drawer-badge" aria-hidden="true">
-                  <LifeBuoy size={15} strokeWidth={2} />
+                  <Image
+                    src="/assets/aistudio/CF109B98-EA50-453C-9C0A-55C737153CD4_355067db.png"
+                    alt="LogisOps"
+                    width={30}
+                    height={25}
+                    className="brand-mark-img"
+                    referrerPolicy="no-referrer"
+                  />
                 </span>
                 <div>
                   <strong>LogisOps Help</strong>

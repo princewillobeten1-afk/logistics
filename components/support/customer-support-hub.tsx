@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -669,6 +670,22 @@ export function CustomerSupportHub({
             title="Test your customer-facing AI bot"
             hint={`simulating ${orgName} end-customer channels`}
           >
+            <div className="support-bot-brand-bar" style={{ marginBottom: "0.75rem" }}>
+              <span className="brand-mark brand-mark-logo" aria-hidden="true">
+                <Image
+                  src="/assets/aistudio/CF109B98-EA50-453C-9C0A-55C737153CD4_355067db.png"
+                  alt="LogisOps"
+                  width={34}
+                  height={28}
+                  className="brand-mark-img"
+                  referrerPolicy="no-referrer"
+                />
+              </span>
+              <div className="support-bot-brand-copy">
+                <strong>{botName.trim() || `${orgName} Customer Support Bot`}</strong>
+                <span>Powered by LogisOps · Omnichannel customer assistant</span>
+              </div>
+            </div>
             <div className="hub-sandbox-controls">
               <div className="support-channel-bar" role="group" aria-label="Simulated customer channel">
                 <span className="support-channel-label">Simulate channel</span>

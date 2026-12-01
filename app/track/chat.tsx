@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { ClientWhen } from "@/components/client-time";
@@ -325,6 +326,29 @@ export function TrackChat({ initialReference }: { initialReference?: string }) {
       ) : null}
 
       <section className="chat" aria-label="AI Customer Support Agent conversation">
+        <div className="support-bot-brand-bar">
+          <span className="brand-mark brand-mark-logo" aria-hidden="true">
+            <Image
+              src="/assets/aistudio/CF109B98-EA50-453C-9C0A-55C737153CD4_355067db.png"
+              alt="LogisOps"
+              width={34}
+              height={28}
+              className="brand-mark-img"
+              referrerPolicy="no-referrer"
+            />
+          </span>
+          <div className="support-bot-brand-copy">
+            <strong>LogisOps Customer Support Bot</strong>
+            <span>
+              {channel === "WEBSITE_CHAT"
+                ? "Website Chat"
+                : channel === "WHATSAPP"
+                  ? "WhatsApp Business"
+                  : "Telegram Bot"}{" "}
+              · Live shipment &amp; booking assistant
+            </span>
+          </div>
+        </div>
         <div className="chat-log">
           {turns.length === 0 ? (
             <p className="chat-hint">
