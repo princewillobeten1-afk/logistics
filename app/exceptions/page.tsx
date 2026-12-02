@@ -2,6 +2,8 @@ import { Empty, Offline, Panel, Pill, ShipmentLink } from "@/app/components";
 import { Live } from "@/app/live";
 import { PaginationBar } from "@/components/pagination-bar";
 import { TableSearchBar } from "@/components/table-search-bar";
+import { requireUser } from "@/lib/auth";
+import { runWithOrgScope } from "@/lib/db";
 import { relative } from "@/lib/format";
 import { paginateArray } from "@/lib/pagination";
 import { listShipments, openExceptions } from "@/lib/queries";
@@ -13,13 +15,12 @@ export default async function Exceptions({
 }: {
   searchParams: Promise<{ q?: string; page?: string; pageSize?: string }>;
 }) {
-  const sp = await searchParams;
+  const [user, sp] = await Promise.all([requireUser(), searchParams]);
   let exceptions, inException;
   try {
-    [exceptions, inException] = await Promise.all([
-      openExceptions(),
-      listShipments("EXCEPTION"),
-    ]);
+    [exceptions, inException] = await runWithOrgScope(user.orgId, () =>
+      Promise.all([openExceptions(), listShipments("EXCEPTION")]),
+    );
   } catch (error) {
     return (
       <>
@@ -36,7 +37,7 @@ export default async function Exceptions({
     page: sp.page,
     pageSize: sp.pageSize,
     matcher: (s, q) =>
-      s.reference.toLowerCase().includes(q) ||
+      (s.reference ?? "").toLowerCase().includes(q) ||
       (s.customer_ref ?? "").toLowerCase().includes(q),
   });
 
@@ -46,9 +47,9 @@ export default async function Exceptions({
     pageSize: sp.pageSize,
     matcher: (e, q) =>
       (e.reference ?? "").toLowerCase().includes(q) ||
-      e.kind.toLowerCase().includes(q) ||
-      e.severity.toLowerCase().includes(q) ||
-      e.detected_by.toLowerCase().includes(q),
+      (e.kind ?? "").toLowerCase().includes(q) ||
+      (e.severity ?? "").toLowerCase().includes(q) ||
+      (e.detected_by ?? "").toLowerCase().includes(q),
   });
 
   const queryParams = { q: pagedExceptions.query || undefined };
@@ -161,15 +162,15 @@ export default async function Exceptions({
                         state={
                           e.severity === "CRITICAL" || e.severity === "HIGH"
                             ? "EXCEPTION"
-                            : e.severity
+                            : (e.severity ?? "MEDIUM")
                         }
                       />
                     </td>
                     <td className="ref">
                       <ShipmentLink reference={e.reference} />
                     </td>
-                    <td>{e.kind.replace(/_/g, " ")}</td>
-                    <td className="num">{e.detected_by}</td>
+                    <td>{(e.kind ?? "UNKNOWN").replace(/_/g, " ")}</td>
+                    <td className="num">{e.detected_by ?? "system"}</td>
                     <td className="num text-faint">
                       {relative(e.created_at)}
                     </td>

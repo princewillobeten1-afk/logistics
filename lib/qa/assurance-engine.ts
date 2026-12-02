@@ -1171,7 +1171,7 @@ export async function runBrowserUxAudit(input: {
   let serverReachable = false;
   if (!isIsolatedTestStore) {
     try {
-      const ping = await fetchWithTimeout(`${baseUrl}/welcome`, { redirect: "manual" }, 4000);
+      const ping = await fetchWithTimeout(`${baseUrl}/api/auth/session`, { redirect: "manual" }, 10_000);
       serverReachable = ping.status >= 200 && ping.status < 500;
     } catch {
       serverReachable = false;
