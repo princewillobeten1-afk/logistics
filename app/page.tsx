@@ -1,8 +1,14 @@
+import dynamicModule from "next/dynamic";
 import { Offline } from "@/app/components";
-import { ControlTowerDashboard } from "@/components/control-tower/control-tower-dashboard";
 import { LandingPage } from "@/components/landing/landing-page";
 import { currentUser } from "@/lib/auth";
 import { controlTowerSummary, deadWork } from "@/lib/queries";
+
+const ControlTowerDashboard = dynamicModule(() =>
+  import("@/components/control-tower/control-tower-dashboard").then(
+    (mod) => mod.ControlTowerDashboard,
+  ),
+);
 
 export const dynamic = "force-dynamic";
 

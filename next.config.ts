@@ -20,6 +20,7 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["pg"],
   typescript: { ignoreBuildErrors: false },
   experimental: {
+    optimizePackageImports: ["lucide-react", "recharts", "motion"],
     serverActions: {
       allowedOrigins: [
         "*.run.app",

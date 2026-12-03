@@ -11,7 +11,7 @@ import type { LiveServerMessage } from "@google/genai";
 
 const dev = process.env.NODE_ENV !== "production";
 const hostname = "0.0.0.0";
-const port = Number(process.env.PORT ?? 3000);
+const port = Number(process.env.PORT?.trim() || 3000);
 
 const LIVE_MODEL = "gemini-3.8-live";
 const SESSION_COOKIE = "logistics_session";
@@ -380,7 +380,7 @@ function writeHttpRejection(socket: Duplex, statusCode: number, statusText: stri
   socket.destroy();
 }
 
-const app = next({ dev, hostname, port });
+const app = next({ dev, hostname, port, turbopack: dev });
 const handle = app.getRequestHandler();
 
 let isAppReady = false;
@@ -751,29 +751,29 @@ server.on("error", (err: NodeJS.ErrnoException) => {
   process.exit(1);
 });
 
-server.listen(port, hostname, () => {
-  console.log(`> Logistics Control Tower ready on http://${hostname}:${port}`);
+void readyPromise.then(() => {
+  server.listen(port, hostname, () => {
+    console.log(`> Logistics Control Tower ready on http://${hostname}:${port}`);
 
-  const maybeStartTelegramSync = () => {
-    if (!isAppReady || telegramWorkerBooted) return;
-    if (!hasConfiguredTelegramChannel()) return;
+    const maybeStartTelegramSync = () => {
+      if (!isAppReady || telegramWorkerBooted) return;
+      if (!hasConfiguredTelegramChannel()) return;
 
-    void fetch(`http://127.0.0.1:${port}/api/channels/telegram/sync`, {
-      method: "POST",
-      headers: { "x-internal-worker-secret": workerSecret },
-      signal: AbortSignal.timeout(15_000),
-    })
-      .then((res) => {
-        if (res.ok) {
-          telegramWorkerBooted = true;
-        }
+      void fetch(`http://127.0.0.1:${port}/api/channels/telegram/sync`, {
+        method: "POST",
+        headers: { "x-internal-worker-secret": workerSecret },
+        signal: AbortSignal.timeout(15_000),
       })
-      .catch(() => {
-        // Retry on next keep-alive tick if Next.js is still finishing first compile
-      });
-  };
+        .then((res) => {
+          if (res.ok) {
+            telegramWorkerBooted = true;
+          }
+        })
+        .catch(() => {
+          // Retry on next keep-alive tick if Next.js is still finishing first compile
+        });
+    };
 
-  void readyPromise.then(() => {
     telegramSyncTimer = setTimeout(maybeStartTelegramSync, 10_000);
     telegramSyncTimer.unref();
     telegramKeepAlive = setInterval(maybeStartTelegramSync, 120_000);
