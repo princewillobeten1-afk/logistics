@@ -11,91 +11,15 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from logistics.approvals import ApprovalRepo
+from logistics.approvals import (
+    ApprovalRepo,
+    decision_transition,
+    is_standard_booking,
+)
 from logistics.domain.events import EventDraft, EventType
 from logistics.domain.models import StepResult, WorkRequest
 from logistics.domain.states import ShipmentState
 from logistics.handlers.base import StepContext, handler
-
-_CANCELLABLE_STATES = frozenset(
-    {
-        ShipmentState.DRAFT,
-        ShipmentState.NEEDS_INFO,
-        ShipmentState.VALIDATED,
-        ShipmentState.ALLOCATED,
-        ShipmentState.PLANNED,
-        ShipmentState.SOURCING,
-        ShipmentState.AWAITING_APPROVAL,
-        ShipmentState.BOOKED,
-        ShipmentState.EXCEPTION,
-    }
-)
-
-
-def is_standard_booking(action_name: str | None, action_params: dict[str, Any]) -> bool:
-    """True for a standard carrier sourcing booking (not an exception re-source).
-
-    `exception_agent/resolve.py::RESOURCE_CARRIER` always includes the
-    `'replacing'` key in `params` (even when `None`), whereas `close_window.py`
-    never sets it.
-    """
-    return action_name in (None, "book_shipment") and "replacing" not in action_params
-
-
-def decision_transition(
-    action_name: str | None,
-    action_params: dict[str, Any],
-    current_state: ShipmentState,
-    *,
-    approved: bool,
-    has_booking: bool,
-) -> ShipmentState | None:
-    """Pure state transition table for `approval.granted`, `approval.refused`,
-    and `approval.expire`."""
-    if not approved:
-        if current_state is not ShipmentState.AWAITING_APPROVAL:
-            return None
-        if is_standard_booking(action_name, action_params):
-            # Re-source with the next carrier rather than giving up.
-            return ShipmentState.PLANNED
-        if action_name in ("cancel_shipment", "change_delivery_address"):
-            return ShipmentState.IN_TRANSIT if has_booking else ShipmentState.EXCEPTION
-        # Exception-originated approval (RESOURCE_CARRIER, EXPEDITE, ACCEPT_DELAY):
-        # return to EXCEPTION rather than erroneously re-sourcing an in-transit truck.
-        return ShipmentState.EXCEPTION
-
-    if is_standard_booking(action_name, action_params):
-        # Standard booking stays in AWAITING_APPROVAL until carrier.book confirms.
-        return None
-
-    if action_name == "book_shipment" and "replacing" in action_params:
-        return (
-            ShipmentState.PLANNED
-            if current_state in (ShipmentState.AWAITING_APPROVAL, ShipmentState.EXCEPTION)
-            else None
-        )
-
-    if action_name == "reroute_vehicle":
-        return (
-            ShipmentState.PLANNED
-            if current_state in (ShipmentState.AWAITING_APPROVAL, ShipmentState.EXCEPTION)
-            else None
-        )
-
-    if action_name in ("send_whatsapp", "send_email", "send_message"):
-        if current_state is ShipmentState.AWAITING_APPROVAL:
-            return ShipmentState.IN_TRANSIT if has_booking else ShipmentState.PLANNED
-        return None
-
-    if action_name == "cancel_shipment":
-        return ShipmentState.CANCELLED if current_state in _CANCELLABLE_STATES else None
-
-    if action_name == "change_delivery_address":
-        if current_state is ShipmentState.AWAITING_APPROVAL and has_booking:
-            return ShipmentState.IN_TRANSIT
-        return None
-
-    return None
 
 
 async def _load_proposed_action(
@@ -180,19 +104,35 @@ async def escalate(ctx: StepContext) -> StepResult:
 async def expire(ctx: StepContext) -> StepResult:
     """Close out an approval nobody answered in time."""
     shipment = ctx.require_shipment()
-    expired = await ApprovalRepo(ctx.db).expire_overdue()
-
-    if not expired:
-        return StepResult()
+    expired = await ApprovalRepo(ctx.db).expire_overdue(skip_shipment_id=shipment.id)
 
     if shipment.state is not ShipmentState.AWAITING_APPROVAL:
         return StepResult()
 
     payload = ctx.item.payload
+    approval_id = payload.get("approval_id")
+    if not expired:
+        async with ctx.db.connection() as conn:
+            if approval_id:
+                cur = await conn.execute(
+                    "SELECT id FROM approvals WHERE id = %s AND state = 'EXPIRED'",
+                    (UUID(str(approval_id)),),
+                )
+            else:
+                cur = await conn.execute(
+                    "SELECT id FROM approvals WHERE shipment_id = %s AND state = 'EXPIRED'"
+                    " ORDER BY decided_at DESC LIMIT 1",
+                    (shipment.id,),
+                )
+            already = await cur.fetchone()
+        if already is None:
+            return StepResult()
+        expired = [already["id"]]
+
     action_name, action_params = await _load_proposed_action(
         ctx,
         payload.get("proposed_action_id"),
-        payload.get("approval_id"),
+        approval_id,
     )
     transition = decision_transition(
         action_name,

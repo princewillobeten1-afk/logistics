@@ -38,6 +38,7 @@ def assess_pod(
     *,
     expected_quantity: int | None = None,
     open_exceptions: list[dict[str, Any]] | None = None,
+    require_pod: bool = False,
 ) -> PodAssessment:
     """Pure POD verification rules. Testable without a database."""
     if document is not None:
@@ -138,6 +139,13 @@ def assess_pod(
             discrepancy=str(critical[0].get("summary") or f"open {critical[0].get('kind')} exception"),
         )
 
+    if require_pod:
+        return PodAssessment(
+            verified=False,
+            source="missing_pod",
+            discrepancy="Proof of Delivery document is required before closing shipment",
+        )
+
     return PodAssessment(verified=True, source="tracking_confirmation")
 
 
@@ -183,16 +191,35 @@ async def verify_pod(ctx: StepContext) -> StepResult:
         open_exc = await cur.fetchall()
 
     cargo = shipment.cargo or {}
+    plan = shipment.plan or {}
     expected_qty = cargo.get("quantity")
     parsed_expected = (
         int(expected_qty)
         if isinstance(expected_qty, int | float) and not isinstance(expected_qty, bool)
         else None
     )
+
+    rules: dict[str, Any] = {}
+    if ctx.policy is not None:
+        loaded = await ctx.policy.active()
+        if loaded is not None:
+            rules = loaded[1] or {}
+    require_when = rules.get("require_approval_when") or {}
+    pod_cfg = rules.get("pod") or {}
+    require_pod = bool(
+        rules.get("require_pod_document")
+        or require_when.get("pod_document")
+        or pod_cfg.get("require_document")
+        or cargo.get("requires_pod")
+        or cargo.get("require_pod")
+        or plan.get("pod_required")
+    )
+
     assessment = assess_pod(
         dict(doc) if doc else None,
         expected_quantity=parsed_expected,
         open_exceptions=[dict(r) for r in open_exc],
+        require_pod=require_pod,
     )
 
     if not assessment.verified:

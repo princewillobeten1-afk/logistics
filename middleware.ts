@@ -43,6 +43,8 @@ const PUBLIC_PATHS = new Set([
   "/api/intake/external",
   "/api/v1/ingest",
   "/api/v1/shipments",
+  "/api/widget/chat",
+  "/widget.js",
 ]);
 
 // Routes that may carry ?expired to clear a stale session cookie.
@@ -123,6 +125,6 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  // Everything except Next's own assets, static images, and the favicon.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|images/|assets/).*)"],
+  // Everything except Next's own assets, static images, the public widget script, and the favicon.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|widget\\.js|images/|assets/).*)"],
 };

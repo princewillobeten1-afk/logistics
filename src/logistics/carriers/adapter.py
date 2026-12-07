@@ -37,6 +37,7 @@ class CarrierRef:
     integration: str
     telegram_chat_id: int | None = None
     api_config: dict[str, Any] = field(default_factory=dict)
+    approved: bool = True
 
     @property
     def reachable(self) -> bool:

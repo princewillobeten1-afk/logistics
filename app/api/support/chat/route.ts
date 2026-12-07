@@ -18,6 +18,17 @@ const ALLOWED_CHANNELS = new Set([
   "TELEGRAM",
 ]);
 
+function resolveAuthorizedSessionKey(
+  user: { id: string; role: string },
+  requestedKey: string | null | undefined,
+): string | null {
+  const trimmed = requestedKey?.trim();
+  if (trimmed && trimmed !== `portal:${user.id}` && user.role !== "ADMIN") {
+    return null;
+  }
+  return trimmed || `portal:${user.id}`;
+}
+
 export async function GET(req: NextRequest) {
   const user = await currentUser();
   if (!user) {
@@ -34,7 +45,16 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const sessionKey = req.nextUrl.searchParams.get("sessionKey")?.trim() || `portal:${user.id}`;
+  const sessionKey = resolveAuthorizedSessionKey(
+    user,
+    req.nextUrl.searchParams.get("sessionKey"),
+  );
+  if (!sessionKey) {
+    return NextResponse.json(
+      { error: "Access denied to another user's support conversation." },
+      { status: 403 },
+    );
+  }
   const rawChannel = (req.nextUrl.searchParams.get("channel") || "WEBSITE_CHAT").toUpperCase();
   const dbChannel = rawChannel === "WEBSITE_CHAT" ? "WIDGET" : ALLOWED_CHANNELS.has(rawChannel) ? rawChannel : "WIDGET";
   const reference = req.nextUrl.searchParams.get("reference")?.trim().toUpperCase() || "";
@@ -135,13 +155,24 @@ export async function POST(req: NextRequest) {
     ALLOWED_CHANNELS.has(rawChannel) ? rawChannel : "WEBSITE_CHAT"
   ) as "WEBSITE_CHAT" | "WIDGET" | "WHATSAPP" | "TELEGRAM";
 
+  const sessionKey = resolveAuthorizedSessionKey(
+    user,
+    typeof body.sessionKey === "string" ? body.sessionKey : null,
+  );
+  if (!sessionKey) {
+    return NextResponse.json(
+      { error: "Access denied to another user's support conversation." },
+      { status: 403 },
+    );
+  }
+
   const out = await handleFrontendLogisticsAction({
     intent: "SUPPORT_MESSAGE",
     payload: {
       channel: sourceChannel,
       message: String(body.message ?? ""),
       reference: body.reference,
-      sessionKey: body.sessionKey,
+      sessionKey,
     },
   });
 

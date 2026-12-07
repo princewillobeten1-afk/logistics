@@ -835,13 +835,17 @@ export async function dispatchToAutonomousAgent(
         }
       }
 
+      const reqTs = planEstimate.deadlineIso ? Date.parse(planEstimate.deadlineIso) : NaN;
+      const deadlineBlocked =
+        Boolean(structured.deadlineIso) && Number.isFinite(reqTs) && reqTs < Date.now() - 60_000;
+
       const orderRows = await query<{ id: string; reference: string }>(
         `INSERT INTO orders (reference, state, source, currency, required_by, raw)
          VALUES ($1, $2, $3, $4, $5, $6::jsonb)
          RETURNING id, reference`,
         [
           orderReference,
-          "VALIDATED",
+          "RECEIVED",
           orderSource,
           planEstimate.currency,
           planEstimate.deadlineIso,
@@ -908,7 +912,7 @@ export async function dispatchToAutonomousAgent(
          RETURNING id, reference`,
         [
           candidateShipRef,
-          "ALLOCATED",
+          "DRAFT",
           orderReference,
           JSON.stringify(originObj),
           JSON.stringify(destObj),
@@ -949,7 +953,7 @@ export async function dispatchToAutonomousAgent(
             shipmentId,
             "order.received",
             null,
-            "ALLOCATED",
+            "DRAFT",
             JSON.stringify({
               sourceChannel: input.sourceChannel,
               orderReference,
@@ -959,115 +963,390 @@ export async function dispatchToAutonomousAgent(
           ],
         );
 
-        // Bridge directly into the autonomous worker pipeline:
-        // 1. planning.plan -> route optimization + carrier allocation
-        // 2. wpcargo.sync  -> publishes shipment on configured WordPress WPCargo portal asynchronously
-        await query(
-          `INSERT INTO work_items (shipment_id, kind, state, payload, priority, dedupe_key)
-           VALUES ($1, 'planning.plan', 'PENDING', $2::jsonb, 10, $3)
-           ON CONFLICT (org_id, dedupe_key) DO NOTHING`,
-          [
-            shipmentId,
-            JSON.stringify({
-              sourceChannel: input.sourceChannel,
-              orderReference,
-              shipmentReference,
-            }),
-            `plan:${shipmentId}`,
-          ],
-        );
-        await query(
-          `INSERT INTO work_items (shipment_id, kind, state, payload, priority, dedupe_key)
-           VALUES ($1, 'wpcargo.sync', 'PENDING', $2::jsonb, 20, $3)
-           ON CONFLICT (org_id, dedupe_key) DO NOTHING`,
-          [
-            shipmentId,
-            JSON.stringify({
-              sourceChannel: input.sourceChannel,
-              orderReference,
-              customerName: rawOrder.customerName,
-              customerEmail: rawOrder.customerEmail,
-            }),
-            `wpcargo:${shipmentId}`,
-          ],
-        );
-
-        // Immediately record Orchestrator Agent & delegated specialist communication in agent_runs
-        // so the Customer Support -> Orchestrator handoff is persisted and visible across the site right away.
-        const handoffSummary = `Orchestrator received NEW_ORDER handoff from AI Customer Support (${input.sourceChannel}): created Order ${orderReference} & Shipment ${shipmentReference} (${structured.originCity} → ${structured.destinationCity}, ${planEstimate.weightKg}kg via ${planEstimate.mode}).`;
-        const specialistTasks: Array<{ agentId: CoreAgentId; job: string; finding: string }> = [
-          {
-            agentId: "order-management",
-            job: `Validate & register order ${orderReference}`,
-            finding: `Validated order ${orderReference} for ${rawOrder.customerName} (${quantity} unit(s), ${rawOrder.cargoDescription}).`,
-          },
-          {
-            agentId: "route-optimization",
-            job: `Compute corridor plan ${structured.originCity} → ${structured.destinationCity}`,
-            finding: `Planned ${planEstimate.distanceKm}km ${planEstimate.mode} corridor (${planEstimate.transitHours}h transit, ETA ${planEstimate.projectedDeliveryIso}).`,
-          },
-          {
-            agentId: "warehouse-coordination",
-            job: `Allocate origin staging for ${shipmentReference}`,
-            finding: `Allocated staging & dispatch slot in ${structured.originCity} for ${planEstimate.weightKg}kg payload.`,
-          },
-          {
-            agentId: "shipment-management",
-            job: `Initialize shipment lifecycle ${shipmentReference}`,
-            finding: `Initialized shipment ${shipmentReference} in ALLOCATED state and queued carrier sourcing.`,
-          },
-        ];
-
-        await Promise.all([
-          query(
-            `INSERT INTO agent_runs
-               (shipment_id, agent, job, model, status, latency_ms, prompt_tokens, completion_tokens, response)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)`,
+        if (deadlineBlocked) {
+          await query(
+            `UPDATE shipments SET state = $1, updated_at = now() WHERE id = $2`,
+            ["NEEDS_INFO", shipmentId],
+          );
+          await query(
+            `INSERT INTO shipment_events
+               (shipment_id, seq, type, from_state, to_state, payload, actor)
+             VALUES ($1, 2, $2, $3, $4, $5::jsonb, $6)`,
             [
               shipmentId,
-              "orchestrator",
-              `Orchestrate ${input.sourceChannel} booking ${shipmentReference}`,
-              "autonomous-orchestrator",
-              "OK",
-              42,
-              null,
-              null,
+              "order.info_requested",
+              "DRAFT",
+              "NEEDS_INFO",
               JSON.stringify({
-                reasoning: handoffSummary,
-                text: JSON.stringify(
-                  specialistTasks.map((s) => ({
-                    agentId: s.agentId,
-                    agentName: s.agentId,
-                    task: s.job,
-                    finding: s.finding,
-                  })),
-                ),
+                reason: "Requested delivery deadline is in the past.",
+                orderReference,
               }),
+              "agent:order",
             ],
-          ).catch(() => {}),
-          ...specialistTasks.map((spec) =>
+          );
+          orchestrationSummary = `Order ${orderReference} / Shipment ${shipmentReference} held in NEEDS_INFO because deadline is in the past.`;
+        } else {
+          // Canonical step 2: order.validate (DRAFT -> VALIDATED)
+          if (orderId) {
+            await query(`UPDATE orders SET state = $1 WHERE id = $2`, [
+              "VALIDATED",
+              orderId,
+            ]).catch(() => {});
+          }
+          await query(
+            `UPDATE shipments SET state = $1, updated_at = now() WHERE id = $2`,
+            ["VALIDATED", shipmentId],
+          );
+          await query(
+            `INSERT INTO shipment_events
+               (shipment_id, seq, type, from_state, to_state, payload, actor)
+             VALUES ($1, 2, $2, $3, $4, $5::jsonb, $6)`,
+            [
+              shipmentId,
+              "order.validated",
+              "DRAFT",
+              "VALIDATED",
+              JSON.stringify({
+                orderReference,
+                weight_kg: planEstimate.weightKg,
+                quantity,
+                validated_by: "ts-deterministic-gate",
+              }),
+              "agent:order",
+            ],
+          );
+
+          // Canonical step 3: warehouse.allocate (VALIDATED -> ALLOCATED | EXCEPTION)
+          const neededQty = Math.max(1, Math.round(quantity));
+          const stockRows = await query<{
+            warehouse_id?: string | null;
+            warehouse: string;
+            city?: string | null;
+            handles_hazmat?: boolean;
+            handles_reefer?: boolean;
+            dispatch_lead_hours?: number | string | null;
+            sku: string;
+            on_hand: number | string;
+            reserved: number | string;
+            available?: number | string;
+          }>(
+            `SELECT w.id AS warehouse_id,
+                    w.code AS warehouse,
+                    w.city AS city,
+                    w.handles_hazmat,
+                    w.handles_reefer,
+                    w.dispatch_lead_hours,
+                    i.sku,
+                    i.on_hand,
+                    i.reserved,
+                    (i.on_hand - i.reserved) AS available
+               FROM inventory i
+               JOIN warehouses w ON w.id = i.warehouse_id
+              WHERE w.active
+                AND upper(i.sku) = upper($1)
+                AND (i.on_hand - i.reserved) > 0
+              ORDER BY (lower(COALESCE(w.city, '')) = lower($2)) DESC,
+                       (i.on_hand - i.reserved) DESC,
+                       w.dispatch_lead_hours ASC`,
+            ["DEFAULT", structured.originCity ?? ""],
+          ).catch(() => []);
+
+          const compliantRows = stockRows.filter((row) => {
+            if (structured.hazmat && row.handles_hazmat === false) return false;
+            if (structured.reefer && row.handles_reefer === false) return false;
+            return Number(row.available ?? Number(row.on_hand) - Number(row.reserved)) > 0;
+          });
+          const candidateStock = compliantRows.length > 0 ? compliantRows : stockRows;
+          const totalAvailable = candidateStock.reduce(
+            (sum, row) =>
+              sum + Math.max(0, Number(row.available ?? Number(row.on_hand) - Number(row.reserved))),
+            0,
+          );
+
+          let finalAllocState: "ALLOCATED" | "EXCEPTION" = "ALLOCATED";
+          let allocationSummary = `Allocated staging & dispatch slot in ${structured.originCity} for ${planEstimate.weightKg}kg payload.`;
+
+          if (stockRows.length > 0 && totalAvailable < neededQty) {
+            finalAllocState = "EXCEPTION";
+            allocationSummary = `Inventory shortfall: ${totalAvailable} of ${neededQty} units available for SKU DEFAULT.`;
+            await query(
+              `UPDATE shipments SET state = $1, updated_at = now() WHERE id = $2`,
+              ["EXCEPTION", shipmentId],
+            );
+            await query(
+              `INSERT INTO shipment_events
+                 (shipment_id, seq, type, from_state, to_state, payload, actor)
+               VALUES ($1, 3, $2, $3, $4, $5::jsonb, $6)`,
+              [
+                shipmentId,
+                "warehouse.allocation_short",
+                "VALIDATED",
+                "EXCEPTION",
+                JSON.stringify({
+                  sku: "DEFAULT",
+                  needed: neededQty,
+                  available: totalAvailable,
+                  shortfall: neededQty - totalAvailable,
+                }),
+                "agent:warehouse",
+              ],
+            );
+            await query(
+              `INSERT INTO exceptions
+                 (shipment_id, kind, severity, state, detected_by, summary, detail)
+               VALUES ($1, 'ALLOCATION_SHORT', 'HIGH', 'OPEN', 'agent:warehouse', $2, $3::jsonb)
+               ON CONFLICT DO NOTHING`,
+              [
+                shipmentId,
+                allocationSummary,
+                JSON.stringify({
+                  sku: "DEFAULT",
+                  needed: neededQty,
+                  available: totalAvailable,
+                  shortfall: neededQty - totalAvailable,
+                }),
+              ],
+            ).catch(() => {});
+            await query(
+              `INSERT INTO work_items (shipment_id, kind, state, payload, priority, dedupe_key)
+               VALUES ($1, 'exception.investigate', 'PENDING', $2::jsonb, 10, $3)
+               ON CONFLICT (org_id, dedupe_key) DO NOTHING`,
+              [
+                shipmentId,
+                JSON.stringify({ sourceChannel: input.sourceChannel, kind: "ALLOCATION_SHORT" }),
+                `exc:${shipmentId}:ALLOCATION_SHORT`,
+              ],
+            );
+          } else {
+            const reservedLines: Array<{ warehouse: string; quantity: number }> = [];
+            let remaining = neededQty;
+
+            if (candidateStock.length > 0) {
+              for (const line of candidateStock) {
+                if (remaining <= 0) break;
+                const lineAvail = Math.max(
+                  0,
+                  Number(line.available ?? Number(line.on_hand) - Number(line.reserved)),
+                );
+                const take = Math.min(remaining, lineAvail);
+                if (take <= 0) continue;
+
+                const heldWh = line.warehouse_id
+                  ? await query<{ warehouse_id: string }>(
+                      `UPDATE inventory
+                          SET reserved = reserved + $1, updated_at = now()
+                        WHERE warehouse_id = $2
+                          AND upper(sku) = upper($3)
+                          AND (on_hand - reserved) >= $1
+                       RETURNING warehouse_id`,
+                      [take, line.warehouse_id, line.sku],
+                    )
+                  : await query<{ warehouse: string }>(
+                      `UPDATE inventory
+                          SET reserved = reserved + $1
+                        WHERE warehouse = $2 AND sku = $3`,
+                      [take, line.warehouse, line.sku],
+                    );
+
+                if (heldWh.length > 0) {
+                  if (line.warehouse_id) {
+                    await query(
+                      `INSERT INTO inventory_reservations (shipment_id, warehouse_id, sku, quantity, state)
+                       VALUES ($1, $2, $3, $4, 'HELD')
+                       ON CONFLICT (shipment_id, warehouse_id, sku) WHERE state = 'HELD' DO NOTHING`,
+                      [shipmentId, line.warehouse_id, line.sku, take],
+                    );
+                  }
+                  reservedLines.push({ warehouse: line.warehouse, quantity: take });
+                  remaining -= take;
+                }
+              }
+            }
+
+            if (candidateStock.length > 0 && remaining > 0) {
+              // Concurrent reservation consumed stock between check and hold;
+              // release any partial hold from this call before flagging contention.
+              if (reservedLines.length > 0) {
+                for (const rl of reservedLines) {
+                  const matched = candidateStock.find((c) => c.warehouse === rl.warehouse);
+                  if (matched?.warehouse_id) {
+                    await query(
+                      `UPDATE inventory
+                          SET reserved = GREATEST(0, reserved - $1), updated_at = now()
+                        WHERE warehouse_id = $2 AND upper(sku) = upper($3)`,
+                      [rl.quantity, matched.warehouse_id, matched.sku],
+                    ).catch(() => {});
+                  }
+                }
+                await query(
+                  `UPDATE inventory_reservations
+                      SET state = 'RELEASED', updated_at = now()
+                    WHERE shipment_id = $1 AND state = 'HELD'`,
+                  [shipmentId],
+                ).catch(() => {});
+              }
+              finalAllocState = "EXCEPTION";
+              allocationSummary = `Concurrent stock contention prevented reserving ${neededQty} unit(s) for SKU DEFAULT.`;
+              await query(
+                `UPDATE shipments SET state = $1, updated_at = now() WHERE id = $2`,
+                ["EXCEPTION", shipmentId],
+              );
+              await query(
+                `INSERT INTO shipment_events
+                   (shipment_id, seq, type, from_state, to_state, payload, actor)
+                 VALUES ($1, 3, $2, $3, $4, $5::jsonb, $6)`,
+                [
+                  shipmentId,
+                  "warehouse.allocation_short",
+                  "VALIDATED",
+                  "EXCEPTION",
+                  JSON.stringify({ sku: "DEFAULT", needed: neededQty, reason: allocationSummary }),
+                  "agent:warehouse",
+                ],
+              );
+            } else {
+              const allocPayload = {
+                sku: "DEFAULT",
+                quantity: neededQty,
+                lines: reservedLines,
+                meets_deadline: planEstimate.meetsDeadline,
+                rationale:
+                  reservedLines.length > 0
+                    ? `Reserved ${neededQty} unit(s) across ${reservedLines.map((l) => `${l.warehouse} (${l.quantity})`).join(", ")}`
+                    : `No warehouse SKU stock rows configured in workspace; staged ${neededQty} unit(s) for dispatch`,
+                reserved_at: new Date().toISOString(),
+              };
+              allocationSummary = allocPayload.rationale;
+              await query(
+                `UPDATE shipments SET state = $1, allocation = $2::jsonb, updated_at = now() WHERE id = $3`,
+                ["ALLOCATED", JSON.stringify(allocPayload), shipmentId],
+              );
+              await query(
+                `INSERT INTO shipment_events
+                   (shipment_id, seq, type, from_state, to_state, payload, actor)
+                 VALUES ($1, 3, $2, $3, $4, $5::jsonb, $6)`,
+                [
+                  shipmentId,
+                  "warehouse.allocation_reserved",
+                  "VALIDATED",
+                  "ALLOCATED",
+                  JSON.stringify(allocPayload),
+                  "agent:warehouse",
+                ],
+              );
+
+              // Bridge directly into the autonomous worker pipeline:
+              // 1. planning.plan -> route optimization + carrier allocation
+              // 2. wpcargo.sync  -> publishes shipment on configured WordPress WPCargo portal asynchronously
+              await query(
+                `INSERT INTO work_items (shipment_id, kind, state, payload, priority, dedupe_key)
+                 VALUES ($1, 'planning.plan', 'PENDING', $2::jsonb, 10, $3)
+                 ON CONFLICT (org_id, dedupe_key) DO NOTHING`,
+                [
+                  shipmentId,
+                  JSON.stringify({
+                    sourceChannel: input.sourceChannel,
+                    orderReference,
+                    shipmentReference,
+                  }),
+                  `plan:${shipmentId}`,
+                ],
+              );
+              await query(
+                `INSERT INTO work_items (shipment_id, kind, state, payload, priority, dedupe_key)
+                 VALUES ($1, 'wpcargo.sync', 'PENDING', $2::jsonb, 20, $3)
+                 ON CONFLICT (org_id, dedupe_key) DO NOTHING`,
+                [
+                  shipmentId,
+                  JSON.stringify({
+                    sourceChannel: input.sourceChannel,
+                    orderReference,
+                    customerName: rawOrder.customerName,
+                    customerEmail: rawOrder.customerEmail,
+                  }),
+                  `wpcargo:${shipmentId}`,
+                ],
+              );
+            }
+          }
+
+          // Immediately record Orchestrator Agent & delegated specialist communication in agent_runs
+          // so the Customer Support -> Orchestrator handoff is persisted and visible across the site right away.
+          const handoffSummary = `Orchestrator received NEW_ORDER handoff from AI Customer Support (${input.sourceChannel}): created Order ${orderReference} & Shipment ${shipmentReference} (${structured.originCity} → ${structured.destinationCity}, ${planEstimate.weightKg}kg via ${planEstimate.mode}, state=${finalAllocState}).`;
+          const specialistTasks: Array<{ agentId: CoreAgentId; job: string; finding: string }> = [
+            {
+              agentId: "order-management",
+              job: `Validate & register order ${orderReference}`,
+              finding: `Validated order ${orderReference} for ${rawOrder.customerName} (${quantity} unit(s), ${rawOrder.cargoDescription}).`,
+            },
+            {
+              agentId: "route-optimization",
+              job: `Compute corridor plan ${structured.originCity} → ${structured.destinationCity}`,
+              finding: `Planned ${planEstimate.distanceKm}km ${planEstimate.mode} corridor (${planEstimate.transitHours}h transit, ETA ${planEstimate.projectedDeliveryIso}).`,
+            },
+            {
+              agentId: "warehouse-coordination",
+              job: `Allocate origin staging for ${shipmentReference}`,
+              finding: allocationSummary,
+            },
+            {
+              agentId: "shipment-management",
+              job: `Initialize shipment lifecycle ${shipmentReference}`,
+              finding: `Transitioned shipment ${shipmentReference} DRAFT -> VALIDATED -> ${finalAllocState}.`,
+            },
+          ];
+
+          await Promise.all([
             query(
               `INSERT INTO agent_runs
                  (shipment_id, agent, job, model, status, latency_ms, prompt_tokens, completion_tokens, response)
                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)`,
               [
                 shipmentId,
-                spec.agentId,
-                `Delegated: ${spec.job.slice(0, 72)}`,
+                "orchestrator",
+                `Orchestrate ${input.sourceChannel} booking ${shipmentReference}`,
                 "autonomous-orchestrator",
                 "OK",
-                35,
+                42,
                 null,
                 null,
                 JSON.stringify({
-                  reasoning: spec.finding,
-                  text: spec.finding,
+                  reasoning: handoffSummary,
+                  text: JSON.stringify(
+                    specialistTasks.map((s) => ({
+                      agentId: s.agentId,
+                      agentName: s.agentId,
+                      task: s.job,
+                      finding: s.finding,
+                    })),
+                  ),
                 }),
               ],
             ).catch(() => {}),
-          ),
-        ]);
-        orchestrationSummary = handoffSummary;
+            ...specialistTasks.map((spec) =>
+              query(
+                `INSERT INTO agent_runs
+                   (shipment_id, agent, job, model, status, latency_ms, prompt_tokens, completion_tokens, response)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)`,
+                [
+                  shipmentId,
+                  spec.agentId,
+                  `Delegated: ${spec.job.slice(0, 72)}`,
+                  "autonomous-orchestrator",
+                  "OK",
+                  35,
+                  null,
+                  null,
+                  JSON.stringify({
+                    reasoning: spec.finding,
+                    text: spec.finding,
+                  }),
+                ],
+              ).catch(() => {}),
+            ),
+          ]);
+          orchestrationSummary = handoffSummary;
+        }
       }
 
       if (input.contactId && shipmentId) {
@@ -1370,6 +1649,7 @@ export async function dispatchToAutonomousAgent(
 
 export interface OmnichannelSupportTurnResult {
   ok: boolean;
+  forbidden?: boolean;
   reply?: string;
   reference?: string | null;
   orderReference?: string | null;
@@ -1591,6 +1871,7 @@ export async function processOmnichannelSupportTurn({
   reference,
   orgId,
   actorEmail,
+  allowMutations = true,
 }: {
   sourceChannel: "WEBSITE_CHAT" | "WIDGET" | "WHATSAPP" | "TELEGRAM" | "GMAIL";
   externalId: string;
@@ -1599,6 +1880,7 @@ export async function processOmnichannelSupportTurn({
   reference?: string | null;
   orgId: string | null;
   actorEmail?: string | null;
+  allowMutations?: boolean;
 }): Promise<OmnichannelSupportTurnResult> {
   const trimmed = message.trim();
   if (!trimmed) {
@@ -1935,6 +2217,21 @@ export async function processOmnichannelSupportTurn({
             "I'm connected and ready to help! Share a shipment reference (e.g. LG-10421) to track cargo, or tell me your pickup city, delivery city, cargo, and weight to book a new shipment.";
         }
       }
+    }
+
+    const effectiveAutonomousIntent = isNewOrderIntent
+      ? "NEW_ORDER"
+      : (effectiveIntentHint ?? fallbackIntent);
+    const requiresMutationPermission =
+      isNewOrderIntent || effectiveAutonomousIntent !== "TRACKING_INQUIRY";
+
+    if (!allowMutations && requiresMutationPermission) {
+      return {
+        ok: false,
+        forbidden: true,
+        error:
+          "Your workspace role (VIEWER) is read-only and cannot create or modify orders, shipments, or exceptions.",
+      };
     }
 
     // Dispatch to autonomous backend pipeline (creates order/shipment ONLY when all 4 booking details are present)

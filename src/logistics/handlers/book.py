@@ -144,6 +144,19 @@ async def book(ctx: StepContext) -> StepResult:
         replayed=outcome.replayed,
     )
 
+    await _sync_booked_legs(
+        ctx,
+        shipment_id=shipment.id,
+        mode=load.mode,
+        carrier_id=carrier.id,
+        booking_ref=response.get("booking_ref"),
+        vehicle_label=response.get("vehicle"),
+        driver_name=response.get("driver"),
+        pickup_at=response.get("pickup_at"),
+        amount_minor=int(selected["amount_minor"]),
+        currency=selected["currency"],
+    )
+
     return StepResult(
         transition=ShipmentState.BOOKED,
         patch={
@@ -167,6 +180,133 @@ async def book(ctx: StepContext) -> StepResult:
             ),
         ),
     )
+
+
+async def _sync_booked_legs(
+    ctx: StepContext,
+    *,
+    shipment_id: UUID,
+    mode: str,
+    carrier_id: UUID,
+    booking_ref: str | None,
+    vehicle_label: str | None,
+    driver_name: str | None,
+    pickup_at: str | None,
+    amount_minor: int,
+    currency: str,
+) -> None:
+    """Propagate confirmed booking onto planned/sourcing shipment_legs rows."""
+    async with ctx.db.connection() as conn:
+        conveyance_id: UUID | None = None
+        if vehicle_label:
+            cur = await conn.execute(
+                """
+                SELECT id FROM conveyances
+                 WHERE active
+                   AND (
+                     lower(COALESCE(identifiers->>'registration', '')) = lower(%s)
+                     OR lower(COALESCE(identifiers->>'name', '')) = lower(%s)
+                     OR lower(COALESCE(identifiers->>'code', '')) = lower(%s)
+                   )
+                 LIMIT 1
+                """,
+                (vehicle_label, vehicle_label, vehicle_label),
+            )
+            crow = await cur.fetchone()
+            conveyance_id = crow["id"] if crow else None
+        if conveyance_id is None:
+            cur = await conn.execute(
+                """
+                SELECT id FROM conveyances
+                 WHERE active AND carrier_id = %s AND mode = %s
+                 ORDER BY updated_at DESC
+                 LIMIT 1
+                """,
+                (carrier_id, mode),
+            )
+            crow = await cur.fetchone()
+            conveyance_id = crow["id"] if crow else None
+
+        driver_id: UUID | None = None
+        if driver_name:
+            cur = await conn.execute(
+                """
+                SELECT id FROM drivers
+                 WHERE active AND lower(name) = lower(%s)
+                 LIMIT 1
+                """,
+                (driver_name,),
+            )
+            drow = await cur.fetchone()
+            driver_id = drow["id"] if drow else None
+        if driver_id is None:
+            cur = await conn.execute(
+                """
+                SELECT id FROM drivers
+                 WHERE active AND carrier_id = %s
+                 ORDER BY updated_at DESC
+                 LIMIT 1
+                """,
+                (carrier_id,),
+            )
+            drow = await cur.fetchone()
+            driver_id = drow["id"] if drow else None
+
+        upd = await conn.execute(
+            """
+            UPDATE shipment_legs
+               SET state = 'BOOKED',
+                   carrier_id = %s,
+                   conveyance_id = COALESCE(%s, conveyance_id),
+                   driver_id = COALESCE(%s, driver_id),
+                   booking_ref = COALESCE(%s, booking_ref),
+                   cost_minor = COALESCE(cost_minor, %s),
+                   currency = COALESCE(currency, %s),
+                   planned_departure = COALESCE(%s::timestamptz, planned_departure),
+                   version = version + 1,
+                   updated_at = now()
+             WHERE shipment_id = %s
+               AND state IN ('PLANNED', 'SOURCING')
+            RETURNING id
+            """,
+            (
+                carrier_id,
+                conveyance_id,
+                driver_id,
+                booking_ref,
+                amount_minor,
+                currency,
+                pickup_at,
+                shipment_id,
+            ),
+        )
+        updated_legs = await upd.fetchall()
+        if not updated_legs:
+            existing = await conn.execute(
+                "SELECT 1 FROM shipment_legs WHERE shipment_id = %s LIMIT 1",
+                (shipment_id,),
+            )
+            if await existing.fetchone() is None:
+                await conn.execute(
+                    """
+                    INSERT INTO shipment_legs
+                        (shipment_id, sequence, mode, state, carrier_id, conveyance_id,
+                         driver_id, booking_ref, planned_departure, cost_minor, currency)
+                    VALUES (%s, 1, %s, 'BOOKED', %s, %s, %s, %s, %s::timestamptz, %s, %s)
+                    ON CONFLICT (shipment_id, sequence) DO NOTHING
+                    """,
+                    (
+                        shipment_id,
+                        mode if mode in ("ROAD", "AIR", "SEA", "RAIL") else "ROAD",
+                        carrier_id,
+                        conveyance_id,
+                        driver_id,
+                        booking_ref,
+                        pickup_at,
+                        amount_minor,
+                        currency,
+                    ),
+                )
 
 
 async def _action_state(ctx: StepContext, action_id: UUID) -> tuple[str, str] | None:

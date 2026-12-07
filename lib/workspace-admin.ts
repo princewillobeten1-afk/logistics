@@ -8,7 +8,7 @@ import {
   type SessionCookieMeta,
   type SessionUser,
 } from "./auth";
-import { identityQuery, queryAs } from "./db";
+import { identityQuery, queryAs, systemIdentityQuery } from "./db";
 import {
   sealWebhookSecret,
   unsealWebhookSecret,
@@ -102,7 +102,7 @@ function toInvitationStatus(row: {
 
 export async function listWorkspaceMembers(orgId: string): Promise<WorkspaceMember[]> {
   assertVerifiedOrgId(orgId, "listWorkspaceMembers");
-  const rows = await identityQuery<{
+  const rows = await systemIdentityQuery<{
     id: string;
     org_id: string;
     email: string;
@@ -434,7 +434,7 @@ export async function inspectTeamInvitation(
 ): Promise<PublicInvitationInfo | null> {
   if (!rawToken || rawToken.trim().length < 16) return null;
   const tokenHash = sha256Hex(rawToken.trim());
-  const rows = await identityQuery<{
+  const rows = await systemIdentityQuery<{
     id: string;
     org_id: string;
     org_name: string;
@@ -505,7 +505,7 @@ export async function acceptTeamInvitation(
   }
 
   const tokenHash = sha256Hex(rawToken.trim());
-  const rows = await identityQuery<{
+  const rows = await systemIdentityQuery<{
     id: string;
     org_id: string;
     org_name: string;
@@ -586,10 +586,13 @@ export async function acceptTeamInvitation(
     throw err;
   }
 
-  await identityQuery(
-    `UPDATE team_invitations SET accepted_at = now() WHERE id = $1 RETURNING id`,
+  const updatedInvite = await systemIdentityQuery<{ id: string }>(
+    `UPDATE team_invitations SET accepted_at = now() WHERE id = $1 AND accepted_at IS NULL AND revoked_at IS NULL RETURNING id`,
     [invite.id],
   );
+  if (updatedInvite.length === 0) {
+    return { ok: false, error: "This invitation has already been used." };
+  }
 
   await recordAudit({
     actor: insertedUser.email,

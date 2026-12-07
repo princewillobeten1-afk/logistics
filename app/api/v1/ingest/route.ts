@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
-import { processUniversalIngestion } from "@/lib/integrations/engine";
+import {
+  ASYNC_INGEST_BATCH_THRESHOLD,
+  enqueueUniversalIngestionBatch,
+  processUniversalIngestion,
+} from "@/lib/integrations/engine";
+import { detectAndParseRawPayload } from "@/lib/integrations/mapper";
 import { authenticateConnectorApiKey } from "@/lib/integrations/store";
 
 export const dynamic = "force-dynamic";
@@ -65,10 +70,59 @@ export async function POST(req: NextRequest) {
     req.headers.get("x-idempotency-key")?.trim() ||
     null;
 
+  const contentType = req.headers.get("content-type");
+  const parsed = detectAndParseRawPayload(rawText, contentType);
+  if (parsed.parseError) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: parsed.parseError,
+        format: parsed.format,
+      },
+      { status: 400 },
+    );
+  }
+
+  if (parsed.records.length > ASYNC_INGEST_BATCH_THRESHOLD) {
+    const queued = await enqueueUniversalIngestionBatch({
+      connector,
+      parsedFormat: parsed.format,
+      records: parsed.records,
+      rawPayload: rawText,
+      contentType,
+      idempotencyKey,
+      actorEmail: `api@${connector.system_type}`,
+      maxRecords: 250,
+    });
+    revalidatePath("/integrations");
+    revalidatePath("/queue");
+    return NextResponse.json(
+      {
+        ok: true,
+        queued: true,
+        duplicate: queued.duplicate,
+        batchId: queued.batchId,
+        connectorId: queued.connectorId,
+        connectorName: queued.connectorName,
+        autonomyMode: queued.autonomyMode,
+        format: queued.format,
+        totalReceived: queued.totalReceived,
+        processed: 0,
+        duplicates: queued.duplicate ? queued.totalReceived : 0,
+        failed: 0,
+        results: [],
+        message: queued.duplicate
+          ? `Duplicate batch idempotency key already queued (batch ${queued.batchId ?? "pending"}).`
+          : `Queued ${queued.totalReceived} records for asynchronous background ingestion (batch ${queued.batchId ?? "queued"}).`,
+      },
+      { status: 202 },
+    );
+  }
+
   const result = await processUniversalIngestion({
     connector,
     rawPayload: rawText,
-    contentType: req.headers.get("content-type"),
+    contentType,
     idempotencyKey,
     actorEmail: `api@${connector.system_type}`,
     syncOrchestrate: true,

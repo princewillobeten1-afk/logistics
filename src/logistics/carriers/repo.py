@@ -55,6 +55,7 @@ class CarrierRepo:
                 integration=r["integration"],
                 telegram_chat_id=r["telegram_chat_id"],
                 api_config=r["api_config"] or {},
+                approved=bool(r["approved"]),
             )
             for r in rows
         ]
@@ -62,7 +63,7 @@ class CarrierRepo:
     async def get(self, carrier_id: UUID) -> CarrierRef | None:
         async with self._db.connection() as conn:
             cur = await conn.execute(
-                "SELECT id, code, name, integration, telegram_chat_id, api_config"
+                "SELECT id, code, name, integration, telegram_chat_id, api_config, approved"
                 "  FROM carriers WHERE id = %s",
                 (carrier_id,),
             )
@@ -73,12 +74,13 @@ class CarrierRepo:
             id=row["id"], code=row["code"], name=row["name"],
             integration=row["integration"], telegram_chat_id=row["telegram_chat_id"],
             api_config=row["api_config"] or {},
+            approved=bool(row["approved"]),
         )
 
     async def by_telegram_chat(self, chat_id: int) -> CarrierRef | None:
         async with self._db.connection() as conn:
             cur = await conn.execute(
-                "SELECT id, code, name, integration, telegram_chat_id, api_config"
+                "SELECT id, code, name, integration, telegram_chat_id, api_config, approved"
                 "  FROM carriers WHERE telegram_chat_id = %s",
                 (chat_id,),
             )
@@ -89,6 +91,7 @@ class CarrierRepo:
             id=row["id"], code=row["code"], name=row["name"],
             integration=row["integration"], telegram_chat_id=row["telegram_chat_id"],
             api_config=row["api_config"] or {},
+            approved=bool(row["approved"]),
         )
 
     async def onboard_telegram(

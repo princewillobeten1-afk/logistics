@@ -206,10 +206,13 @@ export function AddFleetForms() {
   const [mode, setMode] = useState("ROAD");
   const [kind, setKind] = useState("RIGID_TRUCK");
   const [capacityKg, setCapacityKg] = useState("15000");
+  const [vehHazmat, setVehHazmat] = useState(false);
   const [driverName, setDriverName] = useState("");
   const [driverPhone, setDriverPhone] = useState("");
   const [driverLicence, setDriverLicence] = useState("");
-  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [drvHazmat, setDrvHazmat] = useState(false);
+  const [vehFeedback, setVehFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [drvFeedback, setDrvFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   return (
     <div className="grid-2">
@@ -217,7 +220,7 @@ export function AddFleetForms() {
         className="intake-form"
         onSubmit={(e) => {
           e.preventDefault();
-          setFeedback(null);
+          setVehFeedback(null);
           startTransition(async () => {
             const res = await createVehicleAction({
               registration: reg,
@@ -225,11 +228,12 @@ export function AddFleetForms() {
               kind,
               capacityKg: Number(capacityKg),
               reefer: kind === "REEFER",
-              hazmat: false,
+              hazmat: vehHazmat,
             });
-            setFeedback({ ok: res.ok, text: res.message });
+            setVehFeedback({ ok: res.ok, text: res.message });
             if (res.ok) {
               setReg("");
+              setVehHazmat(false);
               router.refresh();
             }
           });
@@ -266,10 +270,24 @@ export function AddFleetForms() {
           </label>
         </div>
         <div className="intake-footer">
+          <label htmlFor="veh-hazmat" className="checkbox-inline">
+            <input
+              id="veh-hazmat"
+              type="checkbox"
+              checked={vehHazmat}
+              onChange={(e) => setVehHazmat(e.target.checked)}
+            />
+            <span>Hazmat certified</span>
+          </label>
           <button type="submit" className="btn btn-primary" disabled={pending}>
             <Plus size={15} strokeWidth={2} aria-hidden="true" />
             <span>Add vehicle</span>
           </button>
+          {vehFeedback ? (
+            <span className={vehFeedback.ok ? "text-muted text-xs" : "text-crit text-xs"} role="status">
+              {vehFeedback.text}
+            </span>
+          ) : null}
         </div>
       </form>
 
@@ -277,19 +295,20 @@ export function AddFleetForms() {
         className="intake-form"
         onSubmit={(e) => {
           e.preventDefault();
-          setFeedback(null);
+          setDrvFeedback(null);
           startTransition(async () => {
             const res = await createDriverAction({
               name: driverName,
               phone: driverPhone,
               licence: driverLicence,
-              hazmat: false,
+              hazmat: drvHazmat,
             });
-            setFeedback({ ok: res.ok, text: res.message });
+            setDrvFeedback({ ok: res.ok, text: res.message });
             if (res.ok) {
               setDriverName("");
               setDriverPhone("");
               setDriverLicence("");
+              setDrvHazmat(false);
               router.refresh();
             }
           });
@@ -310,13 +329,22 @@ export function AddFleetForms() {
           </label>
         </div>
         <div className="intake-footer">
+          <label htmlFor="drv-hazmat" className="checkbox-inline">
+            <input
+              id="drv-hazmat"
+              type="checkbox"
+              checked={drvHazmat}
+              onChange={(e) => setDrvHazmat(e.target.checked)}
+            />
+            <span>Hazmat certified</span>
+          </label>
           <button type="submit" className="btn btn-primary" disabled={pending}>
             <Plus size={15} strokeWidth={2} aria-hidden="true" />
             <span>Add driver</span>
           </button>
-          {feedback ? (
-            <span className={feedback.ok ? "text-muted text-xs" : "text-crit text-xs"} role="status">
-              {feedback.text}
+          {drvFeedback ? (
+            <span className={drvFeedback.ok ? "text-muted text-xs" : "text-crit text-xs"} role="status">
+              {drvFeedback.text}
             </span>
           ) : null}
         </div>

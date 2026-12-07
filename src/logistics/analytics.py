@@ -19,9 +19,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from logistics.db import Database
 from logistics.llm.base import InvalidOutput, LLMClient, LLMRequest
@@ -91,12 +91,49 @@ class Facts:
         return "\n".join(lines)
 
 
+_ALLOWED_TOPICS = {"OPERATIONS", "CARRIER", "COST", "EXCEPTIONS", "MODEL"}
+_TOPIC_ALIASES = {
+    "EXCEPTION": "EXCEPTIONS",
+    "CARRIERS": "CARRIER",
+    "COSTS": "COST",
+    "FINANCIAL": "COST",
+    "FINANCE": "COST",
+    "MODELS": "MODEL",
+    "AI": "MODEL",
+    "LLM": "MODEL",
+    "OPS": "OPERATIONS",
+    "LANE": "OPERATIONS",
+    "LANES": "OPERATIONS",
+    "ROUTE": "OPERATIONS",
+    "SLA": "OPERATIONS",
+}
+_ALLOWED_SEVERITIES = {"INFO", "NOTABLE", "ACTION_NEEDED"}
+
+
 class Insight(BaseModel):
-    topic: str = Field(description="OPERATIONS | CARRIER | COST | EXCEPTIONS | MODEL")
+    topic: Literal["OPERATIONS", "CARRIER", "COST", "EXCEPTIONS", "MODEL"] = Field(
+        description="OPERATIONS | CARRIER | COST | EXCEPTIONS | MODEL"
+    )
     headline: str = Field(min_length=1, max_length=200)
     narrative: str = Field(min_length=1)
     recommendation: str | None = None
-    severity: str = Field(description="INFO | NOTABLE | ACTION_NEEDED")
+    severity: Literal["INFO", "NOTABLE", "ACTION_NEEDED"] = Field(
+        description="INFO | NOTABLE | ACTION_NEEDED"
+    )
+
+    @field_validator("topic", mode="before")
+    @classmethod
+    def _normalise_topic(cls, value: Any) -> str:
+        raw = str(value or "OPERATIONS").strip().upper()
+        if raw in _ALLOWED_TOPICS:
+            return raw
+        return _TOPIC_ALIASES.get(raw, "OPERATIONS")
+
+    @field_validator("severity", mode="before")
+    @classmethod
+    def _normalise_severity(cls, value: Any) -> str:
+        raw = str(value or "INFO").strip().upper().replace(" ", "_")
+        return raw if raw in _ALLOWED_SEVERITIES else "INFO"
 
 
 class Report(BaseModel):

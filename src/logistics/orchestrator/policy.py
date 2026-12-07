@@ -37,6 +37,7 @@ DEFAULT_POLICY_RULES: dict[str, Any] = {
     "base_currency": "NGN",
     "fx_max_age_hours": 24,
     "auto_execute_tiers": [0, 1],
+    "require_pod_document": True,
     "actions": {
         "book_shipment": {
             "auto_approve_below_minor": 0,

@@ -17,7 +17,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from psycopg.errors import InsufficientPrivilege
+from psycopg.errors import InsufficientPrivilege, RaiseException
 
 from logistics.db import Database, current_org, system_context, use_org
 from logistics.domain.states import ShipmentState
@@ -160,7 +160,10 @@ async def test_an_update_cannot_move_a_row_to_another_org(
     db: Database, repo: ShipmentRepo, other_org, reference
 ):
     await repo.create(reference=reference, state=ShipmentState.DRAFT)
-    with pytest.raises(InsufficientPrivilege, match="row-level security"):
+    with pytest.raises(
+        (InsufficientPrivilege, RaiseException),
+        match=r"(row-level security|org_id.*immutable)",
+    ):
         async with db.connection() as conn:
             await conn.execute(
                 "UPDATE shipments SET org_id = %s WHERE reference = %s",
@@ -297,29 +300,38 @@ async def test_every_protected_table_has_an_org_column(db: Database):
 
 def test_the_dashboard_never_takes_an_organisation_from_the_client():
     """`queryAs(orgId, ...)` bypasses the automatic session scoping — it exists
-    for the SSE stream, which runs long after `cookies()` can be read.
+    for the SSE stream and internal verified-org helpers.
 
     That makes it the one function in the dashboard where passing the wrong
     value hands a caller another tenant's data. The org must come from a
-    resolved session and nowhere else, so this checks that every file using it
-    also resolves a user, and that none of them read an org from the request.
+    resolved session and nowhere else, so this checks that every Next.js
+    route/page using it resolves `currentUser()`, and that no `app/` or `lib/`
+    caller reads an org from the request.
     """
     root = Path(__file__).resolve().parents[1]
-    users = [
+    app_users = [
         path
-        for path in [*root.glob("app/**/*.ts"), *root.glob("app/**/*.tsx"),
-                     *root.glob("lib/**/*.ts")]
+        for path in [*root.glob("app/**/*.ts"), *root.glob("app/**/*.tsx")]
+        if "queryAs" in path.read_text(encoding="utf-8")
+    ]
+    lib_users = [
+        path
+        for path in root.glob("lib/**/*.ts")
         if "queryAs" in path.read_text(encoding="utf-8")
         and path.name != "db.ts"
     ]
-    assert users, "queryAs has no callers; delete it rather than leaving a hole"
+    assert app_users or lib_users, "queryAs has no callers; delete it rather than leaving a hole"
 
-    for path in users:
+    for path in app_users:
         source = path.read_text(encoding="utf-8")
         where = path.relative_to(root).as_posix()
         assert "currentUser()" in source, (
             f"{where} calls queryAs without resolving a session first"
         )
+
+    for path in [*app_users, *lib_users]:
+        source = path.read_text(encoding="utf-8")
+        where = path.relative_to(root).as_posix()
         for smell in ("searchParams.get(\"org", "searchParams.get('org",
                       "params.org", "headers.get(\"x-org"):
             assert smell not in source, (

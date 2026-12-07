@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { dispatchToAutonomousAgent } from "@/lib/agents/autonomous";
 import { recordAudit } from "@/lib/audit";
 import { query, runWithOrgScope } from "@/lib/db";
@@ -807,5 +808,159 @@ export async function processUniversalIngestion({
     },
     outcomes,
     events,
+  };
+}
+
+export const ASYNC_INGEST_BATCH_THRESHOLD = 10;
+
+export interface QueuedIngestBatchResult {
+  ok: boolean;
+  queued: boolean;
+  duplicate: boolean;
+  batchId: string | null;
+  connectorId: string;
+  connectorName: string;
+  autonomyMode: string;
+  format: DetectedPayloadFormat;
+  totalReceived: number;
+  parseError?: string;
+}
+
+/**
+ * Enqueue batches exceeding ASYNC_INGEST_BATCH_THRESHOLD asynchronously so
+ * large multi-record webhook/API dumps return HTTP 202 immediately without
+ * holding an HTTP worker open across 50+ serial normalization/takeover cycles.
+ */
+export async function enqueueUniversalIngestionBatch({
+  connector,
+  parsedFormat,
+  records,
+  rawPayload,
+  contentType,
+  idempotencyKey,
+  actorEmail,
+  maxRecords = 250,
+}: {
+  connector: IntegrationConnectorRecord;
+  parsedFormat: DetectedPayloadFormat;
+  records: Record<string, unknown>[];
+  rawPayload: string | Record<string, unknown> | Record<string, unknown>[];
+  contentType?: string | null;
+  idempotencyKey?: string | null;
+  actorEmail?: string | null;
+  maxRecords?: number;
+}): Promise<QueuedIngestBatchResult> {
+  const capped = records.slice(0, maxRecords);
+  const dedupeKey = idempotencyKey
+    ? `ingest-batch:${connector.id}:${idempotencyKey}`
+    : `ingest-batch:${connector.id}:${randomUUID()}`;
+
+  let batchId: string | null = null;
+  let duplicate = false;
+
+  await runWithOrgScope(connector.org_id, async () => {
+    const inserted = await query<{ id: string }>(
+      `INSERT INTO work_items (shipment_id, kind, state, payload, priority, dedupe_key)
+       VALUES (NULL, 'integration.ingest_batch', 'PENDING', $1::jsonb, 15, $2)
+       ON CONFLICT (org_id, dedupe_key) DO NOTHING
+       RETURNING id`,
+      [
+        JSON.stringify({
+          connectorId: connector.id,
+          connectorName: connector.name,
+          format: parsedFormat,
+          totalReceived: capped.length,
+          idempotencyKey: idempotencyKey ?? null,
+        }),
+        dedupeKey,
+      ],
+    );
+
+    if (inserted[0]?.id) {
+      batchId = inserted[0].id;
+    } else if (idempotencyKey) {
+      duplicate = true;
+      const existing = await query<{ id: string }>(
+        `SELECT id FROM work_items WHERE dedupe_key = $1 LIMIT 1`,
+        [dedupeKey],
+      );
+      batchId = existing[0]?.id ?? null;
+    }
+  });
+
+  if (!duplicate) {
+    setImmediate(() => {
+      void (async () => {
+        try {
+          if (batchId) {
+            await runWithOrgScope(connector.org_id, async () => {
+              await query(
+                `UPDATE work_items SET state = 'RUNNING', updated_at = now() WHERE id = $1`,
+                [batchId],
+              );
+            });
+          }
+
+          const res = await processUniversalIngestion({
+            connector,
+            rawPayload,
+            contentType,
+            idempotencyKey,
+            actorEmail,
+            syncOrchestrate: false,
+            maxRecords,
+          });
+
+          if (batchId) {
+            await runWithOrgScope(connector.org_id, async () => {
+              await query(
+                `UPDATE work_items
+                    SET state = 'DONE',
+                        payload = COALESCE(payload, '{}'::jsonb) || $2::jsonb,
+                        updated_at = now()
+                  WHERE id = $1`,
+                [
+                  batchId,
+                  JSON.stringify({
+                    processed: res.processed,
+                    duplicates: res.duplicates,
+                    failed: res.failed,
+                    completedAt: new Date().toISOString(),
+                  }),
+                ],
+              );
+            });
+          }
+        } catch (err) {
+          if (batchId) {
+            await runWithOrgScope(connector.org_id, async () => {
+              await query(
+                `UPDATE work_items
+                    SET state = 'DEAD',
+                        last_error = $2,
+                        updated_at = now()
+                  WHERE id = $1`,
+                [
+                  batchId,
+                  err instanceof Error ? err.message.slice(0, 400) : "Batch ingest failed",
+                ],
+              );
+            }).catch(() => {});
+          }
+        }
+      })();
+    });
+  }
+
+  return {
+    ok: true,
+    queued: true,
+    duplicate,
+    batchId,
+    connectorId: connector.id,
+    connectorName: connector.name,
+    autonomyMode: connector.autonomy_mode,
+    format: parsedFormat,
+    totalReceived: capped.length,
   };
 }

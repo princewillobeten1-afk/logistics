@@ -103,6 +103,8 @@ async def close_window(ctx: StepContext) -> StepResult:
 
     assert winner.normalised_cost is not None
     rationale = explain(winner, runners_up, excluded)
+    winner_carrier = await carriers.get(winner.quote.carrier_id)
+    carrier_approved = bool(winner_carrier.approved) if winner_carrier is not None else False
 
     # Propose. Nothing is booked by this call — it records what the system
     # wants and what policy decided about it.
@@ -114,7 +116,7 @@ async def close_window(ctx: StepContext) -> StepResult:
             "currency": winner.normalised_cost.currency,
             "carrier_code": winner.signals.code,
             "carrier_id": str(winner.quote.carrier_id),
-            "carrier_approved": True,
+            "carrier_approved": carrier_approved,
             "round": round_no,
             "score": round(winner.score, 4),
         },

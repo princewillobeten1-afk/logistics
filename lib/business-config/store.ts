@@ -259,15 +259,6 @@ export async function saveWorkspaceConfiguration(
       nextEntitlements = merged;
     }
 
-    if (input.entitlementOverrides) {
-      nextEntitlements = applyEntitlementOverrides(
-        nextEntitlements,
-        input.entitlementOverrides,
-        actorEmail,
-        nowIso,
-      );
-    }
-
     const baseApproved = nextRecord.approvedConfig;
     const rec = nextClassification.recommendedConfig;
     const nextApproved: ApprovedOperationalConfig = {
@@ -348,6 +339,19 @@ export async function saveWorkspaceConfiguration(
       growthHistory: nextHistory,
       approvedBy: input.approve ? actorEmail : nextRecord.approvedBy,
       approvedAt: input.approve ? nowIso : nextRecord.approvedAt,
+      updatedAt: nowIso,
+    };
+  }
+
+  if (input.entitlementOverrides) {
+    nextRecord = {
+      ...nextRecord,
+      entitlements: applyEntitlementOverrides(
+        nextRecord.entitlements,
+        input.entitlementOverrides,
+        actorEmail,
+        nowIso,
+      ),
       updatedAt: nowIso,
     };
   }

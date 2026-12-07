@@ -2381,9 +2381,12 @@ function localQuery(
       destination,
       cargo,
       deadline,
-      allocation: seed.warehouses[0]
-        ? { warehouse: seed.warehouses[0].code, status: "ALLOCATED" }
-        : null,
+      allocation:
+        state === "DRAFT" || state === "VALIDATED" || state === "NEEDS_INFO"
+          ? null
+          : seed.warehouses[0]
+            ? { warehouse: seed.warehouses[0].code, status: "ALLOCATED" }
+            : null,
       plan,
       booking: null,
       created_via: createdVia,
@@ -2653,6 +2656,28 @@ function localQuery(
 
   if (/FROM warehouses w/i.test(sql)) {
     return ok([...seed.warehouses] as unknown as Record<string, unknown>[]);
+  }
+
+  if (/FROM inventory i\s+JOIN warehouses w ON w\.id = i\.warehouse_id\s+WHERE w\.active/i.test(sql)) {
+    const skuParam = String(params[0] ?? "DEFAULT").toUpperCase();
+    const rows = seed.inventory
+      .filter((inv) => inv.sku.toUpperCase() === skuParam && inv.available > 0)
+      .map((inv) => {
+        const wh = seed.warehouses.find((w) => w.code === inv.warehouse);
+        return {
+          warehouse_id: null,
+          warehouse: inv.warehouse,
+          city: wh?.city ?? inv.warehouse,
+          handles_hazmat: true,
+          handles_reefer: true,
+          dispatch_lead_hours: 8,
+          sku: inv.sku,
+          on_hand: inv.on_hand,
+          reserved: inv.reserved,
+          available: inv.available,
+        };
+      });
+    return ok(rows as unknown as Record<string, unknown>[]);
   }
 
   if (/FROM inventory i JOIN warehouses w/i.test(sql)) {
@@ -4403,6 +4428,56 @@ function localQuery(
     return ok([{ id: s.id, reference: s.reference, state: s.state }], 1);
   }
 
+  if (/UPDATE orders SET state = \$1 WHERE id = \$2/i.test(sql)) {
+    const state = String(params[0] ?? "VALIDATED");
+    const oid = String(params[1] ?? "");
+    const o = seed.orders.find((x) => x.id === oid);
+    if (o) {
+      o.state = state;
+      saveLocalStore(store);
+      return ok([{ id: o.id, state: o.state }], 1);
+    }
+    return ok([], 0);
+  }
+
+  if (/UPDATE inventory\s+SET reserved = reserved \+ \$1\s+WHERE warehouse = \$2 AND sku = \$3/i.test(sql)) {
+    const qty = Number(params[0] ?? 0);
+    const wh = String(params[1] ?? "");
+    const sku = String(params[2] ?? "DEFAULT");
+    const item = seed.inventory.find(
+      (i) => i.warehouse.toUpperCase() === wh.toUpperCase() && i.sku.toUpperCase() === sku.toUpperCase(),
+    );
+    if (!item || item.available < qty) return ok([], 0);
+    item.reserved += qty;
+    item.available = Math.max(0, item.on_hand - item.reserved);
+    saveLocalStore(store);
+    return ok([{ warehouse: item.warehouse }], 1);
+  }
+
+  if (/INSERT INTO inventory_reservations/i.test(sql)) {
+    return ok([{ id: `res-${Date.now()}` }], 1);
+  }
+
+  if (/UPDATE shipments\s+SET\s+state\s*=\s*\$1\s*,\s*allocation\s*=\s*\$2::jsonb\s*,\s*updated_at\s*=\s*now\(\)\s+WHERE\s+id\s*=\s*\$3/i.test(sql)) {
+    const nextState = String(params[0] ?? "ALLOCATED");
+    const rawAlloc = params[1];
+    let alloc: Record<string, unknown> | null = null;
+    try {
+      alloc = typeof rawAlloc === "string" ? JSON.parse(rawAlloc) : (rawAlloc as Record<string, unknown>);
+    } catch {
+      alloc = null;
+    }
+    const sid = String(params[2] ?? "");
+    const s = shipById(sid);
+    if (!s) return ok([], 0);
+    s.state = nextState;
+    s.allocation = alloc;
+    s.version += 1;
+    s.updated_at = new Date();
+    saveLocalStore(store);
+    return ok([{ id: s.id, reference: s.reference, state: s.state }], 1);
+  }
+
   if (/UPDATE shipments\s+SET\s+state\s*=\s*\$1\s*,\s*updated_at\s*=\s*now\(\)\s+WHERE\s+id\s*=\s*\$2/i.test(sql)) {
     const nextState = String(params[0] ?? "BOOKED");
     const sid = String(params[1] ?? "");
@@ -4489,9 +4564,17 @@ if (hasDatabaseUrl) {
       globalForPg.logisticsPool ??
       new Pool({
         connectionString: process.env.DATABASE_URL,
-        max: 5,
+        max: (() => {
+          const parsed = Number.parseInt(process.env.PG_POOL_MAX ?? "", 10);
+          if (Number.isFinite(parsed) && parsed > 0) return Math.min(100, parsed);
+          return process.env.VERCEL ? 10 : 25;
+        })(),
         idleTimeoutMillis: 30_000,
-        connectionTimeoutMillis: 5_000,
+        connectionTimeoutMillis: (() => {
+          const parsed = Number.parseInt(process.env.PG_CONNECT_TIMEOUT_MS ?? "", 10);
+          if (Number.isFinite(parsed) && parsed > 0) return parsed;
+          return 15_000;
+        })(),
       });
     if (process.env.NODE_ENV !== "production") {
       globalForPg.logisticsPool = realPool;
@@ -4616,6 +4699,7 @@ export async function runSchemaCompatDdl(
 async function withScope<T>(
   orgId: string | null,
   fn: (client: PoolClient) => Promise<T>,
+  options: { systemContext?: boolean } = {},
 ): Promise<T> {
   if (!realPool || isPgInCooldown()) {
     return fn(createLocalClient(orgId));
@@ -4656,6 +4740,9 @@ async function withScope<T>(
     await client.query("SELECT set_config('app.current_org', $1, true)", [
       orgId ?? "",
     ]);
+    await client.query("SELECT set_config('app.system', $1, true)", [
+      options.systemContext ? "on" : "",
+    ]);
     const result = await fn(client);
     await client.query("COMMIT");
     return result;
@@ -4670,7 +4757,7 @@ async function withScope<T>(
     // Defense-in-depth: also reset session state before returning to the pool.
     try {
       await client.query(
-        "RESET ROLE; SELECT set_config('app.current_org', '', false)",
+        "RESET ROLE; SELECT set_config('app.current_org', '', false), set_config('app.system', '', false)",
       );
       client.release();
     } catch (err) {
@@ -4777,6 +4864,25 @@ export async function identityQuery<T = Record<string, unknown>>(
     const result = await client.query(text, params);
     return result.rows as T[];
   });
+}
+
+/**
+ * System-scoped pre-auth lookup for RLS-forced token tables (e.g. `team_invitations`)
+ * before a workspace organisation ID is resolved. Sets `app.system = 'on'` strictly
+ * for the duration of the transaction.
+ */
+export async function systemIdentityQuery<T = Record<string, unknown>>(
+  text: string,
+  params: unknown[] = [],
+): Promise<T[]> {
+  return withScope(
+    null,
+    async (client) => {
+      const result = await client.query(text, params);
+      return result.rows as T[];
+    },
+    { systemContext: true },
+  );
 }
 
 /** True when queries are currently executing against the local fallback store rather than PostgreSQL. */

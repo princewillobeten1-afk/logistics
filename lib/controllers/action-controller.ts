@@ -312,8 +312,22 @@ export async function handleFrontendLogisticsAction(
       };
     }
 
-    const extId =
-      request.payload?.sessionKey?.trim() || `portal:${user.id}`;
+    const requestedKey = request.payload?.sessionKey?.trim();
+    if (
+      requestedKey &&
+      requestedKey !== `portal:${user.id}` &&
+      user.role !== "ADMIN"
+    ) {
+      return {
+        ok: false,
+        status: 403,
+        intent: "SUPPORT_MESSAGE",
+        verifiedUser,
+        message: "Access denied to another user's support conversation.",
+        error: "Access denied to another user's support conversation.",
+      };
+    }
+    const extId = requestedKey || `portal:${user.id}`;
 
     const out: OmnichannelSupportTurnResult = await processSupportTurn({
       sourceChannel,
@@ -323,12 +337,13 @@ export async function handleFrontendLogisticsAction(
       reference: request.payload?.reference?.trim() || null,
       orgId: user.orgId,
       actorEmail: user.email,
+      allowMutations: may(user.role, "EDIT_SHIPMENT"),
     });
 
     if (!out.ok) {
       return {
         ok: false,
-        status: 400,
+        status: out.forbidden ? 403 : 400,
         intent: "SUPPORT_MESSAGE",
         verifiedUser,
         message: out.error ?? "Support agent request failed.",
