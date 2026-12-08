@@ -25,3 +25,7 @@ htmlcov/
 node_modules/
 next-env.d.ts
 *.tsbuildinfo
+
+# Local demo enterprise runtime secrets & test outputs
+demo-enterprise-sites/runtime-config.json
+demo-enterprise-sites/enterprise-e2e-results.json

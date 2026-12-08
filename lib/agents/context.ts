@@ -9,6 +9,7 @@ import {
   filterByBranchScope,
   type WorkspaceDepartment,
 } from "@/lib/tenant-guard";
+import type { Role } from "@/lib/auth";
 import {
   activePolicy,
   deadWork,
@@ -143,7 +144,7 @@ function buildNearbyDriverMatchesForShipments(
 }
 
 export interface AgentUserScope {
-  role?: string;
+  role?: Role;
   departments?: WorkspaceDepartment[];
   branchCodes?: string[];
 }

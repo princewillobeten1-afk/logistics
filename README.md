@@ -369,6 +369,23 @@ npm run dev        # http://localhost:3002
 Server components read the same Postgres the worker writes to — no API layer
 in between, so nothing can drift out of sync with the schema.
 
+### Web AI agent collaboration
+
+The web app exposes each catalogued agent through the authenticated agent-run
+API. When the AI Orchestrator is run, it selects up to four relevant
+specialists, executes them independently in parallel against the verified
+workspace, and gives their actual structured reports to the Orchestrator for
+synthesis. Each delegation includes its execution status and findings; failed
+or approval-gated specialist work is surfaced instead of being reported as a
+successful completion. Agent run history records real model executions, not
+planned or deterministic workflow steps.
+
+These web agent runs are triggered by requests and application workflows; they
+are not an always-on polling service. The separate Python durable-queue worker
+is started with `python -m logistics.cli worker` and handles the Python
+shipment lifecycle. Both systems use Postgres, but their agent registries and
+worker loops are separate.
+
 | Page | Route | State |
 |---|---|---|
 | Operations overview | `/` | live |

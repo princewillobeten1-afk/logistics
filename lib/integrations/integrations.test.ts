@@ -243,3 +243,35 @@ test("parseSqlInsertRecords parses multi-table SQL dumps safely and normalizes e
   assert.equal(rows[0].name, "O'Reilly Freight");
   assert.equal(rows[0].sla_hours, 24);
 });
+
+test("normalizeRecordDeterministically preserves hsCode/incoterm and honors explicit EXCEPTION entityType", () => {
+  const intl = normalizeRecordDeterministically({
+    entityType: "ORDER",
+    externalRef: "ATL-INTL-900",
+    originCity: "Lagos",
+    destinationCity: "London",
+    preferredMode: "AIR",
+    cargoDescription: "Industrial Power Inverters",
+    weightKg: 1450,
+    quantity: 10,
+    hsCode: "8504.40",
+    incoterm: "cif",
+    hazmat: true,
+  });
+  assert.equal(intl.normalized.entityType, "ORDER");
+  assert.equal(intl.normalized.hsCode, "8504.40");
+  assert.equal(intl.normalized.incoterm, "CIF");
+  assert.equal(intl.normalized.hazmat, true);
+
+  const exc = normalizeRecordDeterministically({
+    entityType: "EXCEPTION",
+    shipmentRef: "LG-61467",
+    severity: "HIGH",
+    summary: "Reefer thermal sensor excursion (+11.4C)",
+  });
+  assert.equal(exc.normalized.entityType, "EXCEPTION");
+  assert.equal(exc.normalized.intent, "EXCEPTION_REPORT");
+  assert.equal(exc.normalized.severity, "HIGH");
+  assert.equal(exc.normalized.shipmentRef, "LG-61467");
+  assert.match(exc.normalized.summary, /thermal sensor excursion/i);
+});

@@ -931,6 +931,30 @@ export function normalizeRecordDeterministically(
       "isReefer",
     ]);
 
+  const hsCode =
+    asString(fromMap("hsCode")) ??
+    pickFirstString(record, [
+      "hsCode",
+      "hs_code",
+      "HSCode",
+      "tariff_code",
+      "tariffCode",
+      "commodity_code",
+      "CargoSummary.HSCode",
+    ]);
+
+  const rawIncoterm =
+    asString(fromMap("incoterm")) ??
+    pickFirstString(record, [
+      "incoterm",
+      "incoterms",
+      "Incoterm",
+      "IncotermCode",
+      "delivery_terms",
+      "Shipment.Incoterm",
+    ]);
+  const incoterm = rawIncoterm ? rawIncoterm.trim().toUpperCase() : null;
+
   const currency =
     (
       asString(fromMap("currency")) ??
@@ -1063,6 +1087,10 @@ export function normalizeRecordDeterministically(
 
   const genericCity = pickFirstString(record, ["city", "hub_city", "location_city"]);
 
+  const explicitSummary =
+    asString(fromMap("summary")) ??
+    pickFirstString(record, ["summary", "exception_summary", "alert.summary"]);
+
   const notes =
     asString(fromMap("notes")) ??
     pickFirstString(record, [
@@ -1072,10 +1100,13 @@ export function normalizeRecordDeterministically(
       "message",
       "comment",
       "reason",
-    ]);
+    ]) ??
+    explicitSummary;
 
   const rawEventHint = (
     pickFirstString(record, [
+      "entityType",
+      "entity_type",
       "eventType",
       "EventType",
       "event_type",
@@ -1086,6 +1117,21 @@ export function normalizeRecordDeterministically(
       "alert.code",
     ]) ?? ""
   ).toLowerCase();
+
+  const rawSeverity = (
+    asString(fromMap("severity")) ??
+    pickFirstString(record, ["severity", "alert.severity", "priority"]) ??
+    ""
+  )
+    .trim()
+    .toUpperCase();
+  const explicitSeverity =
+    rawSeverity === "CRITICAL" ||
+    rawSeverity === "HIGH" ||
+    rawSeverity === "MEDIUM" ||
+    rawSeverity === "LOW"
+      ? (rawSeverity as "CRITICAL" | "HIGH" | "MEDIUM" | "LOW")
+      : null;
 
   const statusUpdate = pickFirstString(record, ["status", "milestone", "state", "alert.code"]);
 
@@ -1103,15 +1149,18 @@ export function normalizeRecordDeterministically(
 
   if (
     /exception|delay|damage|incident|accident|alert|breakdown|breach/i.test(rawEventHint) ||
-    /exception|delay|damage|breakdown|breach/i.test(notes ?? "") ||
+    /exception|delay|damage|breakdown|breach/i.test(`${explicitSummary ?? ""} ${notes ?? ""}`) ||
     /(exception|incident|claim|alert)/i.test(tableHint) ||
     isTempExcursion
   ) {
     entityType = "EXCEPTION";
     intent = "EXCEPTION_REPORT";
-    severity = isTempExcursion || /critical|accident|stolen/i.test(`${rawEventHint} ${notes ?? ""}`)
-      ? "CRITICAL"
-      : "HIGH";
+    severity =
+      explicitSeverity ??
+      (isTempExcursion ||
+      /critical|accident|stolen/i.test(`${rawEventHint} ${explicitSummary ?? ""} ${notes ?? ""}`)
+        ? "CRITICAL"
+        : "HIGH");
   } else if (
     isWarehouseTable ||
     (warehouseCode && !sku && !destinationCity && (warehouseName || genericCity || warehouseCountry))
@@ -1244,6 +1293,8 @@ export function normalizeRecordDeterministically(
       preferredMode: preferredMode ? preferredMode.toUpperCase() : null,
       customerName: resolvedCustomerName,
       customerEmail,
+      hsCode,
+      incoterm,
       hazmat,
       reefer,
       currency,

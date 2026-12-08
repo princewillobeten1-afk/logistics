@@ -1032,7 +1032,7 @@ export async function dispatchToAutonomousAgent(
           }>(
             `SELECT w.id AS warehouse_id,
                     w.code AS warehouse,
-                    w.city AS city,
+                    l.city AS city,
                     w.handles_hazmat,
                     w.handles_reefer,
                     w.dispatch_lead_hours,
@@ -1042,10 +1042,11 @@ export async function dispatchToAutonomousAgent(
                     (i.on_hand - i.reserved) AS available
                FROM inventory i
                JOIN warehouses w ON w.id = i.warehouse_id
+               LEFT JOIN locations l ON l.id = w.location_id
               WHERE w.active
                 AND upper(i.sku) = upper($1)
                 AND (i.on_hand - i.reserved) > 0
-              ORDER BY (lower(COALESCE(w.city, '')) = lower($2)) DESC,
+              ORDER BY (lower(COALESCE(l.city, '')) = lower($2)) DESC,
                        (i.on_hand - i.reserved) DESC,
                        w.dispatch_lead_hours ASC`,
             ["DEFAULT", structured.originCity ?? ""],
@@ -1270,82 +1271,7 @@ export async function dispatchToAutonomousAgent(
             }
           }
 
-          // Immediately record Orchestrator Agent & delegated specialist communication in agent_runs
-          // so the Customer Support -> Orchestrator handoff is persisted and visible across the site right away.
-          const handoffSummary = `Orchestrator received NEW_ORDER handoff from AI Customer Support (${input.sourceChannel}): created Order ${orderReference} & Shipment ${shipmentReference} (${structured.originCity} → ${structured.destinationCity}, ${planEstimate.weightKg}kg via ${planEstimate.mode}, state=${finalAllocState}).`;
-          const specialistTasks: Array<{ agentId: CoreAgentId; job: string; finding: string }> = [
-            {
-              agentId: "order-management",
-              job: `Validate & register order ${orderReference}`,
-              finding: `Validated order ${orderReference} for ${rawOrder.customerName} (${quantity} unit(s), ${rawOrder.cargoDescription}).`,
-            },
-            {
-              agentId: "route-optimization",
-              job: `Compute corridor plan ${structured.originCity} → ${structured.destinationCity}`,
-              finding: `Planned ${planEstimate.distanceKm}km ${planEstimate.mode} corridor (${planEstimate.transitHours}h transit, ETA ${planEstimate.projectedDeliveryIso}).`,
-            },
-            {
-              agentId: "warehouse-coordination",
-              job: `Allocate origin staging for ${shipmentReference}`,
-              finding: allocationSummary,
-            },
-            {
-              agentId: "shipment-management",
-              job: `Initialize shipment lifecycle ${shipmentReference}`,
-              finding: `Transitioned shipment ${shipmentReference} DRAFT -> VALIDATED -> ${finalAllocState}.`,
-            },
-          ];
-
-          await Promise.all([
-            query(
-              `INSERT INTO agent_runs
-                 (shipment_id, agent, job, model, status, latency_ms, prompt_tokens, completion_tokens, response)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)`,
-              [
-                shipmentId,
-                "orchestrator",
-                `Orchestrate ${input.sourceChannel} booking ${shipmentReference}`,
-                "autonomous-orchestrator",
-                "OK",
-                42,
-                null,
-                null,
-                JSON.stringify({
-                  reasoning: handoffSummary,
-                  text: JSON.stringify(
-                    specialistTasks.map((s) => ({
-                      agentId: s.agentId,
-                      agentName: s.agentId,
-                      task: s.job,
-                      finding: s.finding,
-                    })),
-                  ),
-                }),
-              ],
-            ).catch(() => {}),
-            ...specialistTasks.map((spec) =>
-              query(
-                `INSERT INTO agent_runs
-                   (shipment_id, agent, job, model, status, latency_ms, prompt_tokens, completion_tokens, response)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)`,
-                [
-                  shipmentId,
-                  spec.agentId,
-                  `Delegated: ${spec.job.slice(0, 72)}`,
-                  "autonomous-orchestrator",
-                  "OK",
-                  35,
-                  null,
-                  null,
-                  JSON.stringify({
-                    reasoning: spec.finding,
-                    text: spec.finding,
-                  }),
-                ],
-              ).catch(() => {}),
-            ),
-          ]);
-          orchestrationSummary = handoffSummary;
+          orchestrationSummary = `Order ${orderReference} and Shipment ${shipmentReference} were created. Route planning and WPCargo synchronization were queued.`;
         }
       }
 
@@ -1604,6 +1530,7 @@ export async function dispatchToAutonomousAgent(
           reference: shipmentReference ?? undefined,
           actorEmail: input.actorEmail ?? "autonomous@control-tower",
           timeoutMs: 45_000,
+          specialistIds: delegatedAgents,
         });
         orchestrationSummary = execOut.result.summary;
       } catch (err) {
@@ -1614,6 +1541,7 @@ export async function dispatchToAutonomousAgent(
           reference: shipmentReference ?? undefined,
           task: orchestratorPrompt,
           actorEmail: input.actorEmail ?? "autonomous@control-tower",
+          specialistIds: delegatedAgents,
           workKind: `autonomous.${(orderReference ? "NEW_ORDER" : intent).toLowerCase()}`,
           cooldownMs: 5_000,
         });
@@ -1628,6 +1556,7 @@ export async function dispatchToAutonomousAgent(
         reference: shipmentReference ?? undefined,
         task: orchestratorPrompt,
         actorEmail: input.actorEmail ?? "autonomous@control-tower",
+        specialistIds: delegatedAgents,
         workKind: `autonomous.${(orderReference ? "NEW_ORDER" : intent).toLowerCase()}`,
         cooldownMs: orderReference ? 0 : 10_000,
       });

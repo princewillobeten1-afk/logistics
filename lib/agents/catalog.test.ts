@@ -85,6 +85,31 @@ test("selectOrchestratorSpecialists delegates cleanly across up to 4 matching do
   assert.ok(fallback.every((item) => item.agentId !== "orchestrator"));
 });
 
+test("the orchestrator can address every specialist agent by its operational intent", () => {
+  const requests = [
+    ["exception-resolution", "Triage an operational exception"],
+    ["human-escalation", "Review an approval before sign-off"],
+    ["route-optimization", "Optimize a shipment route"],
+    ["fleet-management", "Check nearby drivers and vehicle capacity"],
+    ["carrier-management", "Evaluate carrier quotes"],
+    ["warehouse-coordination", "Review warehouse inventory"],
+    ["order-management", "Validate an incoming order"],
+    ["customer-communication", "Draft a customer notification"],
+    ["ai-customer-support", "Review a support ticket"],
+    ["financial-management", "Audit shipment costs and invoices"],
+    ["logistics-analytics", "Prepare an analytics KPI briefing"],
+    ["workflow-automation", "Check document workflow automation"],
+    ["shipment-management", "Review shipment booking state"],
+    ["shipment-tracking", "Track shipment milestones and ETA"],
+    ["voice-agent", "Place a voice call to confirm pickup"],
+  ] as const;
+
+  for (const [agentId, task] of requests) {
+    const assigned = selectOrchestratorSpecialists(task).map((item) => item.agentId);
+    assert.ok(assigned.includes(agentId), `${agentId} was not selectable for "${task}"`);
+  }
+});
+
 test("normalizeAgentRunOutput sanitizes partial or malformed payloads safely", () => {
   const normalized = normalizeAgentRunOutput(
     {

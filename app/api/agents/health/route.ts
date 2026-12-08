@@ -74,10 +74,10 @@ export async function GET() {
 
           const agentRuns = runs.filter(
             (r) =>
-              r.agent === agent.id ||
-              r.job === `agent.${agent.id}` ||
-              r.job === agent.id ||
-              (agent.id === "fleet-management" && r.job === "fleet_optimization"),
+              (r.agent === agent.id ||
+                r.job === `agent.${agent.id}` ||
+                r.job === agent.id ||
+                (agent.id === "fleet-management" && r.job === "fleet_optimization")),
           );
           const recent24h = agentRuns.filter(
             (r) => new Date(r.created_at).getTime() >= dayAgoMs,

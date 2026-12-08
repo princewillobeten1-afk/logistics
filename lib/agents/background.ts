@@ -1,4 +1,5 @@
 import {
+  classifyGeminiError,
   getAgentForBackendWorkflow,
   type BackendWorkflow,
   type CoreAgentId,
@@ -25,6 +26,7 @@ export interface BackgroundDispatchInput {
   reference?: string;
   task?: string;
   actorEmail?: string | null;
+  specialistIds?: CoreAgentId[];
   dedupeKey?: string;
   cooldownMs?: number;
   workKind?: string;
@@ -40,6 +42,7 @@ export async function runBackendAgentWorkflow({
   reference,
   task,
   actorEmail,
+  specialistIds,
   workKind,
 }: BackgroundDispatchInput): Promise<ExecuteAgentTaskOutput | null> {
   const verifiedOrgId = assertVerifiedOrgId(orgId, "runBackendAgentWorkflow");
@@ -56,6 +59,7 @@ export async function runBackendAgentWorkflow({
       task: resolvedTask,
       reference,
       actorEmail: actorEmail ?? "system@background",
+      specialistIds,
     });
 
     if (workKind) {
@@ -73,6 +77,10 @@ export async function runBackendAgentWorkflow({
               reference: out.resolvedReference,
               confidence: out.result.confidence,
               requiresHumanApproval: out.result.requiresHumanApproval,
+              failedSpecialists:
+                out.result.delegations
+                  ?.filter((delegation) => delegation.status === "ERROR")
+                  .map((delegation) => delegation.agentId) ?? [],
             }),
             dedupe,
           ],
@@ -114,7 +122,13 @@ export function scheduleBackgroundAgent(
   }
 
   const job = runBackendAgentWorkflow({ ...input, orgId: verifiedOrgId })
-    .catch(() => null)
+    .catch((err) => {
+      const mapped = classifyGeminiError(err);
+      console.error(
+        `[Agents] Background workflow "${input.workflow}" failed: ${mapped.message}`,
+      );
+      return null;
+    })
     .finally(() => {
       const entry = cooldownStore.get(key);
       if (entry) {
@@ -181,6 +195,11 @@ export async function runBackgroundOperationsSweep({
     summary: string;
     requiresHumanApproval: boolean;
     latencyMs: number;
+    delegations: Array<{
+      agentId: string;
+      status?: "OK" | "ERROR" | "SKIPPED";
+      error?: string;
+    }>;
   }>;
   failed?: Array<{
     workflow: BackendWorkflow;
@@ -204,6 +223,11 @@ export async function runBackgroundOperationsSweep({
     summary: string;
     requiresHumanApproval: boolean;
     latencyMs: number;
+    delegations: Array<{
+      agentId: string;
+      status?: "OK" | "ERROR" | "SKIPPED";
+      error?: string;
+    }>;
   }> = [];
   const failed: Array<{ workflow: BackendWorkflow; error: string }> = [];
 
@@ -227,6 +251,7 @@ export async function runBackgroundOperationsSweep({
           summary: out.result.summary,
           requiresHumanApproval: out.result.requiresHumanApproval,
           latencyMs: out.meta.latencyMs,
+          delegations: out.result.delegations ?? [],
         });
       }
     } catch (err) {

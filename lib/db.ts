@@ -2658,7 +2658,7 @@ function localQuery(
     return ok([...seed.warehouses] as unknown as Record<string, unknown>[]);
   }
 
-  if (/FROM inventory i\s+JOIN warehouses w ON w\.id = i\.warehouse_id\s+WHERE w\.active/i.test(sql)) {
+  if (/FROM inventory i\s+JOIN warehouses w ON w\.id = i\.warehouse_id[\s\S]*WHERE w\.active/i.test(sql)) {
     const skuParam = String(params[0] ?? "DEFAULT").toUpperCase();
     const rows = seed.inventory
       .filter((inv) => inv.sku.toUpperCase() === skuParam && inv.available > 0)
@@ -3882,15 +3882,27 @@ function localQuery(
   }
 
   if (/INSERT INTO warehouses/i.test(sql)) {
+    const hasLocationId = /\blocation_id\b/i.test(sql);
     const code = String(params[0] ?? "").trim().toUpperCase() || `WH-${Date.now().toString().slice(-4)}`;
     const name = String(params[1] ?? code).trim();
-    const leadHours = String(params[2] ?? "4");
-    const hazmat = Boolean(params[3]);
-    const reefer = Boolean(params[4]);
-    const cityName = String(params[5] ?? "").trim();
-    const country = String(params[6] ?? "").trim();
-    const lat = params[7] != null ? String(params[7]) : "";
-    const lon = params[8] != null ? String(params[8]) : "";
+    const locRow = hasLocationId
+      ? seed.locations.find((l) => l.id === String(params[2] ?? ""))
+      : undefined;
+    const leadHours = String((hasLocationId ? params[3] : params[2]) ?? "4");
+    const hazmat = Boolean(hasLocationId ? params[4] : params[3]);
+    const reefer = Boolean(hasLocationId ? params[5] : params[4]);
+    const cityName = hasLocationId
+      ? String(locRow?.city ?? "").trim()
+      : String(params[5] ?? "").trim();
+    const country = hasLocationId
+      ? String(locRow?.country ?? "").trim()
+      : String(params[6] ?? "").trim();
+    const lat = hasLocationId
+      ? (locRow?.latitude != null ? String(locRow.latitude) : "")
+      : (params[7] != null ? String(params[7]) : "");
+    const lon = hasLocationId
+      ? (locRow?.longitude != null ? String(locRow.longitude) : "")
+      : (params[8] != null ? String(params[8]) : "");
     const existing = seed.warehouses.find((w) => w.code.toUpperCase() === code);
     if (existing) {
       existing.name = name || existing.name;

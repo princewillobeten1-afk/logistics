@@ -53,6 +53,7 @@ interface SweepResponse {
     agentId: string;
     summary: string;
     latencyMs: number;
+    delegations?: Array<{ status?: "OK" | "ERROR" | "SKIPPED" }>;
   }>;
   failed?: Array<{ workflow: string; error: string }>;
   skippedReason?: string;
@@ -133,8 +134,17 @@ export function AgentDiagnosticsPanel() {
       } else {
         const okCount = json.executed?.length ?? 0;
         const failCount = json.failed?.length ?? 0;
+        const specialistFailureCount =
+          json.executed?.reduce(
+            (count, workflow) =>
+              count +
+              (workflow.delegations?.filter(
+                (delegation) => delegation.status === "ERROR",
+              ).length ?? 0),
+            0,
+          ) ?? 0;
         setSweepNote(
-          `Completed ${scope} sweep: ${okCount} workflow${okCount === 1 ? "" : "s"} succeeded${failCount > 0 ? `, ${failCount} failed` : ""}.`,
+          `Completed ${scope} sweep: ${okCount} workflow${okCount === 1 ? "" : "s"} succeeded${failCount > 0 ? `, ${failCount} failed` : ""}${specialistFailureCount > 0 ? `; ${specialistFailureCount} specialist agent(s) failed` : ""}.`,
         );
       }
       await loadHealth();

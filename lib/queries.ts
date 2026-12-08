@@ -227,6 +227,9 @@ export async function recentAgentRuns(limit = 50) {
             a.response, s.reference
        FROM agent_runs a
        LEFT JOIN shipments s ON s.id = a.shipment_id
+      WHERE a.model <> 'autonomous-orchestrator'
+        AND a.job NOT LIKE 'Delegated:%'
+        AND a.job NOT IN ('Optimize fleet routes', 'Fleet capacity & driver compliance')
       ORDER BY a.created_at DESC
       LIMIT $1`,
     [limit],

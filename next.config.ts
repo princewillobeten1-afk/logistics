@@ -4,7 +4,8 @@ import type { NextConfig } from "next";
 const isVercel = Boolean(process.env.VERCEL);
 
 const nextConfig: NextConfig = {
-  output: "standalone",
+  // Production uses server.ts for WebSocket upgrades, not Next's generated
+  // standalone server.
   // Build and dev must not share an output directory locally. `next build`
   // rewrites the chunk files a running `next dev` still holds references to,
   // and the dev server then dies with "Cannot find module './611.js'".

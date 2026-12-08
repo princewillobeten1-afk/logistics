@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { identityQuery, pool, queryAs } from "@/lib/db";
+import { identityQuery, pool, queryAs, systemIdentityQuery } from "@/lib/db";
 import { assertVerifiedOrgId } from "@/lib/tenant-guard";
 import type {
   IntegrationConnectionMode,
@@ -266,7 +266,7 @@ export async function authenticateConnectorApiKey(
   if (trimmed.length < 16 || trimmed.length > 256) return null;
   await ensureIntegrationTables();
   const keyHash = hashSecret(trimmed);
-  const rows = await identityQuery<IntegrationConnectorRecord>(
+  const rows = await systemIdentityQuery<IntegrationConnectorRecord>(
     `SELECT * FROM integration_connectors WHERE api_key_hash = $1 LIMIT 1`,
     [keyHash],
   );

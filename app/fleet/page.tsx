@@ -3,6 +3,7 @@ import {
   FleetDispatchConsole,
   type DispatchShipmentOption,
 } from "@/components/fleet-dispatch-console";
+import { AddFleetForms } from "@/components/network-crud";
 import { PaginationBar } from "@/components/pagination-bar";
 import { TableSearchBar } from "@/components/table-search-bar";
 import { computeLogisticsReadiness, normalizeDutyStatus } from "@/lib/driver-dispatch";
@@ -161,6 +162,13 @@ export default async function Fleet({
         initialShipments={activeShipments}
         initialReadiness={readiness}
       />
+
+      <Panel
+        title="Register Vehicle or Driver"
+        hint="Add fleet assets and hazmat-certified drivers to your workspace"
+      >
+        <AddFleetForms />
+      </Panel>
 
       <TableSearchBar
         basePath="/fleet"

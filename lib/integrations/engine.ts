@@ -225,9 +225,15 @@ export async function processUniversalIngestion({
           const city = normalized.originCity ?? name;
           const country = (normalized.warehouseCountry ?? "US").slice(0, 3).toUpperCase();
 
-          await query(
+          const locRows = await query<{ id: string }>(
             `INSERT INTO locations (type, name, code, city, country, latitude, longitude)
              VALUES ($1, $2, $3, $4, $5, $6, $7)
+             ON CONFLICT (org_id, type, code) WHERE code IS NOT NULL DO UPDATE
+               SET name = EXCLUDED.name,
+                   city = EXCLUDED.city,
+                   country = EXCLUDED.country,
+                   latitude = COALESCE(EXCLUDED.latitude, locations.latitude),
+                   longitude = COALESCE(EXCLUDED.longitude, locations.longitude)
              RETURNING id`,
             [
               "WAREHOUSE",
@@ -239,20 +245,24 @@ export async function processUniversalIngestion({
               normalized.longitude ?? null,
             ],
           );
+          const locationId = locRows[0]?.id ?? null;
           await query(
-            `INSERT INTO warehouses (code, name, dispatch_lead_hours, handles_hazmat, handles_reefer, city, country, latitude, longitude)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+            `INSERT INTO warehouses (code, name, location_id, dispatch_lead_hours, handles_hazmat, handles_reefer)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             ON CONFLICT (org_id, code) DO UPDATE
+               SET name = EXCLUDED.name,
+                   location_id = COALESCE(EXCLUDED.location_id, warehouses.location_id),
+                   dispatch_lead_hours = EXCLUDED.dispatch_lead_hours,
+                   handles_hazmat = EXCLUDED.handles_hazmat,
+                   handles_reefer = EXCLUDED.handles_reefer
              RETURNING id`,
             [
               code,
               name,
+              locationId,
               normalized.warehouseLeadHours ?? 4,
               Boolean(normalized.hazmat),
               Boolean(normalized.reefer),
-              city,
-              country,
-              normalized.latitude ?? null,
-              normalized.longitude ?? null,
             ],
           );
           orchestrationSummary = `Synced warehouse ${code} (${name}, ${city}) to Warehouses & Network Map.`;

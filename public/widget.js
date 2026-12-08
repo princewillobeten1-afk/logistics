@@ -1,204 +1,237 @@
-(() => {
-  if (typeof window === "undefined" || typeof document === "undefined") return;
-  if (window.__logisopsWidgetLoaded) return;
-  window.__logisopsWidgetLoaded = true;
+(function () {
+  "use strict";
 
-  const currentScript =
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  if (window.__LOGISOPS_WIDGET_LOADED__) return;
+  window.__LOGISOPS_WIDGET_LOADED__ = true;
+
+  var scriptEl =
     document.currentScript ||
     document.querySelector('script[data-site-key][src*="widget.js"]');
-  const siteKey = currentScript
-    ? (currentScript.getAttribute("data-site-key") || "").trim()
-    : "";
+  var siteKey = scriptEl ? (scriptEl.getAttribute("data-site-key") || "").trim() : "";
   if (!siteKey) return;
 
-  let origin = "";
-  try {
-    const src = currentScript.getAttribute("src") || "";
-    origin = src ? new URL(src, window.location.href).origin : window.location.origin;
-  } catch {
-    origin = window.location.origin;
+  var originAttr = scriptEl ? (scriptEl.getAttribute("data-origin") || "").trim() : "";
+  var apiOrigin = originAttr;
+  if (!apiOrigin && scriptEl && scriptEl.src) {
+    try {
+      apiOrigin = new URL(scriptEl.src, window.location.href).origin;
+    } catch (_err) {
+      apiOrigin = window.location.origin;
+    }
   }
+  if (!apiOrigin) apiOrigin = window.location.origin;
 
-  const storageKey = `logisops_widget_session_${siteKey.slice(0, 12)}`;
-  let sessionKey = "";
+  var storageKey = "logisops_widget_session_" + siteKey.slice(0, 16);
+  var sessionKey = "";
   try {
     sessionKey = window.localStorage.getItem(storageKey) || "";
     if (!sessionKey) {
-      sessionKey = `widget_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
+      sessionKey =
+        "web_" +
+        Math.random().toString(36).slice(2, 10) +
+        "_" +
+        Date.now().toString(36);
       window.localStorage.setItem(storageKey, sessionKey);
     }
-  } catch {
-    sessionKey = `widget_${Date.now().toString(36)}`;
+  } catch (_err) {
+    sessionKey = "web_" + Math.random().toString(36).slice(2, 12);
   }
 
-  const host = document.createElement("div");
-  host.id = "logisops-support-widget-host";
-  const shadow = host.attachShadow ? host.attachShadow({ mode: "open" }) : host;
-
-  const style = document.createElement("style");
-  style.textContent = `
-    .lw-launcher {
-      position: fixed; right: 20px; bottom: 20px; z-index: 2147483000;
-      display: inline-flex; align-items: center; gap: 8px;
-      padding: 10px 16px; border-radius: 9999px; border: 0; cursor: pointer;
-      background: #0b665e; color: #ffffff;
-      font: 600 13px/1.2 system-ui, -apple-system, Segoe UI, sans-serif;
-      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.22);
-    }
-    .lw-launcher:hover { background: #084f49; }
-    .lw-panel {
-      position: fixed; right: 20px; bottom: 72px; z-index: 2147483001;
-      width: min(360px, calc(100vw - 24px)); height: min(480px, calc(100vh - 104px));
-      display: none; flex-direction: column; overflow: hidden;
-      background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1;
-      border-radius: 12px; box-shadow: 0 18px 40px rgba(15, 23, 42, 0.22);
-      font: 13px/1.45 system-ui, -apple-system, Segoe UI, sans-serif;
-    }
-    .lw-panel[data-open="true"] { display: flex; }
-    .lw-header {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 12px 14px; background: #0b665e; color: #ffffff; font-weight: 600;
-    }
-    .lw-close {
-      background: transparent; border: 0; color: #ffffff; cursor: pointer;
-      font-size: 16px; line-height: 1; padding: 2px 6px;
-    }
-    .lw-messages {
-      flex: 1; overflow-y: auto; padding: 12px; display: flex;
-      flex-direction: column; gap: 8px; background: #f8fafc;
-    }
-    .lw-msg {
-      max-width: 85%; padding: 8px 11px; border-radius: 10px;
-      white-space: pre-wrap; word-break: break-word;
-    }
-    .lw-msg.agent { align-self: flex-start; background: #ffffff; border: 1px solid #e2e8f0; color: #0f172a; }
-    .lw-msg.user { align-self: flex-end; background: #0b665e; color: #ffffff; }
-    .lw-form {
-      display: flex; gap: 8px; padding: 10px; border-top: 1px solid #e2e8f0; background: #ffffff;
-    }
-    .lw-input {
-      flex: 1; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 10px;
-      font: inherit; color: #0f172a; background: #ffffff;
-    }
-    .lw-send {
-      border: 0; border-radius: 8px; padding: 8px 12px; cursor: pointer;
-      background: #0b665e; color: #ffffff; font: 600 13px/1 system-ui, sans-serif;
-    }
-    .lw-send:disabled { opacity: 0.6; cursor: wait; }
-  `;
-
-  const wrapper = document.createElement("div");
-  wrapper.innerHTML = `
-    <div class="lw-panel" role="dialog" aria-label="Customer support chat" data-open="false">
-      <div class="lw-header">
-        <span class="lw-title">LogisOps Support</span>
-        <button type="button" class="lw-close" aria-label="Close support chat">&times;</button>
-      </div>
-      <div class="lw-messages" aria-live="polite"></div>
-      <form class="lw-form">
-        <input class="lw-input" type="text" placeholder="Track shipment or place order..." autocomplete="off" required />
-        <button class="lw-send" type="submit">Send</button>
-      </form>
-    </div>
-    <button type="button" class="lw-launcher" aria-label="Open customer support chat">
-      <span>Support</span>
-    </button>
-  `;
-
-  shadow.appendChild(style);
-  shadow.appendChild(wrapper);
-
-  const panel = wrapper.querySelector(".lw-panel");
-  const titleEl = wrapper.querySelector(".lw-title");
-  const messagesEl = wrapper.querySelector(".lw-messages");
-  const launcher = wrapper.querySelector(".lw-launcher");
-  const closeBtn = wrapper.querySelector(".lw-close");
-  const form = wrapper.querySelector(".lw-form");
-  const input = wrapper.querySelector(".lw-input");
-  const sendBtn = wrapper.querySelector(".lw-send");
-
-  function appendMsg(role, text) {
-    const div = document.createElement("div");
-    div.className = `lw-msg ${role === "user" ? "user" : "agent"}`;
-    div.textContent = text;
-    messagesEl.appendChild(div);
-    messagesEl.scrollTop = messagesEl.scrollHeight;
-  }
-
-  let initialized = false;
-  async function initWidget() {
-    if (initialized) return;
-    initialized = true;
-    try {
-      const res = await fetch(
-        `${origin}/api/widget/chat?siteKey=${encodeURIComponent(siteKey)}&sessionKey=${encodeURIComponent(sessionKey)}`,
-      );
-      const data = await res.json();
-      if (res.ok) {
-        if (data.botName) titleEl.textContent = String(data.botName);
-        if (Array.isArray(data.turns) && data.turns.length > 0) {
-          for (const t of data.turns) {
-            if (t && t.text) appendMsg(t.role === "customer" ? "user" : "agent", String(t.text));
-          }
-        } else if (data.welcomeMessage) {
-          appendMsg("agent", String(data.welcomeMessage));
-        }
-      } else {
-        appendMsg("agent", (data && data.error) || "Support chat is currently unavailable.");
-      }
-    } catch {
-      appendMsg("agent", "Unable to reach support service right now.");
-    }
-  }
-
-  launcher.addEventListener("click", () => {
-    const open = panel.getAttribute("data-open") === "true";
-    panel.setAttribute("data-open", open ? "false" : "true");
-    if (!open) {
-      initWidget();
-      input.focus();
-    }
-  });
-
-  closeBtn.addEventListener("click", () => {
-    panel.setAttribute("data-open", "false");
-  });
-
-  form.addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const text = (input.value || "").trim();
-    if (!text) return;
-    input.value = "";
-    appendMsg("user", text);
-    sendBtn.disabled = true;
-    try {
-      const res = await fetch(`${origin}/api/widget/chat`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ siteKey, sessionKey, message: text }),
-      });
-      const data = await res.json();
-      if (res.ok && data.reply) {
-        appendMsg("agent", String(data.reply));
-      } else {
-        appendMsg("agent", (data && data.error) || "Could not process your request.");
-      }
-    } catch {
-      appendMsg("agent", "Network error communicating with support.");
-    } finally {
-      sendBtn.disabled = false;
-      input.focus();
-    }
-  });
-
-  const mount = () => {
-    if (document.body && !document.getElementById(host.id)) {
-      document.body.appendChild(host);
-    }
+  var state = {
+    open: false,
+    busy: false,
+    botName: "Logistics Support",
+    welcomeMessage:
+      "Ask about your shipment status, request a delivery update, or place a new order.",
+    messages: [],
   };
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", mount, { once: true });
-  } else {
-    mount();
+
+  var host = document.createElement("div");
+  host.id = "logisops-support-widget-root";
+  host.style.position = "fixed";
+  host.style.right = "20px";
+  host.style.bottom = "20px";
+  host.style.zIndex = "2147483000";
+  document.body.appendChild(host);
+
+  var shadow = host.attachShadow ? host.attachShadow({ mode: "open" }) : host;
+
+  var style = document.createElement("style");
+  style.textContent = [
+    ":host, * { box-sizing: border-box; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }",
+    ".lops-btn { display: inline-flex; align-items: center; gap: 8px; padding: 12px 18px; border-radius: 999px; border: 0; background: #0b665e; color: #ffffff; font-size: 14px; font-weight: 600; cursor: pointer; box-shadow: 0 10px 26px rgba(15, 23, 42, 0.22); }",
+    ".lops-btn:hover { background: #084f49; }",
+    ".lops-btn:focus-visible { outline: 2px solid #0b665e; outline-offset: 3px; }",
+    ".lops-panel { width: min(360px, calc(100vw - 32px)); height: min(500px, calc(100vh - 100px)); background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 14px; box-shadow: 0 18px 42px rgba(15, 23, 42, 0.24); display: flex; flex-direction: column; overflow: hidden; margin-bottom: 12px; }",
+    ".lops-panel[hidden] { display: none; }",
+    ".lops-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; background: #0b665e; color: #ffffff; }",
+    ".lops-title { font-size: 14px; font-weight: 600; margin: 0; }",
+    ".lops-close { background: transparent; border: 0; color: #ffffff; font-size: 18px; line-height: 1; cursor: pointer; padding: 4px 6px; border-radius: 6px; }",
+    ".lops-close:hover { background: rgba(255,255,255,0.16); }",
+    ".lops-log { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; background: #f8fafc; }",
+    ".lops-msg { max-width: 86%; padding: 9px 12px; border-radius: 12px; font-size: 13px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }",
+    ".lops-msg.agent { align-self: flex-start; background: #ffffff; border: 1px solid #e2e8f0; color: #0f172a; }",
+    ".lops-msg.customer { align-self: flex-end; background: #0b665e; color: #ffffff; }",
+    ".lops-form { display: flex; gap: 8px; padding: 10px; border-top: 1px solid #e2e8f0; background: #ffffff; }",
+    ".lops-input { flex: 1; min-width: 0; padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; color: #0f172a; }",
+    ".lops-input:focus { outline: 2px solid #0b665e; border-color: #0b665e; }",
+    ".lops-send { padding: 9px 14px; border-radius: 8px; border: 0; background: #0b665e; color: #ffffff; font-size: 13px; font-weight: 600; cursor: pointer; }",
+    ".lops-send:disabled { opacity: 0.6; cursor: not-allowed; }",
+  ].join("\n");
+  shadow.appendChild(style);
+
+  var panel = document.createElement("section");
+  panel.className = "lops-panel";
+  panel.setAttribute("role", "dialog");
+  panel.setAttribute("aria-label", "Customer Support Chat");
+  panel.hidden = true;
+
+  var head = document.createElement("div");
+  head.className = "lops-head";
+
+  var titleEl = document.createElement("h2");
+  titleEl.className = "lops-title";
+  titleEl.textContent = state.botName;
+
+  var closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "lops-close";
+  closeBtn.setAttribute("aria-label", "Close support chat");
+  closeBtn.textContent = "×";
+
+  head.appendChild(titleEl);
+  head.appendChild(closeBtn);
+
+  var logEl = document.createElement("div");
+  logEl.className = "lops-log";
+  logEl.setAttribute("aria-live", "polite");
+
+  var form = document.createElement("form");
+  form.className = "lops-form";
+
+  var input = document.createElement("input");
+  input.type = "text";
+  input.className = "lops-input";
+  input.placeholder = "Track a shipment or ask a question...";
+  input.setAttribute("aria-label", "Support message");
+  input.maxLength = 2000;
+
+  var sendBtn = document.createElement("button");
+  sendBtn.type = "submit";
+  sendBtn.className = "lops-send";
+  sendBtn.textContent = "Send";
+
+  form.appendChild(input);
+  form.appendChild(sendBtn);
+
+  panel.appendChild(head);
+  panel.appendChild(logEl);
+  panel.appendChild(form);
+
+  var launcher = document.createElement("button");
+  launcher.type = "button";
+  launcher.className = "lops-btn";
+  launcher.setAttribute("aria-label", "Open customer support chat");
+  launcher.textContent = "Track & Support";
+
+  shadow.appendChild(panel);
+  shadow.appendChild(launcher);
+
+  function renderMessages() {
+    logEl.textContent = "";
+    for (var i = 0; i < state.messages.length; i += 1) {
+      var item = state.messages[i];
+      var bubble = document.createElement("div");
+      bubble.className = "lops-msg " + (item.role === "customer" ? "customer" : "agent");
+      bubble.textContent = item.text;
+      logEl.appendChild(bubble);
+    }
+    logEl.scrollTop = logEl.scrollHeight;
   }
+
+  function setOpen(nextOpen) {
+    state.open = Boolean(nextOpen);
+    panel.hidden = !state.open;
+    if (state.open && state.messages.length === 0) {
+      state.messages.push({ role: "agent", text: state.welcomeMessage });
+      renderMessages();
+    }
+    if (state.open) {
+      try {
+        input.focus();
+      } catch (_err) {}
+    }
+  }
+
+  launcher.addEventListener("click", function () {
+    setOpen(!state.open);
+  });
+  closeBtn.addEventListener("click", function () {
+    setOpen(false);
+  });
+
+  form.addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var text = (input.value || "").trim();
+    if (!text || state.busy) return;
+
+    state.messages.push({ role: "customer", text: text });
+    input.value = "";
+    state.busy = true;
+    sendBtn.disabled = true;
+    renderMessages();
+
+    fetch(apiOrigin + "/api/widget/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        siteKey: siteKey,
+        sessionKey: sessionKey,
+        message: text,
+      }),
+    })
+      .then(function (res) {
+        return res.json().then(function (data) {
+          return { ok: res.ok, data: data };
+        });
+      })
+      .then(function (out) {
+        var reply =
+          (out.data && (out.data.reply || out.data.error)) ||
+          "Sorry, we could not process your request right now.";
+        state.messages.push({ role: "agent", text: String(reply) });
+      })
+      .catch(function () {
+        state.messages.push({
+          role: "agent",
+          text: "Connection error. Please try again in a moment.",
+        });
+      })
+      .finally(function () {
+        state.busy = false;
+        sendBtn.disabled = false;
+        renderMessages();
+      });
+  });
+
+  fetch(apiOrigin + "/api/widget/chat?siteKey=" + encodeURIComponent(siteKey))
+    .then(function (res) {
+      return res.ok ? res.json() : null;
+    })
+    .then(function (cfg) {
+      if (!cfg) return;
+      if (cfg.enabled === false) {
+        host.style.display = "none";
+        return;
+      }
+      if (cfg.botName) {
+        state.botName = String(cfg.botName);
+        titleEl.textContent = state.botName;
+      }
+      if (cfg.welcomeMessage) {
+        state.welcomeMessage = String(cfg.welcomeMessage);
+      }
+    })
+    .catch(function () {});
 })();

@@ -432,6 +432,220 @@ test("all 16 core agents execute autonomously through NVIDIA Nemotron and record
   }
 });
 
+test("orchestrator executes specialists independently and synthesizes their actual reports", async () => {
+  const origFetch = globalThis.fetch;
+  const calledAgents: string[] = [];
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const reqBody = JSON.parse(String(init?.body ?? "{}")) as {
+      messages?: Array<{ role: string; content: string }>;
+    };
+    const system = reqBody.messages?.[0]?.content ?? "";
+    const agentId = system.match(/agent id: "([^"]+)"/)?.[1] ?? "unknown";
+    calledAgents.push(agentId);
+
+    const content =
+      agentId === "orchestrator"
+        ? {
+            summary: "Synthesis based on specialist replies.",
+            findings: ["Specialist replies were received."],
+            recommendedActions: [],
+            delegations: [
+              {
+                agentId: "fleet-management",
+                agentName: "Fleet Management Agent",
+                task: "A model-invented delegation",
+                finding: "This must not replace the real fleet report.",
+              },
+            ],
+            requiresHumanApproval: false,
+            escalationReason: null,
+            confidence: 0.9,
+          }
+        : {
+            summary: `${agentId} completed independent analysis.`,
+            findings: [`Grounded finding from ${agentId}.`],
+            recommendedActions: [],
+            requiresHumanApproval: false,
+            escalationReason: null,
+            confidence: 0.88,
+          };
+
+    return new Response(
+      JSON.stringify({
+        model: DEFAULT_NVIDIA_MODEL,
+        choices: [{ message: { content: JSON.stringify(content) } }],
+        usage: { prompt_tokens: 120, completion_tokens: 45 },
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  }) as typeof fetch;
+
+  const task = "Find nearby HOS-compliant drivers around Lagos for urgent dispatch";
+
+  try {
+    await withEnv(
+      { NVIDIA_API_KEY: "nvapi-orchestrator-test", GEMINI_API_KEY: undefined },
+      async () => {
+        const out = await runWithOrgScope(ADMIN_USER.orgId, () =>
+          executeAgentTask({
+            agentId: "orchestrator",
+            task,
+            actorEmail: ADMIN_USER.email,
+          }),
+        );
+
+        const delegatedAgentIds =
+          out.result.delegations?.map((delegation) => delegation.agentId) ?? [];
+        assert.ok(delegatedAgentIds.includes("fleet-management"));
+        for (const delegation of out.result.delegations ?? []) {
+          assert.equal(delegation.status, "OK");
+          assert.equal(
+            delegation.finding,
+            `${delegation.agentId} completed independent analysis.`,
+          );
+          assert.deepEqual(delegation.findings, [
+            `Grounded finding from ${delegation.agentId}.`,
+          ]);
+        }
+        assert.equal(calledAgents.filter((id) => id === "orchestrator").length, 1);
+        assert.deepEqual(
+          calledAgents.filter((id) => id !== "orchestrator").sort(),
+          [...delegatedAgentIds].sort(),
+        );
+      },
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("orchestrator surfaces a failed specialist instead of recording a fabricated success", async () => {
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const reqBody = JSON.parse(String(init?.body ?? "{}")) as {
+      messages?: Array<{ role: string; content: string }>;
+    };
+    const system = reqBody.messages?.[0]?.content ?? "";
+    const agentId = system.match(/agent id: "([^"]+)"/)?.[1] ?? "unknown";
+    if (agentId === "exception-resolution") {
+      return new Response("Invalid structured request", { status: 400 });
+    }
+
+    const content =
+      agentId === "orchestrator"
+        ? {
+            summary: "Partial synthesis completed.",
+            findings: ["Some specialist reports are unavailable."],
+            recommendedActions: [],
+            delegations: [],
+            requiresHumanApproval: false,
+            escalationReason: null,
+            confidence: 0.7,
+          }
+        : {
+            summary: `${agentId} completed independently.`,
+            findings: [`Finding from ${agentId}.`],
+            recommendedActions: [],
+            requiresHumanApproval: false,
+            escalationReason: null,
+            confidence: 0.85,
+          };
+
+    return new Response(
+      JSON.stringify({
+        model: DEFAULT_NVIDIA_MODEL,
+        choices: [{ message: { content: JSON.stringify(content) } }],
+        usage: { prompt_tokens: 120, completion_tokens: 45 },
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  }) as typeof fetch;
+
+  try {
+    await withEnv(
+      { NVIDIA_API_KEY: "nvapi-partial-test", GEMINI_API_KEY: undefined },
+      async () => {
+        const out = await runWithOrgScope(ADMIN_USER.orgId, () =>
+          executeAgentTask({
+            agentId: "orchestrator",
+            task: "Triage active exceptions and SLA risks",
+          }),
+        );
+        const failed = out.result.delegations?.find(
+          (delegation) => delegation.agentId === "exception-resolution",
+        );
+        assert.equal(failed?.status, "ERROR");
+        assert.ok(failed?.error);
+        assert.match(out.result.summary, /did not complete/i);
+        assert.ok(
+          out.result.delegations?.some(
+            (delegation) => delegation.status === "OK",
+          ),
+        );
+      },
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("orchestrator respects specialist department access and reports skipped assignments", async () => {
+  const origFetch = globalThis.fetch;
+  const calledAgents: string[] = [];
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const reqBody = JSON.parse(String(init?.body ?? "{}")) as {
+      messages?: Array<{ role: string; content: string }>;
+    };
+    const system = reqBody.messages?.[0]?.content ?? "";
+    const agentId = system.match(/agent id: "([^"]+)"/)?.[1] ?? "unknown";
+    calledAgents.push(agentId);
+    const content = {
+      summary: `${agentId} completed.`,
+      findings: [`Finding from ${agentId}.`],
+      recommendedActions: [],
+      delegations: [],
+      requiresHumanApproval: false,
+      escalationReason: null,
+      confidence: 0.85,
+    };
+    return new Response(
+      JSON.stringify({
+        model: DEFAULT_NVIDIA_MODEL,
+        choices: [{ message: { content: JSON.stringify(content) } }],
+        usage: { prompt_tokens: 80, completion_tokens: 30 },
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  }) as typeof fetch;
+
+  try {
+    await withEnv(
+      { NVIDIA_API_KEY: "nvapi-department-scope-test", GEMINI_API_KEY: undefined },
+      async () => {
+        const out = await runWithOrgScope(ADMIN_USER.orgId, () =>
+          executeAgentTask({
+            agentId: "orchestrator",
+            task: "Audit shipment costs and invoices",
+            userScope: {
+              role: "DISPATCHER",
+              departments: ["SHIPMENTS"],
+              branchCodes: [],
+            },
+          }),
+        );
+        const financeDelegation = out.result.delegations?.find(
+          (delegation) => delegation.agentId === "financial-management",
+        );
+        assert.equal(financeDelegation?.status, "SKIPPED");
+        assert.match(financeDelegation?.error ?? "", /FINANCE department/i);
+        assert.equal(calledAgents.includes("financial-management"), false);
+      },
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
 test("extractOrderFieldsFromText recognizes multi-carrier logistics tracking numbers (WPCargo, DHL, Maersk, CX, LG, DEMO)", () => {
   assert.equal(
     extractOrderFieldsFromText("Track shipment 0576420 please").shipmentReference,

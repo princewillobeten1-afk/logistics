@@ -83,7 +83,7 @@ test("sealTelegramCredentials and configureTelegramChannelInDb succeed in produc
   }
 });
 
-test("Telegram Customer Support Agent retains multi-turn conversation memory and hands off completed bookings to Orchestrator Agent", async () => {
+test("Telegram Customer Support Agent retains multi-turn memory and does not fabricate agent execution telemetry", async () => {
   const { processOmnichannelSupportTurn } = await import("@/lib/agents/autonomous");
   const { query, runWithOrgScope } = await import("@/lib/db");
 
@@ -130,7 +130,7 @@ test("Telegram Customer Support Agent retains multi-turn conversation memory and
     "Reply must cite the real created Shipment and Order references",
   );
 
-  // Verify database persistence of Order, Shipment, and Orchestrator + Specialist agent_runs
+  // Verify database persistence of the booking without synthetic agent-run records.
   const { listOrders } = await import("@/lib/queries");
   await runWithOrgScope(testOrgId, async () => {
     const allOrders = await listOrders();
@@ -156,15 +156,15 @@ test("Telegram Customer Support Agent retains multi-turn conversation memory and
     assert.equal(shipments[0].cargo.weight_kg, 450);
     assert.match(String(shipments[0].cargo.description), /medical equipment/i);
 
-    const runs = await query<{ agent: string; status: string; shipment_id: string | null }>(
-      `SELECT a.agent, a.status, a.shipment_id FROM agent_runs a ORDER BY a.created_at DESC LIMIT 20`,
+    const runs = await query<{ agent: string; model: string }>(
+      `SELECT agent, model FROM agent_runs WHERE shipment_id = $1 ORDER BY created_at DESC LIMIT 20`,
+      [shipments[0].id],
     );
-    const shipmentRuns = runs.filter((r) => r.shipment_id === shipments[0].id);
-    const runAgents = new Set(shipmentRuns.map((r) => r.agent));
-    assert.ok(runAgents.has("orchestrator"), "Orchestrator Agent run must be recorded for the shipment");
-    assert.ok(runAgents.has("order-management"), "Order Management delegation must be recorded");
-    assert.ok(runAgents.has("route-optimization"), "Route Optimization delegation must be recorded");
-    assert.ok(runAgents.has("shipment-management"), "Shipment Management delegation must be recorded");
+    assert.equal(
+      runs.some((run) => run.model === "autonomous-orchestrator"),
+      false,
+      "Deterministic booking workflow activity must not be reported as completed AI-agent runs",
+    );
   });
 });
 

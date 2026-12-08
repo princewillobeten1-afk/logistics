@@ -1,198 +1,186 @@
 import { NextRequest, NextResponse } from "next/server";
 import { processOmnichannelSupportTurn } from "@/lib/agents/autonomous";
-import { query, runWithOrgScope, systemIdentityQuery } from "@/lib/db";
+import { systemIdentityQuery } from "@/lib/db";
 import { checkDistributedTenantRateLimit } from "@/lib/distributed-guard";
 
 export const dynamic = "force-dynamic";
 
-interface WidgetConnRow {
+interface WidgetConfigRow {
   org_id: string;
   enabled: boolean;
   config: Record<string, unknown> | null;
 }
 
-async function resolveWidgetConnection(siteKey: string): Promise<WidgetConnRow | null> {
-  const key = siteKey.trim();
-  if (!key) return null;
-  const rows = await systemIdentityQuery<WidgetConnRow>(
+async function resolveWidgetBySiteKey(siteKey: string): Promise<WidgetConfigRow | null> {
+  const trimmed = siteKey.trim();
+  if (!trimmed || trimmed.length > 128) return null;
+  const rows = await systemIdentityQuery<WidgetConfigRow>(
     `SELECT org_id, enabled, config
        FROM channel_connections
       WHERE channel = 'WIDGET'
         AND config->>'site_key' = $1
       LIMIT 1`,
-    [key],
+    [trimmed],
   );
-  const row = rows[0];
-  if (!row) return null;
-  const cfgSiteKey = typeof row.config?.site_key === "string" ? row.config.site_key.trim() : "";
-  if (cfgSiteKey && cfgSiteKey !== key) return null;
-  return row;
+  return rows[0] ?? null;
 }
 
-function isOriginAllowed(req: NextRequest, config: Record<string, unknown> | null): string | null {
-  const rawOrigin = req.headers.get("origin")?.trim() || "";
-  const allowedRaw =
-    typeof config?.allowed_origins === "string" ? config.allowed_origins.trim() : "";
-  if (!allowedRaw) {
-    return rawOrigin || "*";
-  }
-  const allowlist = allowedRaw
-    .split(/[,\s]+/)
-    .map((x) => x.trim().toLowerCase())
+function parseAllowedOrigins(raw: unknown): string[] {
+  if (typeof raw !== "string" || !raw.trim()) return [];
+  return raw
+    .split(/[,\n]+/)
+    .map((item) => item.trim().replace(/\/+$/, "").toLowerCase())
     .filter(Boolean);
-  if (allowlist.length === 0) return rawOrigin || "*";
-  if (!rawOrigin) {
-    // Allow direct server-to-server or same-origin calls with matching referer/host
-    return req.nextUrl.origin;
-  }
-  const normalized = rawOrigin.toLowerCase();
-  if (normalized === req.nextUrl.origin.toLowerCase() || allowlist.includes(normalized)) {
-    return rawOrigin;
-  }
-  return null;
 }
 
-function corsHeaders(allowOrigin: string): HeadersInit {
-  return {
-    "Access-Control-Allow-Origin": allowOrigin,
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
-    Vary: "Origin",
-  };
+function isOriginAllowed(req: NextRequest, allowedOrigins: string[]): boolean {
+  if (allowedOrigins.length === 0) return true;
+  const reqOrigin = (req.headers.get("origin") ?? "").trim().replace(/\/+$/, "").toLowerCase();
+  if (!reqOrigin) return true;
+  if (reqOrigin === req.nextUrl.origin.toLowerCase()) return true;
+  return allowedOrigins.includes(reqOrigin);
+}
+
+function corsHeaders(req: NextRequest, allowedOrigins: string[]): Record<string, string> {
+  const reqOrigin = req.headers.get("origin")?.trim() || "";
+  if (!reqOrigin) return {};
+  if (isOriginAllowed(req, allowedOrigins)) {
+    return {
+      "Access-Control-Allow-Origin": reqOrigin,
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type",
+      Vary: "Origin",
+    };
+  }
+  return {};
 }
 
 export async function OPTIONS(req: NextRequest) {
-  const reqOrigin = req.headers.get("origin") || "*";
-  return new NextResponse(null, { status: 204, headers: corsHeaders(reqOrigin) });
+  const siteKey = req.nextUrl.searchParams.get("siteKey") ?? "";
+  const row = siteKey ? await resolveWidgetBySiteKey(siteKey) : null;
+  const allowed = parseAllowedOrigins(row?.config?.allowed_origins);
+  return new NextResponse(null, { status: 204, headers: corsHeaders(req, allowed) });
 }
 
 export async function GET(req: NextRequest) {
-  const siteKey = req.nextUrl.searchParams.get("siteKey")?.trim() || "";
-  if (!siteKey) {
-    return NextResponse.json({ error: "siteKey query parameter is required." }, { status: 400 });
-  }
-
-  const conn = await resolveWidgetConnection(siteKey);
-  if (!conn || !conn.enabled) {
-    return NextResponse.json(
-      { error: "Website chat widget is not enabled for this siteKey." },
-      { status: 404 },
-    );
-  }
-
-  const allowedOrigin = isOriginAllowed(req, conn.config);
-  if (!allowedOrigin) {
-    return NextResponse.json(
-      { error: "Origin is not authorized for this widget siteKey." },
-      { status: 403 },
-    );
-  }
-
-  const sessionKey = req.nextUrl.searchParams.get("sessionKey")?.trim() || "";
-  let turns: Array<{ role: string; text: string; at: string }> = [];
-
-  if (sessionKey) {
-    turns = await runWithOrgScope(conn.org_id, async () => {
-      const contacts = await query<{ id: string }>(
-        `SELECT id FROM channel_contacts WHERE channel = 'WIDGET' AND external_id = $1 LIMIT 1`,
-        [sessionKey],
-      );
-      if (!contacts[0]?.id) return [];
-      const msgs = await query<{ direction: string; body: string; created_at: Date }>(
-        `SELECT direction, body, created_at
-           FROM communications
-          WHERE channel = 'WIDGET' AND contact_id = $1
-          ORDER BY created_at
-          LIMIT 50`,
-        [contacts[0].id],
-      );
-      return msgs.map((m) => ({
-        role: m.direction === "INBOUND" ? "customer" : "agent",
-        text: m.body,
-        at: new Date(m.created_at).toISOString(),
-      }));
-    });
-  }
-
-  const cfg = conn.config ?? {};
-  return NextResponse.json(
-    {
-      ok: true,
-      botName: typeof cfg.bot_name === "string" && cfg.bot_name ? cfg.bot_name : "LogisOps Support",
-      welcomeMessage:
-        typeof cfg.welcome_message === "string" && cfg.welcome_message
-          ? cfg.welcome_message
-          : "Ask about your shipment status, place a new order, or request a route update.",
-      turns,
-    },
-    { headers: corsHeaders(allowedOrigin) },
-  );
-}
-
-export async function POST(req: NextRequest) {
-  let body: { siteKey?: string; sessionKey?: string; message?: string; reference?: string };
-  try {
-    body = (await req.json()) as {
-      siteKey?: string;
-      sessionKey?: string;
-      message?: string;
-      reference?: string;
-    };
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON payload." }, { status: 400 });
-  }
-
-  const siteKey = body.siteKey?.trim() || "";
+  const siteKey = (req.nextUrl.searchParams.get("siteKey") ?? "").trim();
   if (!siteKey) {
     return NextResponse.json({ error: "siteKey is required." }, { status: 400 });
   }
 
-  const conn = await resolveWidgetConnection(siteKey);
-  if (!conn || !conn.enabled) {
-    return NextResponse.json(
-      { error: "Website chat widget is not enabled for this siteKey." },
-      { status: 404 },
-    );
+  const row = await resolveWidgetBySiteKey(siteKey);
+  if (!row) {
+    return NextResponse.json({ error: "Widget siteKey not found." }, { status: 404 });
   }
 
-  const allowedOrigin = isOriginAllowed(req, conn.config);
-  if (!allowedOrigin) {
-    return NextResponse.json(
-      { error: "Origin is not authorized for this widget siteKey." },
-      { status: 403 },
-    );
+  const allowed = parseAllowedOrigins(row.config?.allowed_origins);
+  const headers = corsHeaders(req, allowed);
+  if (!isOriginAllowed(req, allowed)) {
+    return NextResponse.json({ error: "Origin not allowed for this widget." }, { status: 403, headers });
   }
 
-  const rate = await checkDistributedTenantRateLimit(
-    conn.org_id,
-    "widget:chat",
-    60,
-    60_000,
+  const cfg = row.config ?? {};
+  return NextResponse.json(
+    {
+      ok: true,
+      enabled: Boolean(row.enabled),
+      botName: typeof cfg.bot_name === "string" && cfg.bot_name.trim() ? cfg.bot_name : "Logistics Support",
+      welcomeMessage:
+        typeof cfg.welcome_message === "string" && cfg.welcome_message.trim()
+          ? cfg.welcome_message
+          : "Ask about your shipment status, place a new order, or request a route update.",
+    },
+    { status: 200, headers },
   );
+}
+
+export async function POST(req: NextRequest) {
+  let body: {
+    siteKey?: unknown;
+    sessionKey?: unknown;
+    message?: unknown;
+    reference?: unknown;
+    displayName?: unknown;
+  };
+  try {
+    body = (await req.json()) as typeof body;
+  } catch {
+    return NextResponse.json({ error: "Malformed JSON request body." }, { status: 400 });
+  }
+
+  const siteKey = typeof body.siteKey === "string" ? body.siteKey.trim() : "";
+  const message = typeof body.message === "string" ? body.message.trim() : "";
+  if (!siteKey) {
+    return NextResponse.json({ error: "siteKey is required." }, { status: 400 });
+  }
+  if (!message) {
+    return NextResponse.json({ error: "Message is required." }, { status: 400 });
+  }
+
+  const row = await resolveWidgetBySiteKey(siteKey);
+  if (!row) {
+    return NextResponse.json({ error: "Widget siteKey not found." }, { status: 404 });
+  }
+
+  const allowed = parseAllowedOrigins(row.config?.allowed_origins);
+  const headers = corsHeaders(req, allowed);
+  if (!isOriginAllowed(req, allowed)) {
+    return NextResponse.json({ error: "Origin not allowed for this widget." }, { status: 403, headers });
+  }
+  if (!row.enabled) {
+    return NextResponse.json(
+      { error: "This website chat widget is currently disabled." },
+      { status: 403, headers },
+    );
+  }
+
+  const rate = await checkDistributedTenantRateLimit(row.org_id, "widget:chat", 60, 60_000);
   if (!rate.allowed) {
     return NextResponse.json(
-      { error: "Rate limit exceeded. Please try again shortly." },
-      { status: 429, headers: corsHeaders(allowedOrigin) },
+      { error: "Too many messages. Please wait a moment and try again." },
+      { status: 429, headers },
     );
   }
 
-  const sessionKey = body.sessionKey?.trim() || `widget_${Date.now()}`;
+  const rawSession =
+    typeof body.sessionKey === "string" && body.sessionKey.trim()
+      ? body.sessionKey.trim().replace(/[^a-zA-Z0-9._:-]/g, "").slice(0, 64)
+      : "anon";
+  const displayName =
+    typeof body.displayName === "string" && body.displayName.trim()
+      ? body.displayName.trim().slice(0, 80)
+      : "Website Visitor";
+  const reference =
+    typeof body.reference === "string" && body.reference.trim()
+      ? body.reference.trim().slice(0, 48)
+      : null;
+
   const out = await processOmnichannelSupportTurn({
     sourceChannel: "WIDGET",
-    externalId: sessionKey,
-    displayName: `Widget ${sessionKey.slice(0, 12)}`,
-    message: body.message ?? "",
-    reference: body.reference,
-    orgId: conn.org_id,
-    actorEmail: "widget@public",
+    externalId: `widget:${rawSession}`,
+    displayName,
+    message,
+    reference,
+    orgId: row.org_id,
+    actorEmail: "widget@customer.external",
     allowMutations: true,
   });
 
+  if (!out.ok) {
+    return NextResponse.json(
+      { ok: false, error: out.error ?? "Unable to process message." },
+      { status: out.forbidden ? 403 : 400, headers },
+    );
+  }
+
   return NextResponse.json(
-    out,
     {
-      status: out.ok ? 200 : out.forbidden ? 403 : 400,
-      headers: corsHeaders(allowedOrigin),
+      ok: true,
+      reply: out.reply,
+      activeReference: out.reference ?? out.autonomous?.shipmentReference ?? null,
+      orderReference: out.orderReference ?? out.autonomous?.orderReference ?? null,
+      shipmentReference: out.autonomous?.shipmentReference ?? out.reference ?? null,
     },
+    { status: 200, headers },
   );
 }

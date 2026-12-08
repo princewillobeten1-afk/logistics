@@ -1,9 +1,14 @@
 import { getCurrentScopedOrgId, query } from "@/lib/db";
 import { matchBestConveyance } from "@/lib/planning";
-import { assertVerifiedOrgId } from "@/lib/tenant-guard";
+import {
+  assertVerifiedOrgId,
+  departmentForAgent,
+  hasDepartmentAccess,
+} from "@/lib/tenant-guard";
 import {
   AGENT_DOMAINS,
   CORE_AGENTS,
+  classifyGeminiError,
   getAgentById,
   getDomainById,
   normalizeAgentRunOutput,
@@ -281,6 +286,7 @@ export async function executeAgentTask({
   actorEmail,
   timeoutMs,
   userScope,
+  specialistIds,
 }: {
   agentId: CoreAgentId;
   task: string;
@@ -288,6 +294,7 @@ export async function executeAgentTask({
   actorEmail?: string | null;
   timeoutMs?: number;
   userScope?: AgentUserScope;
+  specialistIds?: CoreAgentId[];
 }): Promise<ExecuteAgentTaskOutput> {
   assertVerifiedOrgId(getCurrentScopedOrgId(), "executeAgentTask");
   const agent = getAgentById(agentId);
@@ -319,25 +326,100 @@ export async function executeAgentTask({
       4,
     );
 
-    const uniqueSpecialists = plannedSpecialists
-      .map((item) => ({
-        def: getAgentById(item.agentId),
-        subtask: item.subtask,
-      }))
-      .filter(
-        (item): item is { def: CoreAgentDefinition; subtask: string } =>
-          Boolean(item.def) && item.def!.id !== "orchestrator",
+    const plannedById = new Map(
+      plannedSpecialists.map((assignment) => [assignment.agentId, assignment]),
+    );
+    const assignments = new Map<CoreAgentId, { agentId: CoreAgentId; subtask: string }>();
+    for (const id of specialistIds ?? []) {
+      const def = getAgentById(id);
+      if (!def || id === "orchestrator" || assignments.size >= 4) continue;
+      assignments.set(
+        id,
+        plannedById.get(id) ?? {
+          agentId: id,
+          subtask: `Review this request from your domain: ${trimmedTask.slice(0, 500)}`,
+        },
       );
+    }
+    for (const assignment of plannedSpecialists) {
+      if (assignments.size >= 4) break;
+      if (!assignments.has(assignment.agentId)) {
+        assignments.set(assignment.agentId, assignment);
+      }
+    }
 
-    const specialistContexts = await Promise.all(
-      uniqueSpecialists.map(async ({ def, subtask }) => {
-        const sharesOrchestratorScope =
-          def.id === "exception-resolution" || def.id === "human-escalation";
-        const subCtx = sharesOrchestratorScope
-          ? { snapshot: null, shipmentId, resolvedReference }
-          : await gatherOperationalContext(def.id, reference, userScope);
-        return { def, subtask, subCtx };
+    const assignedSpecialists = Array.from(assignments.values()).flatMap(
+      ({ agentId: assignedId, subtask }) => {
+        const def = getAgentById(assignedId);
+        return def && def.id !== "orchestrator" ? [{ def, subtask }] : [];
+      },
+    );
+
+    const specialistExecutions = await Promise.all(
+      assignedSpecialists.map(async ({ def, subtask }) => {
+        const department = departmentForAgent(def.id);
+        if (
+          userScope &&
+          !hasDepartmentAccess(
+            {
+              role: userScope.role ?? "ADMIN",
+              departments: userScope.departments,
+            },
+            department,
+          )
+        ) {
+          return {
+            def,
+            subtask,
+            status: "SKIPPED" as const,
+            error: `Not run: access to the ${department} department is not granted.`,
+          };
+        }
+        try {
+          const output = await executeAgentTask({
+            agentId: def.id,
+            task: subtask,
+            reference,
+            actorEmail,
+            timeoutMs,
+            userScope,
+          });
+          return { def, subtask, status: "OK" as const, output };
+        } catch (err) {
+          return {
+            def,
+            subtask,
+            status: "ERROR" as const,
+            error: classifyGeminiError(err).message,
+          };
+        }
       }),
+    );
+
+    const specialistReports = specialistExecutions.map((execution) =>
+      execution.status === "OK"
+        ? {
+            agentId: execution.def.id,
+            agentName: execution.def.name,
+            status: execution.status,
+            assignedTask: execution.subtask,
+            result: {
+              summary: execution.output.result.summary,
+              findings: execution.output.result.findings,
+              recommendedActions: execution.output.result.recommendedActions,
+              requiresHumanApproval: execution.output.result.requiresHumanApproval,
+              escalationReason: execution.output.result.escalationReason,
+              confidence: execution.output.result.confidence,
+              resolvedReference: execution.output.resolvedReference,
+            },
+          }
+        : {
+            agentId: execution.def.id,
+            agentName: execution.def.name,
+            status: execution.status,
+            assignedTask: execution.subtask,
+            error: execution.error,
+          },
     );
 
     let orchestrationRes;
@@ -347,20 +429,14 @@ export async function executeAgentTask({
         timeoutMs,
         systemInstruction: [
           buildSpecialistSystemInstruction(agent),
-          `You are coordinating ${specialistContexts.length} assigned specialist agents in parallel.`,
-          "In the delegations array, include one structured report for EVERY assigned specialist agent using their exact agentId, agentName, and assignedSubtask as task, grounded strictly in their domainSnapshot and the operationalSnapshot.",
+          `You are coordinating ${specialistReports.length} specialist assignments; successful reports were produced by independent agent executions in parallel.`,
+          "Use only the actual specialistReports supplied. Do not invent findings or claim a failed specialist completed its task. If reports disagree, surface the disagreement and its operational impact.",
           "Synthesize cross-domain dependencies and trade-offs (for example: cold-chain exceptions, hazmat/spend compliance gates, route/fleet capacity, warehouse readiness, and customer outreach) into prioritized recommendedActions with matching ownerAgentId values.",
         ].join("\n"),
         prompt: JSON.stringify({
           operatorRequest: trimmedTask,
           focusReference: resolvedReference,
-          assignedSpecialists: specialistContexts.map(({ def, subtask, subCtx }) => ({
-            agentId: def.id,
-            agentName: def.name,
-            primaryRole: def.primaryRole,
-            assignedSubtask: subtask,
-            ...(subCtx.snapshot ? { domainSnapshot: subCtx.snapshot } : {}),
-          })),
+          specialistReports,
           operationalSnapshot: snapshot,
         }),
         responseSchema: ORCHESTRATED_RESPONSE_SCHEMA,
@@ -382,49 +458,95 @@ export async function executeAgentTask({
     }
 
     const finalResult = normalizeAgentRunOutput(orchestrationRes.data, agent.id);
-    if (!finalResult.delegations || finalResult.delegations.length === 0) {
-      finalResult.delegations = specialistContexts.map(({ def, subtask }) => ({
-        agentId: def.id,
-        agentName: def.name,
-        task: subtask,
-        finding: finalResult.summary,
-      }));
+    finalResult.delegations = specialistExecutions.map((execution) =>
+      execution.status === "OK"
+        ? {
+            agentId: execution.def.id,
+            agentName: execution.def.name,
+            task: execution.subtask,
+            finding: execution.output.result.summary,
+            status: execution.status,
+            findings: execution.output.result.findings,
+            recommendedActions: execution.output.result.recommendedActions,
+            confidence: execution.output.result.confidence,
+            requiresHumanApproval: execution.output.result.requiresHumanApproval,
+            escalationReason: execution.output.result.escalationReason,
+          }
+        : {
+            agentId: execution.def.id,
+            agentName: execution.def.name,
+            task: execution.subtask,
+            finding: "Specialist execution failed.",
+            status: execution.status,
+            error: execution.error,
+          },
+    );
+
+    const failedSpecialists = specialistExecutions.filter(
+      (execution) => execution.status !== "OK",
+    );
+    if (failedSpecialists.length > 0) {
+      const names = failedSpecialists.map(({ def }) => def.name).join(", ");
+      finalResult.summary = `${finalResult.summary} ${failedSpecialists.length} specialist assignment(s) did not complete: ${names}. See delegation statuses for details.`;
+      if (failedSpecialists.some((execution) => execution.status === "ERROR")) {
+        finalResult.requiresHumanApproval = true;
+        finalResult.escalationReason = [
+          finalResult.escalationReason,
+          `Specialist analysis is incomplete (${names}); review before acting.`,
+        ]
+          .filter((reason): reason is string => Boolean(reason))
+          .join(" ");
+      }
+    }
+
+    const approvalReasons = specialistExecutions.flatMap((execution) =>
+      execution.status === "OK" && execution.output.result.requiresHumanApproval
+        ? [`${execution.def.name}: ${execution.output.result.escalationReason ?? "human review required"}`]
+        : [],
+    );
+    if (approvalReasons.length > 0) {
+      finalResult.requiresHumanApproval = true;
+      finalResult.escalationReason = [
+        finalResult.escalationReason,
+        ...approvalReasons,
+      ]
+        .filter((reason): reason is string => Boolean(reason))
+        .join(" ");
     }
 
     const totalLatency = Math.max(1, Date.now() - startedAt);
-    const totalPromptTokens = orchestrationRes.meta.promptTokens ?? null;
-    const totalCompletionTokens = orchestrationRes.meta.completionTokens ?? null;
+    const totalPromptTokens = [
+      orchestrationRes.meta.promptTokens,
+      ...specialistExecutions.map((execution) =>
+        execution.status === "OK" ? execution.output.meta.promptTokens : null,
+      ),
+    ].reduce<number | null>(
+      (total, count) => (count === null ? total : (total ?? 0) + count),
+      null,
+    );
+    const totalCompletionTokens = [
+      orchestrationRes.meta.completionTokens,
+      ...specialistExecutions.map((execution) =>
+        execution.status === "OK" ? execution.output.meta.completionTokens : null,
+      ),
+    ].reduce<number | null>(
+      (total, count) => (count === null ? total : (total ?? 0) + count),
+      null,
+    );
     const usedModel = orchestrationRes.meta.model;
 
-    await Promise.all([
-      ...finalResult.delegations.map((del) => {
-        const match = specialistContexts.find((s) => s.def.id === del.agentId);
-        return recordAgentRun({
-          shipmentId: match?.subCtx.shipmentId ?? shipmentId,
-          agent: del.agentId,
-          job: `Delegated: ${del.task.slice(0, 72)}`,
-          model: usedModel,
-          status: "OK",
-          latencyMs: totalLatency,
-          promptTokens: null,
-          completionTokens: null,
-          reasoning: del.finding,
-          text: del.finding,
-        });
-      }),
-      recordAgentRun({
-        shipmentId,
-        agent: agent.id,
-        job: trimmedTask.slice(0, 96),
-        model: usedModel,
-        status: "OK",
-        latencyMs: totalLatency,
-        promptTokens: totalPromptTokens,
-        completionTokens: totalCompletionTokens,
-        reasoning: finalResult.summary,
-        text: JSON.stringify(finalResult.delegations),
-      }),
-    ]);
+    await recordAgentRun({
+      shipmentId,
+      agent: agent.id,
+      job: trimmedTask.slice(0, 96),
+      model: usedModel,
+      status: "OK",
+      latencyMs: totalLatency,
+      promptTokens: totalPromptTokens,
+      completionTokens: totalCompletionTokens,
+      reasoning: finalResult.summary,
+      text: JSON.stringify(finalResult.delegations),
+    });
 
     if (actorEmail) {
       try {
@@ -896,38 +1018,88 @@ export async function runFleetOptimizationWithGemini(): Promise<{
 
   const routeDef = getAgentById("route-optimization")!;
   const fleetDef = getAgentById("fleet-management")!;
+  const orchestratorDef = getAgentById("orchestrator")!;
+  const [routeExecution, fleetExecution] = await Promise.all([
+    executeAgentTask({
+      agentId: routeDef.id,
+      task: "Analyze the eligible shipment corridors, delivery windows, and route risks. Return grounded route findings and recommendations.",
+    }),
+    executeAgentTask({
+      agentId: fleetDef.id,
+      task: "Analyze nearby driver availability, HOS and licence compliance, vehicle capacity, and reefer/hazmat compatibility. Return grounded fleet findings and recommendations.",
+    }),
+  ]);
+  const specialistReports = [
+    {
+      agentId: routeExecution.agent.id,
+      agentName: routeExecution.agent.name,
+      task: "Analyze eligible shipment corridors, delivery windows, and route risks.",
+      result: routeExecution.result,
+    },
+    {
+      agentId: fleetExecution.agent.id,
+      agentName: fleetExecution.agent.name,
+      task: "Analyze nearby drivers, HOS and licence compliance, capacity, and special handling.",
+      result: fleetExecution.result,
+    },
+  ];
 
   const res = await generateAgentJson<Record<string, unknown>>({
     thinkingDepth: "LOW",
     systemInstruction: [
-      buildSpecialistSystemInstruction(routeDef),
-      `Collaborate with "${fleetDef.name}" (agent id: "${fleetDef.id}") covering nearby driver proximity, HOS driving/on-duty compliance, vehicle capacity, reefer/hazmat matching, and driver licence compliance.`,
-      "Return two entries in delegations: one for route-optimization and one for fleet-management.",
+      buildSpecialistSystemInstruction(orchestratorDef),
+      "You are coordinating actual route-optimization and fleet-management agent reports supplied in specialistReports.",
+      "Use only those specialist reports and the operational data provided. Do not invent findings or claim a specialist completed work that is absent from its report.",
       "In shipmentUpdates, only reference exact shipment references from eligibleShipments and only assign exact vehicle registration strings from conveyances.",
     ].join("\n"),
     prompt: JSON.stringify({
       task: "Optimize active fleet routes across ALLOCATED, PLANNED, and SOURCING shipments balancing delivery deadlines, nearby compliant driver availability, HOS clocks, and vehicle capacities.",
+      specialistReports,
       operationalData: compactFleetData,
     }),
     responseSchema: FLEET_OPTIMIZATION_SCHEMA,
   });
 
   const normalized = normalizeAgentRunOutput(res.data, "route-optimization");
-  if (!normalized.delegations || normalized.delegations.length === 0) {
-    normalized.delegations = [
-      {
-        agentId: "route-optimization",
-        agentName: routeDef.name,
-        task: "Corridor & time-window route optimization",
-        finding: normalized.summary,
-      },
-      {
-        agentId: "fleet-management",
-        agentName: fleetDef.name,
-        task: "Vehicle capacity & driver compliance check",
-        finding: normalized.findings[0] ?? normalized.summary,
-      },
-    ];
+  normalized.delegations = [
+    {
+      agentId: routeExecution.agent.id,
+      agentName: routeExecution.agent.name,
+      task: specialistReports[0].task,
+      finding: routeExecution.result.summary,
+      status: "OK",
+      findings: routeExecution.result.findings,
+      recommendedActions: routeExecution.result.recommendedActions,
+      confidence: routeExecution.result.confidence,
+      requiresHumanApproval: routeExecution.result.requiresHumanApproval,
+      escalationReason: routeExecution.result.escalationReason,
+    },
+    {
+      agentId: fleetExecution.agent.id,
+      agentName: fleetExecution.agent.name,
+      task: specialistReports[1].task,
+      finding: fleetExecution.result.summary,
+      status: "OK",
+      findings: fleetExecution.result.findings,
+      recommendedActions: fleetExecution.result.recommendedActions,
+      confidence: fleetExecution.result.confidence,
+      requiresHumanApproval: fleetExecution.result.requiresHumanApproval,
+      escalationReason: fleetExecution.result.escalationReason,
+    },
+  ];
+  const approvalReasons = [routeExecution, fleetExecution].flatMap((execution) =>
+    execution.result.requiresHumanApproval
+      ? [`${execution.agent.name}: ${execution.result.escalationReason ?? "human review required"}`]
+      : [],
+  );
+  if (approvalReasons.length > 0) {
+    normalized.requiresHumanApproval = true;
+    normalized.escalationReason = [
+      normalized.escalationReason,
+      ...approvalReasons,
+    ]
+      .filter((reason): reason is string => Boolean(reason))
+      .join(" ");
   }
 
   // Persist verified vehicle & route plan updates into shipments.plan (never invent IDs/vehicles)
@@ -1048,32 +1220,31 @@ export async function runFleetOptimizationWithGemini(): Promise<{
   );
 
   const totalLatency = Math.max(1, Date.now() - startedAt);
-  await Promise.all([
-    recordAgentRun({
-      shipmentId: null,
-      agent: "route-optimization",
-      job: "Optimize fleet routes",
-      model: res.meta.model,
-      status: "OK",
-      latencyMs: totalLatency,
-      promptTokens: res.meta.promptTokens,
-      completionTokens: res.meta.completionTokens,
-      reasoning: normalized.summary,
-      text: normalized.findings.join(" | "),
-    }),
-    recordAgentRun({
-      shipmentId: null,
-      agent: "fleet-management",
-      job: "Fleet capacity & driver compliance",
-      model: res.meta.model,
-      status: "OK",
-      latencyMs: totalLatency,
-      promptTokens: null,
-      completionTokens: null,
-      reasoning: normalized.delegations[1]?.finding ?? normalized.summary,
-      text: normalized.findings.join(" | "),
-    }),
-  ]);
+  const sumTokens = (values: Array<number | null>) =>
+    values.reduce<number | null>(
+      (total, count) => (count === null ? total : (total ?? 0) + count),
+      null,
+    );
+  await recordAgentRun({
+    shipmentId: null,
+    agent: orchestratorDef.id,
+    job: "Coordinate route and fleet optimization",
+    model: res.meta.model,
+    status: "OK",
+    latencyMs: totalLatency,
+    promptTokens: sumTokens([
+      res.meta.promptTokens,
+      routeExecution.meta.promptTokens,
+      fleetExecution.meta.promptTokens,
+    ]),
+    completionTokens: sumTokens([
+      res.meta.completionTokens,
+      routeExecution.meta.completionTokens,
+      fleetExecution.meta.completionTokens,
+    ]),
+    reasoning: normalized.summary,
+    text: JSON.stringify(normalized.delegations),
+  });
 
   return {
     result: normalized,
@@ -1081,8 +1252,16 @@ export async function runFleetOptimizationWithGemini(): Promise<{
       model: res.meta.model,
       provider: res.meta.provider,
       latencyMs: totalLatency,
-      promptTokens: res.meta.promptTokens,
-      completionTokens: res.meta.completionTokens,
+      promptTokens: sumTokens([
+        res.meta.promptTokens,
+        routeExecution.meta.promptTokens,
+        fleetExecution.meta.promptTokens,
+      ]),
+      completionTokens: sumTokens([
+        res.meta.completionTokens,
+        routeExecution.meta.completionTokens,
+        fleetExecution.meta.completionTokens,
+      ]),
     },
     updatedCount: updatedReferences.length,
     updatedReferences,

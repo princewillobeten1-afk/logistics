@@ -19,9 +19,11 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
+const appUrl = process.env.APP_URL?.trim();
+
 export const metadata: Metadata = {
   metadataBase: new URL(
-    process.env.APP_URL?.trim() || `http://localhost:${process.env.PORT || 3000}`,
+    appUrl || `http://localhost:${process.env.PORT || 3000}`,
   ),
   title: "LogisOps",
   description: "LogisOps enterprise logistics operations, fleet planning, and dispatch platform.",

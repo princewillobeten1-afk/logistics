@@ -568,6 +568,13 @@ export interface AgentRunStructuredResult {
     agentName: string;
     task: string;
     finding: string;
+    status?: "OK" | "ERROR" | "SKIPPED";
+    error?: string;
+    findings?: string[];
+    recommendedActions?: AgentRunStructuredResult["recommendedActions"];
+    confidence?: number;
+    requiresHumanApproval?: boolean;
+    escalationReason?: string | null;
   }>;
   requiresHumanApproval: boolean;
   escalationReason: string | null;
