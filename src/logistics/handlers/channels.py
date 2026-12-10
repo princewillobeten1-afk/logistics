@@ -40,6 +40,10 @@ async def poll(ctx: StepContext) -> StepResult:
         connection = await store.get(kind)
         if connection is None or not connection.live:
             continue
+        if kind == ChannelKind.TELEGRAM and (connection.config or {}).get("delivery") == "polling":
+            # Managed by the Next.js real-time Telegram poller (lib/channels/telegram.ts);
+            # avoid double-polling Telegram getUpdates (HTTP 409) and Node/Fernet key mismatch.
+            continue
 
         provider = provider_for(kind)
         try:

@@ -157,27 +157,35 @@ export async function sendTelegramBotMessage(
   }
 }
 
+export function getEnvTelegramBotToken(): string | null {
+  const raw = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  if (!raw || !/^\d{5,}:[A-Za-z0-9_-]{20,}$/.test(raw)) return null;
+  return raw;
+}
+
 export async function getStoredTelegramToken(
   orgId?: string | null,
 ): Promise<string | null> {
-  if (!orgId || !orgId.trim()) return null;
-  try {
-    const token = await runWithOrgScope(orgId.trim(), async () => {
-      const rows = await query<StoredChannelRow>(
-        `SELECT channel, credentials, config, cursor, state, enabled
-           FROM channel_connections
-          WHERE channel = $1
-          LIMIT 1`,
-        ["TELEGRAM"],
-      );
-      const row = rows[0];
-      if (!row) return null;
-      return extractBotTokenFromStored(row.credentials, row.config);
-    });
-    return token ?? null;
-  } catch {
-    return null;
+  if (orgId && orgId.trim()) {
+    try {
+      const token = await runWithOrgScope(orgId.trim(), async () => {
+        const rows = await query<StoredChannelRow>(
+          `SELECT channel, credentials, config, cursor, state, enabled
+             FROM channel_connections
+            WHERE channel = $1
+            LIMIT 1`,
+          ["TELEGRAM"],
+        );
+        const row = rows[0];
+        if (!row) return null;
+        return extractBotTokenFromStored(row.credentials, row.config);
+      });
+      if (token) return token;
+    } catch {
+      // Fall through to env fallback
+    }
   }
+  return getEnvTelegramBotToken();
 }
 
 export async function configureTelegramChannelInDb({
@@ -307,12 +315,14 @@ export async function configureTelegramChannelInDb({
 async function processSingleTelegramOrg(
   orgId: string,
   longPollTimeoutSec: number,
+  opts?: { allowEnvFallback?: boolean; polledTokens?: Set<string> },
 ): Promise<{ polled: boolean; messagesProcessed: number; repliesSent: number }> {
   let token: string | null = null;
   let cursor: string | null = null;
   let config: Record<string, unknown> = {};
   let needsMigration = false;
   let needsMetadataBackfill = false;
+  let usedEnvFallback = false;
 
   await runWithOrgScope(orgId, async () => {
     const rows = await query<StoredChannelRow>(
@@ -323,28 +333,53 @@ async function processSingleTelegramOrg(
       ["TELEGRAM"],
     );
     const row = rows[0];
-    if (!row || !row.enabled || row.state !== "VERIFIED") return;
-
-    config = { ...(row.config ?? {}) };
-    token = extractBotTokenFromStored(row.credentials, config);
-    if (!token) return;
-
-    if (!row.credentials && typeof config.bot_token === "string") {
-      needsMigration = true;
+    if (row && row.enabled && row.state === "VERIFIED") {
+      config = { ...(row.config ?? {}) };
+      token = extractBotTokenFromStored(row.credentials, config);
+      if (token) {
+        if (!row.credentials && typeof config.bot_token === "string") {
+          needsMigration = true;
+        }
+        if (!config.username) {
+          needsMetadataBackfill = true;
+        }
+        cursor = row.cursor ?? null;
+      }
     }
-    if (!config.username) {
-      needsMetadataBackfill = true;
-    }
-    cursor = row.cursor ?? null;
   });
+
+  if (!token && opts?.allowEnvFallback) {
+    const envToken = getEnvTelegramBotToken();
+    if (envToken && !opts.polledTokens?.has(envToken)) {
+      const configured = await configureTelegramChannelInDb({
+        orgId,
+        fields: { bot_token: envToken },
+      });
+      if (configured.ok) {
+        token = envToken;
+        usedEnvFallback = true;
+        console.info(
+          `[Telegram] Auto-bootstrapped bot @${configured.username || "unknown"} from TELEGRAM_BOT_TOKEN for org ${orgId}.`,
+        );
+      } else {
+        console.warn(`[Telegram] Failed to bootstrap TELEGRAM_BOT_TOKEN: ${configured.message}`);
+      }
+    }
+  }
 
   if (!token) {
     return { polled: false, messagesProcessed: 0, repliesSent: 0 };
   }
   const activeToken: string = token;
+  if (opts?.polledTokens) {
+    if (opts.polledTokens.has(activeToken)) {
+      return { polled: false, messagesProcessed: 0, repliesSent: 0 };
+    }
+    opts.polledTokens.add(activeToken);
+  }
 
   // One-time cleanup: move any legacy config.bot_token into sealed credentials and backfill @username
-  if (needsMigration || needsMetadataBackfill) {
+  if (!usedEnvFallback && (needsMigration || needsMetadataBackfill)) {
     const info = await verifyTelegramBotToken(activeToken);
     if (info.ok) {
       await clearTelegramWebhookForPolling(activeToken);
@@ -551,15 +586,42 @@ export async function syncTelegramUpdatesNow(opts?: {
   let botsPolled = 0;
   let messagesProcessed = 0;
   let repliesSent = 0;
+  const polledTokens = new Set<string>();
 
-  for (const orgId of orgIds) {
+  for (let i = 0; i < orgIds.length; i += 1) {
+    const orgId = orgIds[i];
     try {
-      const res = await processSingleTelegramOrg(orgId, timeoutSec);
+      const res = await processSingleTelegramOrg(orgId, timeoutSec, {
+        allowEnvFallback: false,
+        polledTokens,
+      });
       if (res.polled) botsPolled += 1;
       messagesProcessed += res.messagesProcessed;
       repliesSent += res.repliesSent;
-    } catch {
-      // Keep polling resilient across orgs
+    } catch (err) {
+      console.warn(
+        `[Telegram] Poll failed for org ${orgId}:`,
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+  }
+
+  // If no org had a verified DB Telegram channel yet, bootstrap the primary active org
+  // from process.env.TELEGRAM_BOT_TOKEN so the bot replies immediately out of the box.
+  if (botsPolled === 0 && orgIds.length > 0 && getEnvTelegramBotToken()) {
+    try {
+      const res = await processSingleTelegramOrg(orgIds[0], timeoutSec, {
+        allowEnvFallback: true,
+        polledTokens,
+      });
+      if (res.polled) botsPolled += 1;
+      messagesProcessed += res.messagesProcessed;
+      repliesSent += res.repliesSent;
+    } catch (err) {
+      console.warn(
+        `[Telegram] Env fallback poll failed for org ${orgIds[0]}:`,
+        err instanceof Error ? err.message : String(err),
+      );
     }
   }
 

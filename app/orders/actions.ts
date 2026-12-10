@@ -25,9 +25,8 @@ export async function submitOrderIntakeAction(input: {
   reefer?: boolean;
   notes?: string;
 }): Promise<OrderIntakeActionResult> {
-  await requireDepartment("ORDERS", "EDIT_SHIPMENT");
-
   try {
+    await requireDepartment("ORDERS", "EDIT_SHIPMENT");
     const out = await handleFrontendLogisticsAction({
       intent: "NEW_ORDER",
       sourceChannel: "WEB_FORM_ORDER",

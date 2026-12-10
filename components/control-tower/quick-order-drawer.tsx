@@ -44,25 +44,35 @@ export function QuickOrderDrawer({
     e.preventDefault();
     setFeedback(null);
     startTransition(async () => {
-      const res = await submitOrderIntakeAction({
-        customerName,
-        originCity,
-        destinationCity,
-        cargoDescription,
-        weightKg: Number(weightKg) || 100,
-        quantity: Number(quantity) || 1,
-        preferredMode,
-        deadlineIso: deadlineIso || undefined,
-        notes,
-      });
-      setFeedback(res);
-      if (res.ok) {
-        setCustomerName("");
-        setOriginCity("");
-        setDestinationCity("");
-        setCargoDescription("");
-        setNotes("");
-        router.refresh();
+      try {
+        const res = await submitOrderIntakeAction({
+          customerName,
+          originCity,
+          destinationCity,
+          cargoDescription,
+          weightKg: Number(weightKg) || 100,
+          quantity: Number(quantity) || 1,
+          preferredMode,
+          deadlineIso: deadlineIso || undefined,
+          notes,
+        });
+        setFeedback(res);
+        if (res.ok) {
+          setCustomerName("");
+          setOriginCity("");
+          setDestinationCity("");
+          setCargoDescription("");
+          setNotes("");
+          router.refresh();
+        }
+      } catch (err) {
+        setFeedback({
+          ok: false,
+          message:
+            err instanceof Error
+              ? err.message
+              : "Could not submit order. Please check that the server and database are running.",
+        });
       }
     });
   }

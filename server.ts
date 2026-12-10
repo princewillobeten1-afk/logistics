@@ -764,9 +764,17 @@ void readyPromise.then(() => {
         headers: { "x-internal-worker-secret": workerSecret },
         signal: AbortSignal.timeout(15_000),
       })
-        .then((res) => {
-          if (res.ok) {
+        .then(async (res) => {
+          if (!res.ok) return;
+          const data = (await res.json().catch(() => null)) as {
+            botsPolled?: number;
+            orgsChecked?: number;
+          } | null;
+          if ((data?.botsPolled ?? 0) > 0) {
             telegramWorkerBooted = true;
+            console.log(
+              `[Server] Telegram support poller active (${data?.botsPolled} bot(s) across ${data?.orgsChecked ?? 1} org(s)).`,
+            );
           }
         })
         .catch(() => {
@@ -774,9 +782,9 @@ void readyPromise.then(() => {
         });
     };
 
-    telegramSyncTimer = setTimeout(maybeStartTelegramSync, 10_000);
+    telegramSyncTimer = setTimeout(maybeStartTelegramSync, 3_000);
     telegramSyncTimer.unref();
-    telegramKeepAlive = setInterval(maybeStartTelegramSync, 120_000);
+    telegramKeepAlive = setInterval(maybeStartTelegramSync, 15_000);
     telegramKeepAlive.unref();
   });
 });
