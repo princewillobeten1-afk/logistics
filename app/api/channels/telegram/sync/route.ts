@@ -4,6 +4,7 @@ import { currentUser, may } from "@/lib/auth";
 import { verifySameOriginMutation } from "@/lib/request-origin";
 import {
   ensureTelegramPollerRunning,
+  getTelegramPollerHealth,
   syncTelegramUpdatesNow,
 } from "@/lib/channels/telegram";
 
@@ -23,9 +24,16 @@ function verifyInternalWorkerHeader(req: NextRequest): boolean {
 export async function POST(req: NextRequest) {
   const isInternal = verifyInternalWorkerHeader(req);
   if (isInternal) {
+    // Always keep the single-flight 20s long-poller alive without double-polling Telegram (no HTTP 409)
     ensureTelegramPollerRunning();
-    const summary = await syncTelegramUpdatesNow({ longPollTimeoutSec: 0 });
-    return NextResponse.json({ ok: true, mode: "worker", ...summary });
+    const health = getTelegramPollerHealth();
+    return NextResponse.json({
+      ok: true,
+      mode: "worker",
+      running: health.running,
+      botsPolled: health.botsPolled,
+      lastBeatAt: health.lastBeatAt,
+    });
   }
 
   if (!verifySameOriginMutation(req)) {

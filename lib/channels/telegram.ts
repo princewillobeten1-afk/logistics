@@ -117,6 +117,25 @@ export async function clearTelegramWebhookForPolling(token: string): Promise<voi
   }
 }
 
+export async function sendTelegramChatAction(
+  token: string,
+  chatId: string | number,
+  action: "typing" = "typing",
+): Promise<void> {
+  const cleanToken = token.trim();
+  if (!cleanToken) return;
+  try {
+    await fetch(`https://api.telegram.org/bot${cleanToken}/sendChatAction`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, action }),
+      signal: AbortSignal.timeout(4_000),
+    });
+  } catch {
+    // Best-effort UX indicator
+  }
+}
+
 export async function sendTelegramBotMessage(
   token: string,
   chatId: string | number,
@@ -512,15 +531,27 @@ async function processSingleTelegramOrg(
       continue;
     }
 
-    const out = await processOmnichannelSupportTurn({
-      sourceChannel: "TELEGRAM",
-      externalId: chatId,
-      displayName,
-      message: text,
-      reference: null,
-      orgId,
-      actorEmail: `telegram:${chatId}`,
-    });
+    const startedAt = Date.now();
+    // Immediately show "typing..." in Telegram so the customer knows the support agent is active
+    void sendTelegramChatAction(activeToken, chatId, "typing");
+    const typingKeepAlive = setInterval(() => {
+      void sendTelegramChatAction(activeToken, chatId, "typing");
+    }, 4_000);
+
+    let out: Awaited<ReturnType<typeof processOmnichannelSupportTurn>>;
+    try {
+      out = await processOmnichannelSupportTurn({
+        sourceChannel: "TELEGRAM",
+        externalId: chatId,
+        displayName,
+        message: text,
+        reference: null,
+        orgId,
+        actorEmail: `telegram:${chatId}`,
+      });
+    } finally {
+      clearInterval(typingKeepAlive);
+    }
 
     const replyToSend = out.ok && out.reply
       ? out.reply
@@ -529,7 +560,11 @@ async function processSingleTelegramOrg(
     const sent = await sendTelegramBotMessage(activeToken, chatId, replyToSend);
     if (sent.ok) {
       repliesSent += 1;
+      console.info(
+        `[Telegram] Replied to ${displayName} (${chatId}) in ${Date.now() - startedAt}ms.`,
+      );
     } else if (sent.error) {
+      console.warn(`[Telegram] Failed replying to ${chatId}: ${sent.error}`);
       await runWithOrgScope(orgId, async () => {
         await query(
           `UPDATE channel_connections SET last_error = $1 WHERE channel = $2`,
@@ -635,6 +670,9 @@ export async function syncTelegramUpdatesNow(opts?: {
 
 interface TelegramPollerGlobal {
   running: boolean;
+  syncInFlight: boolean;
+  lastBeatAt: number;
+  lastBotsPolled: number;
   wakeResolve: (() => void) | null;
 }
 
@@ -646,10 +684,28 @@ function getPollerState(): TelegramPollerGlobal {
   if (!globalForTelegram.__telegramPollerState) {
     globalForTelegram.__telegramPollerState = {
       running: false,
+      syncInFlight: false,
+      lastBeatAt: 0,
+      lastBotsPolled: 0,
       wakeResolve: null,
     };
   }
   return globalForTelegram.__telegramPollerState;
+}
+
+export function getTelegramPollerHealth(): {
+  running: boolean;
+  syncInFlight: boolean;
+  lastBeatAt: number;
+  botsPolled: number;
+} {
+  const state = getPollerState();
+  return {
+    running: state.running,
+    syncInFlight: state.syncInFlight,
+    lastBeatAt: state.lastBeatAt,
+    botsPolled: state.lastBotsPolled,
+  };
 }
 
 function sleepOrWake(ms: number): Promise<void> {
@@ -673,27 +729,44 @@ export function triggerTelegramPollNow(): void {
   const state = getPollerState();
   if (state.wakeResolve) {
     state.wakeResolve();
-  } else {
-    void syncTelegramUpdatesNow({ longPollTimeoutSec: 0 });
   }
 }
 
 export function ensureTelegramPollerRunning(): void {
   const state = getPollerState();
-  if (state.running) return;
+  const now = Date.now();
+  // Restart automatically if the loop has not beaten in 60s (e.g. hung fetch or dev reload)
+  if (state.running && state.lastBeatAt > 0 && now - state.lastBeatAt < 60_000) {
+    return;
+  }
   state.running = true;
+  state.lastBeatAt = now;
 
   const loop = async () => {
     while (state.running) {
       let polledAny = false;
-      try {
-        // Short poll timeout (4s) keeps loop responsive while minimizing idle wait
-        const summary = await syncTelegramUpdatesNow({ longPollTimeoutSec: 4 });
-        polledAny = summary.botsPolled > 0;
-      } catch {
-        polledAny = false;
+      state.lastBeatAt = Date.now();
+      if (!state.syncInFlight) {
+        state.syncInFlight = true;
+        try {
+          // True 20s Telegram long-poll: Telegram pushes incoming messages within ~50ms
+          // instead of waiting for periodic polling intervals.
+          const summary = await syncTelegramUpdatesNow({ longPollTimeoutSec: 20 });
+          polledAny = summary.botsPolled > 0;
+          state.lastBotsPolled = summary.botsPolled;
+        } catch (err) {
+          polledAny = false;
+          console.warn(
+            "[Telegram] Poller cycle error:",
+            err instanceof Error ? err.message : String(err),
+          );
+        } finally {
+          state.syncInFlight = false;
+          state.lastBeatAt = Date.now();
+        }
       }
-      await sleepOrWake(polledAny ? 400 : 5_000);
+      // When actively polling, re-enter long-poll almost immediately (50ms) for zero-lag replies
+      await sleepOrWake(polledAny ? 50 : 3_000);
     }
   };
 

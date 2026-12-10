@@ -756,7 +756,7 @@ void readyPromise.then(() => {
     console.log(`> Logistics Control Tower ready on http://${hostname}:${port}`);
 
     const maybeStartTelegramSync = () => {
-      if (!isAppReady || telegramWorkerBooted) return;
+      if (!isAppReady) return;
       if (!hasConfiguredTelegramChannel()) return;
 
       void fetch(`http://127.0.0.1:${port}/api/channels/telegram/sync`, {
@@ -767,24 +767,25 @@ void readyPromise.then(() => {
         .then(async (res) => {
           if (!res.ok) return;
           const data = (await res.json().catch(() => null)) as {
+            running?: boolean;
             botsPolled?: number;
-            orgsChecked?: number;
           } | null;
-          if ((data?.botsPolled ?? 0) > 0) {
+          if (!telegramWorkerBooted && data?.running) {
             telegramWorkerBooted = true;
             console.log(
-              `[Server] Telegram support poller active (${data?.botsPolled} bot(s) across ${data?.orgsChecked ?? 1} org(s)).`,
+              `[Server] Telegram instant long-poller active (20s push loop + watchdog).`,
             );
           }
         })
         .catch(() => {
-          // Retry on next keep-alive tick if Next.js is still finishing first compile
+          // Retry on next watchdog tick if Next.js is still finishing compile
         });
     };
 
-    telegramSyncTimer = setTimeout(maybeStartTelegramSync, 3_000);
+    // Start within 2s of server boot and keep a 25s watchdog so Fast Refresh never stops polling
+    telegramSyncTimer = setTimeout(maybeStartTelegramSync, 2_000);
     telegramSyncTimer.unref();
-    telegramKeepAlive = setInterval(maybeStartTelegramSync, 15_000);
+    telegramKeepAlive = setInterval(maybeStartTelegramSync, 25_000);
     telegramKeepAlive.unref();
   });
 });

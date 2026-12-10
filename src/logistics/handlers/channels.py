@@ -22,7 +22,7 @@ from logistics.support import Delegation, Intent, build_view, decide, normalise,
 # Channels that must be polled. WhatsApp and the widget push to endpoints.
 POLLED = (ChannelKind.TELEGRAM, ChannelKind.GMAIL)
 
-POLL_INTERVAL = timedelta(seconds=20)
+POLL_INTERVAL = timedelta(seconds=5)
 
 
 @handler("channels.poll")
