@@ -148,6 +148,8 @@ export async function GET() {
         {
           checkedAt: new Date().toISOString(),
           geminiConfigured,
+          orchestratorModel: getActiveModelName(undefined, "orchestrator"),
+          specialistModel: getActiveModelName(undefined, "shipment-management"),
           primaryModel: getActiveModelName(),
           fallbackModel: AGENT_GEMINI_FALLBACK_MODEL,
           summary: {

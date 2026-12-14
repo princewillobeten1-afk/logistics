@@ -425,6 +425,7 @@ export async function executeAgentTask({
     let orchestrationRes;
     try {
       orchestrationRes = await generateAgentJson<Record<string, unknown>>({
+        agentId: agent.id,
         thinkingDepth: "LOW",
         timeoutMs,
         systemInstruction: [
@@ -446,7 +447,7 @@ export async function executeAgentTask({
         shipmentId,
         agent: agent.id,
         job: trimmedTask.slice(0, 96),
-        model: getActiveModelName(),
+        model: getActiveModelName(undefined, agent.id),
         status: "ERROR",
         latencyMs: Math.max(1, Date.now() - startedAt),
         promptTokens: null,
@@ -579,6 +580,7 @@ export async function executeAgentTask({
   let res;
   try {
     res = await generateAgentJson<Record<string, unknown>>({
+      agentId: agent.id,
       thinkingDepth: agent.thinkingDepth,
       timeoutMs,
       systemInstruction: buildSpecialistSystemInstruction(agent),
@@ -595,7 +597,7 @@ export async function executeAgentTask({
       shipmentId,
       agent: agent.id,
       job: trimmedTask.slice(0, 96),
-      model: getActiveModelName(),
+      model: getActiveModelName(undefined, agent.id),
       status: "ERROR",
       latencyMs: Math.max(1, Date.now() - singleStartedAt),
       promptTokens: null,
@@ -660,6 +662,7 @@ export async function runShipmentAssistantWithGemini({
     nextStep?: string | null;
     confidence: number;
   }>({
+    agentId: "shipment-management",
     thinkingDepth: "LOW",
     systemInstruction: [
       "You are the Shipment Management & Exception Copilot inside the LogisOps shipment detail view.",
@@ -786,6 +789,7 @@ export async function runCustomerSupportWithGemini({
     confidence: number;
     autonomousHandoff?: Partial<SupportAutonomousHandoff>;
   }>({
+    agentId: "ai-customer-support",
     thinkingDepth: "LOW",
     systemInstruction: [
       "You are a warm, sharp, conversational AI Customer Support Assistant for a logistics company, chatting with customers on Website Chat, WhatsApp, Telegram, and Email.",
@@ -1045,6 +1049,7 @@ export async function runFleetOptimizationWithGemini(): Promise<{
   ];
 
   const res = await generateAgentJson<Record<string, unknown>>({
+    agentId: orchestratorDef.id,
     thinkingDepth: "LOW",
     systemInstruction: [
       buildSpecialistSystemInstruction(orchestratorDef),

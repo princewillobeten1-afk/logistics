@@ -21,6 +21,7 @@ export interface Schema {
 
 export const DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b";
 export const DEFAULT_NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1";
+export const ORCHESTRATOR_GEMINI_MODEL = "gemini-4-neon";
 export const DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
 export const AGENT_GEMINI_FALLBACK_MODEL = "gemini-3.1-flash-lite";
 
@@ -30,6 +31,21 @@ export function resolveActiveGeminiModel(raw?: string | null): string {
     return DEFAULT_GEMINI_MODEL;
   }
   return candidate;
+}
+
+export function resolveOrchestratorGeminiModel(raw?: string | null): string {
+  const candidate = (raw ?? process.env.GEMINI_ORCHESTRATOR_MODEL)?.trim();
+  if (!candidate || /^gemini-(1\.5|2\.0|2\.5)\b/i.test(candidate)) {
+    return ORCHESTRATOR_GEMINI_MODEL;
+  }
+  return candidate;
+}
+
+export function resolveGeminiModelForAgent(agentId?: string | null): string {
+  if (agentId?.trim().toLowerCase() === "orchestrator") {
+    return resolveOrchestratorGeminiModel();
+  }
+  return resolveActiveGeminiModel();
 }
 
 // Retained for backwards compatibility with existing callers/logs.
@@ -110,10 +126,13 @@ export function getServerGeminiKey(): string | null {
   return null;
 }
 
-export function getActiveModelName(provider?: AiProvider | null): string {
+export function getActiveModelName(
+  provider?: AiProvider | null,
+  agentId?: string | null,
+): string {
   const active = provider ?? getActiveAiProvider();
   if (active === "gemini") {
-    return resolveActiveGeminiModel();
+    return resolveGeminiModelForAgent(agentId);
   }
   return process.env.NVIDIA_MODEL?.trim() || DEFAULT_NVIDIA_MODEL;
 }
@@ -453,6 +472,7 @@ async function generateWithGeminiRest<T>({
   responseSchema,
   thinkingDepth,
   seed,
+  agentId,
   timeoutMs = 65_000,
   perAttemptTimeoutMs = 25_000,
 }: {
@@ -462,10 +482,11 @@ async function generateWithGeminiRest<T>({
   responseSchema: Schema;
   thinkingDepth: "LOW" | "MEDIUM" | "HIGH";
   seed?: number;
+  agentId?: string;
   timeoutMs?: number;
   perAttemptTimeoutMs?: number;
 }): Promise<{ data: T; meta: GeminiGenerationMeta }> {
-  const primaryModel = resolveActiveGeminiModel();
+  const primaryModel = resolveGeminiModelForAgent(agentId);
   const startedAt = Date.now();
 
   const invokeGeminiModel = (modelName: string) => {
@@ -522,11 +543,11 @@ async function generateWithGeminiRest<T>({
   };
 
   const shouldFallbackModel = (err: unknown): boolean => {
-    if (isDailyQuotaExhausted(err)) return true;
+    if (isDailyQuotaExhausted(err) || isRateLimitError(err)) return true;
     const status = (err as { status?: number })?.status;
-    if (status === 404 || status === 400) return true;
+    if (status === 404 || status === 400 || status === 429) return true;
     const msg = err instanceof Error ? err.message : String(err ?? "");
-    return /\b(404|400|NOT_FOUND)\b/i.test(msg);
+    return /\b(404|400|429|NOT_FOUND)\b/i.test(msg);
   };
 
   const candidateModels = Array.from(
@@ -589,6 +610,7 @@ export async function generateAgentJson<T>({
   responseSchema,
   thinkingDepth = "LOW",
   seed,
+  agentId,
   schemaName = "agent_response",
   timeoutMs = 65_000,
   perAttemptTimeoutMs,
@@ -598,6 +620,7 @@ export async function generateAgentJson<T>({
   responseSchema: Schema;
   thinkingDepth?: "LOW" | "MEDIUM" | "HIGH";
   seed?: number;
+  agentId?: string;
   schemaName?: string;
   timeoutMs?: number;
   perAttemptTimeoutMs?: number;
@@ -633,6 +656,7 @@ export async function generateAgentJson<T>({
           responseSchema,
           thinkingDepth,
           seed,
+          agentId,
           timeoutMs,
           perAttemptTimeoutMs: perAttemptTimeoutMs ?? 25_000,
         });
@@ -650,6 +674,7 @@ export async function generateAgentJson<T>({
         responseSchema,
         thinkingDepth,
         seed,
+        agentId,
         timeoutMs,
         perAttemptTimeoutMs: perAttemptTimeoutMs ?? 25_000,
       });

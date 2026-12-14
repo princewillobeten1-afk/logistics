@@ -5,6 +5,11 @@ import {
 } from "@/lib/driver-dispatch";
 import { getCurrentScopedOrgId, query } from "@/lib/db";
 import {
+  getTwilioVoiceConfigPublic,
+  listVoiceAutomationRules,
+  listVoiceCalls,
+} from "@/lib/voice-agent";
+import {
   assertVerifiedOrgId,
   filterByBranchScope,
   type WorkspaceDepartment,
@@ -444,6 +449,42 @@ export async function gatherOperationalContext(
     base.stalledDeadWork = dead;
     base.activePolicy = policy;
     base.modelUsageLast24h = usage;
+  }
+
+  if (agentId === "voice-agent") {
+    const [calls, rules, twilioConfig, rawShipments, exceptions, drivers, carriers] =
+      await Promise.all([
+        listVoiceCalls(verifiedOrgId, 15).catch(() => []),
+        listVoiceAutomationRules(verifiedOrgId).catch(() => []),
+        getTwilioVoiceConfigPublic(verifiedOrgId).catch(() => null),
+        listShipments(),
+        openExceptions(),
+        listDrivers(),
+        listCarriers(),
+      ]);
+    const shipments = applyShipmentScope(rawShipments);
+    base.recentVoiceCalls = calls.slice(0, 12).map((c) => ({
+      id: c.id,
+      direction: c.direction,
+      partyRole: c.partyRole,
+      counterpartyName: c.counterpartyName,
+      status: c.status,
+      policyGate: c.policyGate,
+      shipmentRef: c.shipmentReference,
+      objective: c.objective,
+      summary: c.outcome?.summary ?? null,
+    }));
+    base.voiceAutomationRules = rules.map((r) => ({
+      ruleKey: r.ruleKey,
+      enabled: r.enabled,
+      autonomyMode: r.autonomyMode,
+      partyRole: r.partyRole,
+    }));
+    base.twilioVoiceConnected = Boolean(twilioConfig?.configured && twilioConfig?.enabled);
+    base.activeShipments = shipments.slice(0, 10).map(summarizeShipment);
+    base.openExceptions = exceptions.slice(0, 8);
+    base.drivers = drivers.slice(0, 12);
+    base.carriers = carriers.slice(0, 12);
   }
 
   return {

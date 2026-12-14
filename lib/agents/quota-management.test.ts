@@ -249,3 +249,77 @@ test("resolveActiveGeminiModel normalizes retired models to gemini-4-hydrogen", 
   }
 });
 
+test("orchestrator routes to gemini-4-neon while specialist agents route to gemini-4-hydrogen", async () => {
+  const {
+    DEFAULT_GEMINI_MODEL,
+    ORCHESTRATOR_GEMINI_MODEL,
+    generateAgentJson,
+    getActiveModelName,
+    resolveGeminiModelForAgent,
+    Type,
+  } = await import("./gemini-client");
+
+  assert.equal(ORCHESTRATOR_GEMINI_MODEL, "gemini-4-neon");
+  assert.equal(DEFAULT_GEMINI_MODEL, "gemini-4-hydrogen");
+  assert.equal(resolveGeminiModelForAgent("orchestrator"), "gemini-4-neon");
+  assert.equal(resolveGeminiModelForAgent("shipment-management"), "gemini-4-hydrogen");
+  assert.equal(resolveGeminiModelForAgent("fleet-management"), "gemini-4-hydrogen");
+  assert.equal(resolveGeminiModelForAgent("ai-customer-support"), "gemini-4-hydrogen");
+  assert.equal(resolveGeminiModelForAgent("voice-agent"), "gemini-4-hydrogen");
+
+  const origFetch = globalThis.fetch;
+  const requestedUrls: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    requestedUrls.push(String(input));
+    return new Response(
+      JSON.stringify({
+        candidates: [{ content: { parts: [{ text: '{"ok":true}' }] } }],
+        usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 4 },
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  }) as typeof fetch;
+
+  const savedGemini = process.env.GEMINI_API_KEY;
+  const savedProvider = process.env.AI_PROVIDER;
+  try {
+    process.env.GEMINI_API_KEY = "test-gemini-key";
+    process.env.AI_PROVIDER = "gemini";
+
+    assert.equal(getActiveModelName("gemini", "orchestrator"), "gemini-4-neon");
+    assert.equal(getActiveModelName("gemini", "carrier-management"), "gemini-4-hydrogen");
+
+    const schema = {
+      type: Type.OBJECT,
+      properties: { ok: { type: Type.BOOLEAN } },
+      required: ["ok"],
+    };
+
+    const orchRes = await generateAgentJson<{ ok: boolean }>({
+      agentId: "orchestrator",
+      systemInstruction: "Orchestrator test",
+      prompt: "Coordinate",
+      responseSchema: schema,
+    });
+    assert.equal(orchRes.meta.model, "gemini-4-neon");
+
+    const specRes = await generateAgentJson<{ ok: boolean }>({
+      agentId: "fleet-management",
+      systemInstruction: "Specialist test",
+      prompt: "Dispatch",
+      responseSchema: schema,
+    });
+    assert.equal(specRes.meta.model, "gemini-4-hydrogen");
+
+    assert.equal(requestedUrls.length, 2);
+    assert.ok(requestedUrls[0].includes("gemini-4-neon"));
+    assert.ok(requestedUrls[1].includes("gemini-4-hydrogen"));
+  } finally {
+    globalThis.fetch = origFetch;
+    if (savedGemini === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = savedGemini;
+    if (savedProvider === undefined) delete process.env.AI_PROVIDER;
+    else process.env.AI_PROVIDER = savedProvider;
+  }
+});
+
