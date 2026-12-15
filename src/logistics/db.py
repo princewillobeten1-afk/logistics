@@ -109,11 +109,18 @@ class Database:
     async def open(self) -> None:
         if self._pool is not None:
             return
+        conn_kwargs: dict[str, object] = {"row_factory": dict_row, "autocommit": True}
+        dsn_lower = self._settings.database_url.lower()
+        if (
+            ("supabase.co" in dsn_lower or "supabase.com" in dsn_lower)
+            and "sslmode=" not in dsn_lower
+        ):
+            conn_kwargs["sslmode"] = "require"
         self._pool = AsyncConnectionPool(
             conninfo=self._settings.database_url,
             min_size=self._settings.db_pool_min,
             max_size=self._settings.db_pool_max,
-            kwargs={"row_factory": dict_row, "autocommit": True},
+            kwargs=conn_kwargs,
             reset=_clear_scope,
             open=False,
         )

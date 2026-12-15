@@ -4569,13 +4569,63 @@ function clearPgCooldown(): void {
 
 const hasDatabaseUrl = Boolean(process.env.DATABASE_URL?.trim());
 
+function resolvePgSslOption(connectionString: string): boolean | { rejectUnauthorized: boolean } | undefined {
+  const explicit = process.env.PG_SSL?.trim().toLowerCase();
+  if (explicit === "false" || explicit === "0" || explicit === "disable") return false;
+  if (explicit === "true" || explicit === "1" || explicit === "require") {
+    return { rejectUnauthorized: false };
+  }
+  try {
+    const parsed = new URL(connectionString);
+    const sslMode = parsed.searchParams.get("sslmode")?.toLowerCase();
+    if (sslMode === "disable") return false;
+    if (sslMode === "verify-full" || sslMode === "verify-ca") return undefined;
+    if (sslMode && sslMode !== "prefer") return { rejectUnauthorized: false };
+    const host = (parsed.hostname || "").toLowerCase();
+    const isLocal =
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      host === "::1" ||
+      host === "postgres";
+    if (!isLocal) {
+      return { rejectUnauthorized: false };
+    }
+  } catch {
+    // Fallback to pg default
+  }
+  return undefined;
+}
+
+function normalizePgConnectionString(
+  connectionString: string,
+  ssl: boolean | { rejectUnauthorized: boolean } | undefined,
+): string {
+  if (ssl === undefined) return connectionString;
+  try {
+    const parsed = new URL(connectionString);
+    const sslMode = parsed.searchParams.get("sslmode")?.toLowerCase();
+    if (sslMode && sslMode !== "verify-full" && sslMode !== "verify-ca") {
+      // pg-connection-string overrides Pool's `ssl` option when sslmode=require is present.
+      parsed.searchParams.delete("sslmode");
+      return parsed.toString();
+    }
+  } catch {
+    // Keep original connection string
+  }
+  return connectionString;
+}
+
 let realPool: Pool | null = null;
 if (hasDatabaseUrl) {
   try {
+    const rawConnStr = process.env.DATABASE_URL!.trim();
+    const ssl = resolvePgSslOption(rawConnStr);
+    const connStr = normalizePgConnectionString(rawConnStr, ssl);
     realPool =
       globalForPg.logisticsPool ??
       new Pool({
-        connectionString: process.env.DATABASE_URL,
+        connectionString: connStr,
+        ...(ssl !== undefined ? { ssl } : {}),
         max: (() => {
           const parsed = Number.parseInt(process.env.PG_POOL_MAX ?? "", 10);
           if (Number.isFinite(parsed) && parsed > 0) return Math.min(100, parsed);

@@ -1,4 +1,5 @@
 import { queryAs } from "@/lib/db";
+import { clearRedisCooldown, getRedisClient, markRedisUnavailable } from "@/lib/redis";
 import {
   assertVerifiedOrgId,
   checkTenantRateLimit,
@@ -9,7 +10,7 @@ export interface DistributedRateLimitResult {
   allowed: boolean;
   remaining: number;
   retryAfterSec: number;
-  backend: "database" | "memory";
+  backend: "redis" | "database" | "memory";
 }
 
 export type WebhookReplayChannel =
@@ -21,8 +22,16 @@ export type WebhookReplayChannel =
 
 export interface DistributedReplayResult {
   fresh: boolean;
-  backend: "database" | "memory";
+  backend: "redis" | "database" | "memory";
 }
+
+const REDIS_RATE_LIMIT_LUA = `
+local count = redis.call("INCR", KEYS[1])
+if count == 1 then
+  redis.call("PEXPIRE", KEYS[1], ARGV[1])
+end
+return count
+`;
 
 const DEFAULT_REPLAY_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
@@ -48,6 +57,35 @@ export async function checkDistributedTenantRateLimit(
   const windowEndMs = windowStartMs + safeWindowMs;
   const expiresAtIso = new Date(windowEndMs + safeWindowMs).toISOString();
 
+  // 1. Primary distributed path: Redis atomic INCR + PEXPIRE (sub-millisecond)
+  const redis = getRedisClient();
+  if (redis) {
+    try {
+      const redisKey = `logisops:rl:${verifiedOrgId}:${bucket}:${windowStartMs}`;
+      const ttlMs = Math.max(1_000, windowEndMs - now + safeWindowMs);
+      const countRaw = await redis.eval(REDIS_RATE_LIMIT_LUA, 1, redisKey, String(ttlMs));
+      clearRedisCooldown();
+      const count = Number(countRaw ?? 1);
+      if (count > safeMax) {
+        return {
+          allowed: false,
+          remaining: 0,
+          retryAfterSec: Math.max(1, Math.ceil((windowEndMs - now) / 1000)),
+          backend: "redis",
+        };
+      }
+      return {
+        allowed: true,
+        remaining: Math.max(0, safeMax - count),
+        retryAfterSec: 0,
+        backend: "redis",
+      };
+    } catch {
+      markRedisUnavailable();
+    }
+  }
+
+  // 2. Durable fallback: PostgreSQL `tenant_rate_limits` under RLS
   try {
     const rows = await queryAs<{ hit_count: number | string }>(
       verifiedOrgId,
@@ -118,6 +156,23 @@ export async function claimDistributedWebhookReplay(
   const safeTtlMs = Math.max(1_000, Math.floor(ttlMs));
   const expiresAtIso = new Date(Date.now() + safeTtlMs).toISOString();
 
+  // 1. Primary distributed path: atomic Redis SET NX PX
+  const redis = getRedisClient();
+  if (redis) {
+    try {
+      const redisKey = `logisops:replay:${verifiedOrgId}:${channel}:${normalizedId}`;
+      const setRes = await redis.set(redisKey, "1", "PX", safeTtlMs, "NX");
+      clearRedisCooldown();
+      return {
+        fresh: setRes === "OK",
+        backend: "redis",
+      };
+    } catch {
+      markRedisUnavailable();
+    }
+  }
+
+  // 2. Durable fallback: PostgreSQL `webhook_deliveries` under RLS
   try {
     // Remove expired entry for this key if a previous TTL window elapsed
     await queryAs(
