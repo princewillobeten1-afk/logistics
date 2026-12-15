@@ -5,6 +5,7 @@ import { NavShell } from "@/app/nav";
 import { AccountBar } from "@/app/account-bar";
 import { TopBar } from "@/app/top-bar";
 import { MapsQuotaBanner } from "@/components/maps-quota-banner";
+import { LiveEventsBridge } from "@/components/live-events-bridge";
 import { LogisOpsHelpWidget } from "@/components/logisops-help-widget";
 import { MotionProvider } from "@/components/motion-provider";
 import { OnboardingModal } from "@/components/onboarding-modal";
@@ -69,6 +70,7 @@ export default async function RootLayout({
       </head>
       <body suppressHydrationWarning>
         <MotionProvider>
+          <LiveEventsBridge />
           <MapsQuotaBanner />
           {children}
           <LogisOpsHelpWidget user={null} />
@@ -106,6 +108,7 @@ export default async function RootLayout({
       </head>
       <body suppressHydrationWarning>
         <MotionProvider>
+          <LiveEventsBridge />
           <MapsQuotaBanner />
           <a href="#main-content" className="skip-link visually-hidden">
             Skip to main content

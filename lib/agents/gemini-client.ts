@@ -57,6 +57,7 @@ export const AGENT_GEMINI_MODEL =
 export type AiProvider = "nvidia" | "gemini";
 
 let nvidiaCooldownUntilMs = 0;
+const geminiModelCooldownUntilMs = new Map<string, number>();
 
 export function markNvidiaProviderFailure(): void {
   nvidiaCooldownUntilMs = Date.now() + 5 * 60_000;
@@ -64,6 +65,18 @@ export function markNvidiaProviderFailure(): void {
 
 export function clearNvidiaProviderCooldown(): void {
   nvidiaCooldownUntilMs = 0;
+}
+
+export function markGeminiModelCooldown(modelName: string, durationMs = 5 * 60_000): void {
+  geminiModelCooldownUntilMs.set(modelName, Date.now() + durationMs);
+}
+
+export function clearGeminiModelCooldowns(): void {
+  geminiModelCooldownUntilMs.clear();
+}
+
+export function isGeminiModelCoolingDown(modelName: string): boolean {
+  return (geminiModelCooldownUntilMs.get(modelName) ?? 0) > Date.now();
 }
 
 export interface GeminiGenerationMeta {
@@ -489,7 +502,7 @@ async function generateWithGeminiRest<T>({
   const primaryModel = resolveGeminiModelForAgent(agentId);
   const startedAt = Date.now();
 
-  const invokeGeminiModel = (modelName: string) => {
+  const invokeGeminiModel = (modelName: string, hasFallbackCandidate: boolean) => {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const isGemini4 = /^gemini-4-/i.test(modelName);
     return withBackoff(
@@ -535,7 +548,9 @@ async function generateWithGeminiRest<T>({
         };
       },
       {
-        maxAttempts: 4,
+        // When a fallback candidate (e.g. gemini-4-hydrogen) is available, fail fast
+        // on 429/404 instead of burning 15-30s retrying a quota-exhausted model.
+        maxAttempts: hasFallbackCandidate ? 1 : 4,
         totalTimeoutMs: timeoutMs,
         perAttemptTimeoutMs,
       },
@@ -545,16 +560,28 @@ async function generateWithGeminiRest<T>({
   const shouldFallbackModel = (err: unknown): boolean => {
     if (isDailyQuotaExhausted(err) || isRateLimitError(err)) return true;
     const status = (err as { status?: number })?.status;
-    if (status === 404 || status === 400 || status === 429) return true;
+    if (
+      status === 404 ||
+      status === 400 ||
+      status === 429 ||
+      (typeof status === "number" && status >= 500)
+    ) {
+      return true;
+    }
     const msg = err instanceof Error ? err.message : String(err ?? "");
-    return /\b(404|400|429|NOT_FOUND)\b/i.test(msg);
+    return /\b(404|400|429|500|502|503|504|NOT_FOUND|UNAVAILABLE|high demand|overloaded|timed?\s*out)\b/i.test(
+      msg,
+    );
   };
 
-  const candidateModels = Array.from(
+  const allCandidates = Array.from(
     new Set([primaryModel, DEFAULT_GEMINI_MODEL, AGENT_GEMINI_FALLBACK_MODEL]),
   );
+  const activeCandidates = allCandidates.filter((m) => !isGeminiModelCoolingDown(m));
+  const candidateModels =
+    activeCandidates.length > 0 ? activeCandidates : [allCandidates[allCandidates.length - 1]];
 
-  let usedModel = primaryModel;
+  let usedModel = candidateModels[0];
   let payload: {
     candidates?: Array<{
       content?: { parts?: Array<{ text?: string }> };
@@ -568,13 +595,19 @@ async function generateWithGeminiRest<T>({
 
   for (let i = 0; i < candidateModels.length; i += 1) {
     const candidate = candidateModels[i];
+    const hasNext = i + 1 < candidateModels.length;
     try {
       usedModel = candidate;
-      payload = await invokeGeminiModel(candidate);
+      payload = await invokeGeminiModel(candidate, hasNext);
       break;
     } catch (err) {
       lastError = err;
-      const hasNext = i + 1 < candidateModels.length;
+      const status = (err as { status?: number })?.status;
+      if (status === 429 || status === 404 || isRateLimitError(err)) {
+        markGeminiModelCooldown(candidate);
+      } else if (typeof status === "number" && status >= 500) {
+        markGeminiModelCooldown(candidate, 30_000);
+      }
       if (!hasNext || !shouldFallbackModel(err)) {
         throw err;
       }
@@ -772,7 +805,13 @@ export async function generateCorridorText({
           `Gemini Maps Grounding error (${res.status}): ${errText.slice(0, 300)}`,
           res.status,
         );
-        if ((res.status === 404 || res.status === 400) && i + 1 < candidateModels.length) {
+        if (
+          (res.status === 404 ||
+            res.status === 400 ||
+            res.status === 429 ||
+            res.status >= 500) &&
+          i + 1 < candidateModels.length
+        ) {
           continue;
         }
         throw lastErr;

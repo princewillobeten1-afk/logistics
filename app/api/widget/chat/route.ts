@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { processOmnichannelSupportTurn } from "@/lib/agents/autonomous";
 import { systemIdentityQuery } from "@/lib/db";
 import { checkDistributedTenantRateLimit } from "@/lib/distributed-guard";
@@ -172,6 +173,14 @@ export async function POST(req: NextRequest) {
       { status: out.forbidden ? 403 : 400, headers },
     );
   }
+
+  revalidatePath("/support");
+  revalidatePath("/orders");
+  revalidatePath("/shipments");
+  revalidatePath("/planning");
+  revalidatePath("/exceptions");
+  revalidatePath("/queue");
+  revalidatePath("/activity");
 
   return NextResponse.json(
     {

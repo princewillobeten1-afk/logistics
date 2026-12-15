@@ -18,7 +18,7 @@ from uuid import UUID
 from logistics.carriers.api import ApiCarrierAdapter
 from logistics.carriers.repo import CarrierRepo, QuoteRepo
 from logistics.domain.events import EventDraft
-from logistics.domain.models import StepResult
+from logistics.domain.models import StepResult, WorkRequest
 from logistics.domain.states import ShipmentState
 from logistics.handlers.base import PermanentFailure, StepContext, handler
 from logistics.handlers.source import load_from_shipment
@@ -177,6 +177,22 @@ async def book(ctx: StepContext) -> StepResult:
                 type="carrier.booked",
                 actor="carrier",
                 payload={**response, "replayed": outcome.replayed},
+            ),
+        ),
+        enqueue=(
+            WorkRequest(
+                kind="customer.notify",
+                shipment_id=shipment.id,
+                payload={
+                    "reason": "carrier_booked",
+                    "message": (
+                        f"Good news — your shipment {shipment.reference} has been booked with "
+                        f"{carrier.name} (ref {response.get('booking_ref') or 'pending'}). "
+                        "We'll update you as soon as it departs."
+                    ),
+                },
+                dedupe_key=f"notify:booked:{shipment.id}:{round_no}",
+                priority=40,
             ),
         ),
     )

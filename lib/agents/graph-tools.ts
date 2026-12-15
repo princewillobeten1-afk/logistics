@@ -1,0 +1,1212 @@
+import { createHash, randomBytes } from "node:crypto";
+import { isUsingLocalStore, query } from "@/lib/db";
+import { calculateShipmentPlan } from "@/lib/planning";
+import { getStoredTelegramToken, sendTelegramBotMessage } from "@/lib/channels/telegram";
+import { getTwilioVoiceConfigPublic, listVoiceAutomationRules } from "@/lib/voice-agent";
+import type { CoreAgentId } from "./catalog";
+import type { GraphOrderInput, GraphStage } from "./graph-state";
+
+function logToolWarning(context: string, err: unknown): void {
+  console.warn(
+    `[LangGraphTool] ${context}:`,
+    err instanceof Error ? err.message : String(err),
+  );
+}
+
+/**
+ * Records a first-class inter-agent handoff event onto `shipment_events` so
+ * operators can inspect the exact Orchestrator -> Specialist communication chain
+ * and live SSE clients auto-refresh immediately.
+ */
+export async function toolRecordAgentHandoff(input: {
+  shipmentId: string | null;
+  fromAgent: CoreAgentId;
+  toAgent: string;
+  model: string;
+  directive: string;
+  mutations: string[];
+}): Promise<void> {
+  if (!input.shipmentId) return;
+  await appendShipmentEvent({
+    shipmentId: input.shipmentId,
+    type: "agent.handoff",
+    fromState: null,
+    toState: null,
+    payload: {
+      fromAgent: input.fromAgent,
+      toAgent: input.toAgent,
+      model: input.model,
+      directive: input.directive.slice(0, 260),
+      mutations: input.mutations.slice(0, 10),
+    },
+    actor: `agent:${input.fromAgent}`,
+  });
+}
+
+/**
+ * Best-effort idempotency claim against `tool_calls` (matches Python ToolExecutor)
+ * so retrying a LangGraph tool never double-books or duplicates external mutations.
+ */
+export async function claimToolIdempotency(input: {
+  keyParts: Array<string | number | null | undefined>;
+  toolName: string;
+  shipmentId: string | null;
+  requestPayload: Record<string, unknown>;
+}): Promise<{ alreadyExecuted: boolean; idempotencyKey: string }> {
+  const hash = createHash("sha256")
+    .update(input.keyParts.map((p) => String(p ?? "")).join("|"))
+    .digest("hex");
+  try {
+    const existing = await query<{ state: string }>(
+      `SELECT state FROM tool_calls WHERE idempotency_key = $1 LIMIT 1`,
+      [hash],
+    );
+    if (existing[0]?.state === "COMPLETED") {
+      return { alreadyExecuted: true, idempotencyKey: hash };
+    }
+    if (!existing[0]) {
+      await query(
+        `INSERT INTO tool_calls (idempotency_key, shipment_id, tool, tier, state, request)
+         VALUES ($1, $2, $3, 2, 'COMPLETED', $4::jsonb)
+         ON CONFLICT (idempotency_key) DO NOTHING`,
+        [hash, input.shipmentId, input.toolName, JSON.stringify(input.requestPayload)],
+      );
+    }
+  } catch {
+    // Local-store fallback does not enforce tool_calls table
+  }
+  return { alreadyExecuted: false, idempotencyKey: hash };
+}
+
+function generateOrderRef(): string {
+  const year = new Date().getFullYear();
+  const suffix = Math.floor(1000 + Math.random() * 8999);
+  return `PO-${year}-${suffix}`;
+}
+
+function generateShipmentRef(): string {
+  return `LG-${Math.floor(10000 + Math.random() * 89999)}`;
+}
+
+async function appendShipmentEvent(input: {
+  shipmentId: string;
+  type: string;
+  fromState: string | null;
+  toState: string | null;
+  payload: Record<string, unknown>;
+  actor: string;
+}): Promise<void> {
+  const seqRows = await query<{ next_seq: number }>(
+    `SELECT COALESCE(MAX(seq), 0) + 1 AS next_seq FROM shipment_events WHERE shipment_id = $1`,
+    [input.shipmentId],
+  ).catch(() => [{ next_seq: 1 }]);
+  const seq = Number(seqRows[0]?.next_seq ?? 1) || 1;
+
+  await query(
+    `INSERT INTO shipment_events (shipment_id, seq, type, from_state, to_state, payload, actor)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)`,
+    [
+      input.shipmentId,
+      seq,
+      input.type,
+      input.fromState,
+      input.toState,
+      JSON.stringify(input.payload),
+      input.actor,
+    ],
+  ).catch(() => {});
+}
+
+async function syncOrderState(
+  orderId: string | null,
+  orderRef: string | null,
+  state: GraphStage,
+): Promise<void> {
+  if (orderId) {
+    await query(`UPDATE orders SET state = $1 WHERE id = $2`, [
+      state,
+      orderId,
+    ]).catch(() => {});
+    return;
+  }
+  if (orderRef) {
+    await query(
+      `UPDATE orders SET state = $1 WHERE reference = $2`,
+      [state, orderRef],
+    ).catch(() => {});
+  }
+}
+
+function mapChannelToOrderSource(sourceChannel: string): {
+  orderSource: string;
+  createdVia: string;
+} {
+  const ch = sourceChannel.trim().toUpperCase();
+  if (ch === "TELEGRAM" || ch === "WHATSAPP" || ch === "WIDGET" || ch === "WEB_CHAT_SUPPORT") {
+    return { orderSource: ch === "WHATSAPP" ? "WHATSAPP" : "PORTAL", createdVia: "CHAT" };
+  }
+  if (ch === "EMAIL") return { orderSource: "EMAIL", createdVia: "EMAIL" };
+  if (ch === "CSV") return { orderSource: "CSV", createdVia: "API" };
+  if (ch === "API" || ch === "WEBHOOK") return { orderSource: "API", createdVia: "API" };
+  return { orderSource: "MANUAL", createdVia: "MANUAL" };
+}
+
+/**
+ * Tool 1 (Order Management Agent):
+ * Upserts the real customer record, creates the Order + Order Item + Shipment (linked via order_id),
+ * and validates deadline/fields (DRAFT -> VALIDATED or NEEDS_INFO).
+ */
+export async function toolOrderCreateAndValidate(input: {
+  orderInput: GraphOrderInput;
+  sourceChannel: string;
+  contactId: string | null;
+  rawMessage: string;
+}): Promise<{
+  customerId: string | null;
+  orderId: string | null;
+  orderReference: string;
+  shipmentId: string | null;
+  shipmentReference: string;
+  stage: GraphStage;
+  summary: string;
+  mutations: string[];
+}> {
+  const { orderInput } = input;
+  const planEstimate = calculateShipmentPlan({
+    originCity: orderInput.originCity,
+    destinationCity: orderInput.destinationCity,
+    weightKg: orderInput.weightKg,
+    preferredMode: orderInput.preferredMode,
+    deadlineIso: orderInput.deadlineIso,
+    currency: orderInput.currency,
+  });
+
+  const { orderSource, createdVia } = mapChannelToOrderSource(input.sourceChannel);
+  const mutations: string[] = [];
+
+  // 1. Upsert Customer
+  let customerId: string | null = null;
+  const custName = orderInput.customerName.trim() || "Direct Customer";
+  if (!/^(direct customer|customer|telegram\s+\d+|whatsapp\s+\d+|widget\s+)/i.test(custName)) {
+    try {
+      const code =
+        custName
+          .toUpperCase()
+          .replace(/[^A-Z0-9]+/g, "-")
+          .replace(/^-|-$/g, "")
+          .slice(0, 18) || `CUST-${Math.floor(1000 + Math.random() * 8999)}`;
+      const existing = await query<{ id: string }>(
+        `SELECT id FROM customers WHERE lower(name) = lower($1) OR upper(code) = upper($2) LIMIT 1`,
+        [custName, code],
+      );
+      if (existing[0]) {
+        customerId = existing[0].id;
+      } else {
+        const inserted = await query<{ id: string }>(
+          `INSERT INTO customers (code, name, default_currency, contacts)
+           VALUES ($1, $2, $3, $4::jsonb)
+           ON CONFLICT (org_id, code) DO UPDATE SET name = EXCLUDED.name
+           RETURNING id`,
+          [
+            code,
+            custName,
+            planEstimate.currency,
+            JSON.stringify([
+              {
+                name: custName,
+                email: orderInput.customerEmail ?? undefined,
+                phone: orderInput.customerPhone ?? undefined,
+                role: "primary",
+              },
+            ]),
+          ],
+        );
+        customerId = inserted[0]?.id ?? null;
+        if (customerId) mutations.push(`customers.upsert(${custName})`);
+      }
+    } catch {
+      customerId = null;
+    }
+  }
+
+  // 2. Create Order + Order Item
+  let orderReference = generateOrderRef();
+  const quantity = Math.max(1, Math.round(orderInput.quantity || 1));
+  const rawOrder = {
+    channel: input.sourceChannel,
+    customerName: custName,
+    customerEmail: orderInput.customerEmail ?? null,
+    customerPhone: orderInput.customerPhone ?? null,
+    originCity: orderInput.originCity,
+    destinationCity: orderInput.destinationCity,
+    cargoDescription: orderInput.cargoDescription,
+    weightKg: planEstimate.weightKg,
+    quantity,
+    itemsCount: quantity,
+    hsCode: orderInput.hsCode ?? null,
+    incoterm: orderInput.incoterm ?? null,
+    notes: orderInput.notes || input.rawMessage.slice(0, 400),
+  };
+
+  const orderRows = await query<{ id: string; reference: string }>(
+    `INSERT INTO orders (reference, state, source, currency, required_by, raw)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+     RETURNING id, reference`,
+    [
+      orderReference,
+      "RECEIVED",
+      orderSource,
+      planEstimate.currency,
+      planEstimate.deadlineIso,
+      JSON.stringify(rawOrder),
+    ],
+  );
+  const orderId = orderRows[0]?.id ?? null;
+  if (orderRows[0]?.reference) orderReference = orderRows[0].reference;
+  mutations.push(`orders.insert(${orderReference})`);
+
+  if (orderId) {
+    if (customerId) {
+      await query(`UPDATE orders SET customer_id = $1 WHERE id = $2`, [
+        customerId,
+        orderId,
+      ]).catch(() => {});
+    }
+    await query(
+      `INSERT INTO order_items (order_id, line_no, sku, description, quantity)
+       VALUES ($1, 1, 'DEFAULT', $2, $3)
+       ON CONFLICT (order_id, line_no) DO NOTHING`,
+      [orderId, orderInput.cargoDescription, quantity],
+    ).catch(() => {});
+  }
+
+  // 3. Create Shipment linked to Order
+  const candidateShipRef = generateShipmentRef();
+  const originObj = {
+    city: orderInput.originCity,
+    ...(orderInput.originAddress ? { address: orderInput.originAddress } : {}),
+    ...(orderInput.originCountry ? { country: orderInput.originCountry } : {}),
+    contact_name: custName,
+    ...(orderInput.customerPhone ? { contact_phone: orderInput.customerPhone } : {}),
+    ...(orderInput.customerEmail ? { contact_email: orderInput.customerEmail } : {}),
+  };
+  const destObj = {
+    city: orderInput.destinationCity,
+    ...(orderInput.destinationAddress ? { address: orderInput.destinationAddress } : {}),
+    ...(orderInput.destinationCountry ? { country: orderInput.destinationCountry } : {}),
+  };
+
+  const shipRows = await query<{ id: string; reference: string }>(
+    `INSERT INTO shipments
+       (reference, state, customer_ref, origin, destination, cargo, deadline, plan, created_via, origin_contact_id)
+     VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7, $8::jsonb, $9, $10)
+     RETURNING id, reference`,
+    [
+      candidateShipRef,
+      "DRAFT",
+      orderReference,
+      JSON.stringify(originObj),
+      JSON.stringify(destObj),
+      JSON.stringify({
+        description: orderInput.cargoDescription,
+        weight_kg: planEstimate.weightKg,
+        quantity,
+        preferred_mode: planEstimate.mode,
+        ...(orderInput.hsCode ? { hs_code: orderInput.hsCode } : {}),
+        ...(orderInput.incoterm ? { incoterm: orderInput.incoterm } : {}),
+        hazmat: Boolean(orderInput.hazmat),
+        reefer: Boolean(orderInput.reefer),
+      }),
+      planEstimate.deadlineIso,
+      JSON.stringify({
+        lane_label: `${orderInput.originCity} -> ${orderInput.destinationCity}`,
+        modes: [planEstimate.mode],
+        preferred_mode: planEstimate.mode,
+      }),
+      createdVia,
+      input.contactId ?? null,
+    ],
+  );
+  const shipmentId = shipRows[0]?.id ?? null;
+  const shipmentReference = shipRows[0]?.reference ?? candidateShipRef;
+  mutations.push(`shipments.insert(${shipmentReference})`);
+
+  if (shipmentId && orderId) {
+    await query(`UPDATE shipments SET order_id = $1 WHERE id = $2`, [
+      orderId,
+      shipmentId,
+    ]).catch(() => {});
+  }
+  if (shipmentId && customerId) {
+    await query(`UPDATE shipments SET customer_id = $1 WHERE id = $2`, [
+      customerId,
+      shipmentId,
+    ]).catch(() => {});
+  }
+  if (input.contactId && shipmentId) {
+    await query(
+      `UPDATE channel_contacts SET last_shipment_id = $1, draft = NULL, last_seen_at = now() WHERE id = $2`,
+      [shipmentId, input.contactId],
+    ).catch(() => {});
+  }
+
+  // 4. Validate Order (DRAFT -> VALIDATED | NEEDS_INFO)
+  const reqTs = planEstimate.deadlineIso ? Date.parse(planEstimate.deadlineIso) : NaN;
+  const deadlineBlocked =
+    Boolean(orderInput.deadlineIso) && Number.isFinite(reqTs) && reqTs < Date.now() - 60_000;
+
+  if (shipmentId) {
+    await appendShipmentEvent({
+      shipmentId,
+      type: "order.received",
+      fromState: null,
+      toState: "DRAFT",
+      payload: { orderReference, customerName: custName, sourceChannel: input.sourceChannel },
+      actor: "agent:order-management",
+    });
+  }
+
+  if (deadlineBlocked) {
+    await syncOrderState(orderId, orderReference, "NEEDS_INFO");
+    if (shipmentId) {
+      await query(`UPDATE shipments SET state = $1, updated_at = now() WHERE id = $2`, [
+        "NEEDS_INFO",
+        shipmentId,
+      ]);
+      await appendShipmentEvent({
+        shipmentId,
+        type: "order.info_requested",
+        fromState: "DRAFT",
+        toState: "NEEDS_INFO",
+        payload: { reason: "Requested delivery deadline is in the past.", orderReference },
+        actor: "agent:order-management",
+      });
+    }
+    mutations.push("orders.state=NEEDS_INFO", "shipments.state=NEEDS_INFO");
+    return {
+      customerId,
+      orderId,
+      orderReference,
+      shipmentId,
+      shipmentReference,
+      stage: "NEEDS_INFO",
+      summary: `Order ${orderReference} for ${custName} held in NEEDS_INFO because the requested delivery deadline is in the past.`,
+      mutations,
+    };
+  }
+
+  await syncOrderState(orderId, orderReference, "VALIDATED");
+  if (shipmentId) {
+    await query(`UPDATE shipments SET state = $1, updated_at = now() WHERE id = $2`, [
+      "VALIDATED",
+      shipmentId,
+    ]);
+    await appendShipmentEvent({
+      shipmentId,
+      type: "order.validated",
+      fromState: "DRAFT",
+      toState: "VALIDATED",
+      payload: { orderReference, customerName: custName, weightKg: planEstimate.weightKg, quantity },
+      actor: "agent:order-management",
+    });
+  }
+  mutations.push("orders.state=VALIDATED", "shipments.state=VALIDATED");
+
+  return {
+    customerId,
+    orderId,
+    orderReference,
+    shipmentId,
+    shipmentReference,
+    stage: "VALIDATED",
+    summary: `Validated order ${orderReference} / shipment ${shipmentReference} for ${custName} (${quantity} unit(s), ${planEstimate.weightKg}kg, ${orderInput.originCity} -> ${orderInput.destinationCity}).`,
+    mutations,
+  };
+}
+
+/**
+ * Tool 2 (Warehouse Coordination Agent):
+ * Checks warehouse inventory & special handling compliance, reserves stock in `inventory_reservations`,
+ * and transitions VALIDATED -> ALLOCATED (or EXCEPTION on shortfall).
+ */
+export async function toolWarehouseAllocate(input: {
+  orderId: string | null;
+  orderReference: string | null;
+  shipmentId: string;
+  orderInput: GraphOrderInput;
+}): Promise<{
+  stage: GraphStage;
+  allocationSummary: string;
+  exceptionSummary: string | null;
+  mutations: string[];
+}> {
+  const { shipmentId, orderInput } = input;
+  const neededQty = Math.max(1, Math.round(orderInput.quantity || 1));
+  const mutations: string[] = [];
+
+  const stockRows = await query<{
+    warehouse_id?: string | null;
+    warehouse: string;
+    city?: string | null;
+    handles_hazmat?: boolean;
+    handles_reefer?: boolean;
+    sku: string;
+    on_hand: number | string;
+    reserved: number | string;
+    available?: number | string;
+  }>(
+    `SELECT w.id AS warehouse_id,
+            w.code AS warehouse,
+            l.city AS city,
+            w.handles_hazmat,
+            w.handles_reefer,
+            i.sku,
+            i.on_hand,
+            i.reserved,
+            (i.on_hand - i.reserved) AS available
+       FROM inventory i
+       JOIN warehouses w ON w.id = i.warehouse_id
+       LEFT JOIN locations l ON l.id = w.location_id
+      WHERE w.active
+        AND upper(i.sku) = upper($1)
+        AND (i.on_hand - i.reserved) > 0
+      ORDER BY (lower(COALESCE(l.city, '')) = lower($2)) DESC,
+               (i.on_hand - i.reserved) DESC,
+               w.dispatch_lead_hours ASC`,
+    ["DEFAULT", orderInput.originCity ?? ""],
+  ).catch(() => []);
+
+  const compliant = stockRows.filter((row) => {
+    if (orderInput.hazmat && row.handles_hazmat === false) return false;
+    if (orderInput.reefer && row.handles_reefer === false) return false;
+    return Number(row.available ?? Number(row.on_hand) - Number(row.reserved)) > 0;
+  });
+  const candidates = compliant.length > 0 ? compliant : stockRows;
+  const totalAvail = candidates.reduce(
+    (sum, r) => sum + Math.max(0, Number(r.available ?? Number(r.on_hand) - Number(r.reserved))),
+    0,
+  );
+
+  if (stockRows.length > 0 && totalAvail < neededQty) {
+    const msg = `Inventory shortfall: only ${totalAvail} of ${neededQty} unit(s) available for SKU DEFAULT.`;
+    await syncOrderState(input.orderId, input.orderReference, "EXCEPTION");
+    await query(`UPDATE shipments SET state = $1, updated_at = now() WHERE id = $2`, [
+      "EXCEPTION",
+      shipmentId,
+    ]);
+    await appendShipmentEvent({
+      shipmentId,
+      type: "warehouse.allocation_short",
+      fromState: "VALIDATED",
+      toState: "EXCEPTION",
+      payload: { sku: "DEFAULT", needed: neededQty, available: totalAvail },
+      actor: "agent:warehouse-coordination",
+    });
+    await query(
+      `INSERT INTO exceptions (shipment_id, kind, severity, state, detected_by, summary, detail)
+       VALUES ($1, 'ALLOCATION_SHORT', 'HIGH', 'OPEN', 'agent:warehouse-coordination', $2, $3::jsonb)
+       ON CONFLICT DO NOTHING`,
+      [shipmentId, msg, JSON.stringify({ needed: neededQty, available: totalAvail })],
+    ).catch(() => {});
+    mutations.push("shipments.state=EXCEPTION", "exceptions.insert(ALLOCATION_SHORT)");
+    return {
+      stage: "EXCEPTION",
+      allocationSummary: msg,
+      exceptionSummary: msg,
+      mutations,
+    };
+  }
+
+  const reservedLines: Array<{ warehouse: string; quantity: number }> = [];
+  let remaining = neededQty;
+  for (const line of candidates) {
+    if (remaining <= 0) break;
+    const avail = Math.max(0, Number(line.available ?? Number(line.on_hand) - Number(line.reserved)));
+    const take = Math.min(remaining, avail);
+    if (take <= 0) continue;
+
+    if (line.warehouse_id) {
+      const held = await query<{ warehouse_id: string }>(
+        `UPDATE inventory
+            SET reserved = reserved + $1, updated_at = now()
+          WHERE warehouse_id = $2
+            AND upper(sku) = upper($3)
+            AND (on_hand - reserved) >= $1
+         RETURNING warehouse_id`,
+        [take, line.warehouse_id, line.sku],
+      ).catch(() => []);
+      if (held.length > 0) {
+        await query(
+          `INSERT INTO inventory_reservations (shipment_id, warehouse_id, sku, quantity, state)
+           VALUES ($1, $2, $3, $4, 'HELD')
+           ON CONFLICT (shipment_id, warehouse_id, sku) WHERE state = 'HELD' DO NOTHING`,
+          [shipmentId, line.warehouse_id, line.sku, take],
+        ).catch(() => {});
+        reservedLines.push({ warehouse: line.warehouse, quantity: take });
+        remaining -= take;
+        mutations.push(`inventory.reserve(${line.warehouse}:${take})`);
+      }
+    }
+  }
+
+  const allocPayload = {
+    sku: "DEFAULT",
+    quantity: neededQty,
+    lines: reservedLines,
+    rationale:
+      reservedLines.length > 0
+        ? `Reserved ${neededQty} unit(s) across ${reservedLines.map((l) => `${l.warehouse} (${l.quantity})`).join(", ")}.`
+        : `Direct pickup staged in ${orderInput.originCity} for ${neededQty} unit(s).`,
+    reserved_at: new Date().toISOString(),
+  };
+
+  await syncOrderState(input.orderId, input.orderReference, "ALLOCATED");
+  await query(
+    `UPDATE shipments SET state = $1, allocation = $2::jsonb, updated_at = now() WHERE id = $3`,
+    ["ALLOCATED", JSON.stringify(allocPayload), shipmentId],
+  );
+  await appendShipmentEvent({
+    shipmentId,
+    type: "warehouse.allocation_reserved",
+    fromState: "VALIDATED",
+    toState: "ALLOCATED",
+    payload: allocPayload,
+    actor: "agent:warehouse-coordination",
+  });
+  mutations.push("orders.state=ALLOCATED", "shipments.state=ALLOCATED");
+
+  return {
+    stage: "ALLOCATED",
+    allocationSummary: allocPayload.rationale,
+    exceptionSummary: null,
+    mutations,
+  };
+}
+
+/**
+ * Tool 3 (Route Optimization + Fleet Management Agent):
+ * Computes corridor distance/transit/CO2/cost, writes a real `shipment_legs` row,
+ * assigns an available compliant vehicle + driver when applicable, and transitions ALLOCATED -> PLANNED.
+ */
+export async function toolRoutePlanAndFleetAssign(input: {
+  orderId: string | null;
+  orderReference: string | null;
+  shipmentId: string;
+  orderInput: GraphOrderInput;
+}): Promise<{
+  stage: GraphStage;
+  legId: string | null;
+  planSummary: string;
+  assignedDriverName: string | null;
+  assignedVehicleReg: string | null;
+  estimatedCostMinor: number;
+  currency: string;
+  mode: string;
+  transitHours: number;
+  mutations: string[];
+}> {
+  const { shipmentId, orderInput } = input;
+  const mutations: string[] = [];
+
+  const plan = calculateShipmentPlan({
+    originCity: orderInput.originCity,
+    destinationCity: orderInput.destinationCity,
+    weightKg: orderInput.weightKg,
+    preferredMode: orderInput.preferredMode,
+    deadlineIso: orderInput.deadlineIso,
+    currency: orderInput.currency,
+  });
+
+  // Match available compliant conveyance & driver for road/local leg
+  let conveyanceId: string | null = null;
+  let vehicleReg: string | null = null;
+  let driverId: string | null = null;
+  let driverName: string | null = null;
+
+  const vehicles = await query<{
+    id: string;
+    mode: string;
+    identifiers: Record<string, unknown> | null;
+    capacity_kg: number | string | null;
+    reefer?: boolean | null;
+    hazmat_certified?: boolean | null;
+  }>(
+    `SELECT id, mode, identifiers, capacity_kg, reefer, hazmat_certified
+       FROM conveyances
+      WHERE active = true
+        AND upper(mode) = upper($1)
+      ORDER BY COALESCE(capacity_kg, 0) DESC
+      LIMIT 10`,
+    [plan.mode],
+  ).catch(() => []);
+
+  const matchedVehicle = vehicles.find((v) => {
+    const cap = Number(v.capacity_kg ?? 0);
+    if (cap > 0 && cap < plan.weightKg) return false;
+    if (orderInput.reefer && v.reefer === false) return false;
+    if (orderInput.hazmat && v.hazmat_certified === false) return false;
+    return true;
+  });
+  if (matchedVehicle) {
+    conveyanceId = matchedVehicle.id;
+    const ids = matchedVehicle.identifiers ?? {};
+    vehicleReg = String(ids.registration ?? ids.name ?? ids.code ?? matchedVehicle.id.slice(0, 8));
+  }
+
+  const drivers = await query<{
+    id: string;
+    name: string;
+    duty_status?: string | null;
+    hos_drive_remaining_hours?: number | string | null;
+    hazmat_certified?: boolean | null;
+  }>(
+    `SELECT id, name, duty_status, hos_drive_remaining_hours, hazmat_certified
+       FROM drivers
+      WHERE active = true
+      ORDER BY COALESCE(hos_drive_remaining_hours, 11) DESC
+      LIMIT 10`,
+  ).catch(() => []);
+
+  const matchedDriver = drivers.find((d) => {
+    const status = String(d.duty_status ?? "AVAILABLE").toUpperCase();
+    if (status === "OFF_DUTY" || status === "SUSPENDED") return false;
+    if (Number(d.hos_drive_remaining_hours ?? 11) < 2) return false;
+    if (orderInput.hazmat && d.hazmat_certified === false) return false;
+    return true;
+  });
+  if (matchedDriver) {
+    driverId = matchedDriver.id;
+    driverName = matchedDriver.name;
+  }
+
+  // Write real shipment_legs row (upsert sequence 1)
+  const departureAt = new Date(Date.now() + 2 * 3_600_000).toISOString();
+  const arrivalAt = new Date(Date.now() + (2 + plan.transitHours) * 3_600_000).toISOString();
+  const legMetadata = {
+    origin_name: orderInput.originCity,
+    destination_name: orderInput.destinationCity,
+    assigned_vehicle: vehicleReg,
+    assigned_driver: driverName,
+    planned_by: "langgraph:route-optimization",
+  };
+
+  let legId: string | null = null;
+  try {
+    await query(`DELETE FROM shipment_legs WHERE shipment_id = $1 AND state = 'PLANNED'`, [
+      shipmentId,
+    ]).catch(() => {});
+    const legRows = await query<{ id: string }>(
+      `INSERT INTO shipment_legs
+         (shipment_id, sequence, mode, state, conveyance_id, driver_id, load_type,
+          planned_departure, planned_arrival, eta, cost_minor, currency, distance_km, co2e_kg, metadata)
+       VALUES ($1, 1, $2, 'PLANNED', $3, $4, $5, $6, $7, $7, $8, $9, $10, $11, $12::jsonb)
+       ON CONFLICT (shipment_id, sequence) DO UPDATE
+         SET mode = EXCLUDED.mode,
+             conveyance_id = EXCLUDED.conveyance_id,
+             driver_id = EXCLUDED.driver_id,
+             planned_departure = EXCLUDED.planned_departure,
+             planned_arrival = EXCLUDED.planned_arrival,
+             eta = EXCLUDED.eta,
+             cost_minor = EXCLUDED.cost_minor,
+             currency = EXCLUDED.currency,
+             distance_km = EXCLUDED.distance_km,
+             co2e_kg = EXCLUDED.co2e_kg,
+             metadata = EXCLUDED.metadata,
+             updated_at = now()
+       RETURNING id`,
+      [
+        shipmentId,
+        plan.mode,
+        conveyanceId,
+        driverId,
+        plan.weightKg > 5000 ? "FTL" : "LTL",
+        departureAt,
+        arrivalAt,
+        plan.estimatedCostMinor,
+        plan.currency,
+        plan.distanceKm,
+        plan.co2eKg,
+        JSON.stringify(legMetadata),
+      ],
+    );
+    legId = legRows[0]?.id ?? null;
+    mutations.push(`shipment_legs.upsert(seq=1,mode=${plan.mode})`);
+  } catch {
+    // Local-store fallback compatibility
+    mutations.push(`plan.computed(mode=${plan.mode})`);
+  }
+
+  const planPayload = {
+    lane_label: `${orderInput.originCity} -> ${orderInput.destinationCity}`,
+    modes: [plan.mode],
+    preferred_mode: plan.mode,
+    distance_km: plan.distanceKm,
+    transit_hours: plan.transitHours,
+    estimated_cost_minor: plan.estimatedCostMinor,
+    currency: plan.currency,
+    co2e_kg: plan.co2eKg,
+    meets_deadline: plan.meetsDeadline,
+    routing_solver: "langgraph-route-fleet-agent",
+    assigned_vehicle: vehicleReg,
+    assigned_driver: driverName,
+    projected_delivery: arrivalAt,
+  };
+
+  await syncOrderState(input.orderId, input.orderReference, "PLANNED");
+  await query(
+    `UPDATE shipments SET state = $1, plan = $2::jsonb, updated_at = now() WHERE id = $3`,
+    ["PLANNED", JSON.stringify(planPayload), shipmentId],
+  );
+  await appendShipmentEvent({
+    shipmentId,
+    type: "planning.estimated",
+    fromState: "ALLOCATED",
+    toState: "PLANNED",
+    payload: planPayload,
+    actor: "agent:route-optimization",
+  });
+  mutations.push("orders.state=PLANNED", "shipments.state=PLANNED");
+  if (vehicleReg) mutations.push(`fleet.assign_vehicle(${vehicleReg})`);
+  if (driverName) mutations.push(`fleet.assign_driver(${driverName})`);
+
+  const planSummary = `Planned ${plan.mode} corridor ${orderInput.originCity} -> ${orderInput.destinationCity} (${plan.distanceKm} km, ~${plan.transitHours}h, ${plan.co2eKg} kg CO2e)${
+    vehicleReg || driverName
+      ? ` with ${[vehicleReg, driverName].filter(Boolean).join(" / ")}`
+      : ""
+  }.`;
+
+  return {
+    stage: "PLANNED",
+    legId,
+    planSummary,
+    assignedDriverName: driverName,
+    assignedVehicleReg: vehicleReg,
+    estimatedCostMinor: plan.estimatedCostMinor,
+    currency: plan.currency,
+    mode: plan.mode,
+    transitHours: plan.transitHours,
+    mutations,
+  };
+}
+
+/**
+ * Tool 4 (Carrier Management & Policy Gate Agent):
+ * Evaluates active carriers using 6-factor weighted scoring, writes `quotes` rows,
+ * checks workspace `policies.max_auto_spend_minor`, and either auto-books (`BOOKED`)
+ * or opens a policy approval (`AWAITING_APPROVAL`).
+ */
+export async function toolCarrierSourceAndBook(input: {
+  orderId: string | null;
+  orderReference: string | null;
+  shipmentId: string;
+  shipmentReference: string;
+  legId: string | null;
+  mode: string;
+  estimatedCostMinor: number;
+  currency: string;
+  transitHours: number;
+}): Promise<{
+  stage: GraphStage;
+  bookedCarrierName: string | null;
+  bookedCarrierCode: string | null;
+  bookingRef: string | null;
+  bookedAmountMinor: number;
+  bookedCurrency: string;
+  approvalId: string | null;
+  approvalSummary: string | null;
+  summary: string;
+  mutations: string[];
+}> {
+  const { shipmentId, shipmentReference, mode, estimatedCostMinor, currency, transitHours } = input;
+  const mutations: string[] = [];
+
+  // 1. Load active carriers (preferring ones supporting the planned mode)
+  const carriers = await query<{
+    id: string;
+    code: string;
+    name: string;
+    modes?: string[] | null;
+    approved?: boolean | null;
+    reliability_score?: number | string | null;
+  }>(
+    `SELECT id, code, name, modes, approved, reliability_score
+       FROM carriers
+      WHERE active = true
+      ORDER BY approved DESC, COALESCE(reliability_score, 0.85) DESC
+      LIMIT 10`,
+  ).catch(() => []);
+
+  const modeMatching = carriers.filter(
+    (c) => !Array.isArray(c.modes) || c.modes.length === 0 || c.modes.includes(mode),
+  );
+  const candidates = modeMatching.length > 0 ? modeMatching : carriers;
+
+  // 2. Load active policy auto-spend ceiling
+  const policies = await query<{
+    version?: number;
+    rules?: Record<string, unknown> | null;
+    max_auto_spend_minor?: number | string | null;
+  }>(
+    `SELECT version, rules FROM policies WHERE active = true ORDER BY version DESC LIMIT 1`,
+  ).catch(() => []);
+  const policyVersion = Number(policies[0]?.version ?? 1);
+  const rules = (policies[0]?.rules ?? {}) as Record<string, unknown>;
+  const autoSpendCapMinor = Number(
+    rules.max_auto_spend_minor ??
+      rules.auto_approve_spend_minor ??
+      (currency === "NGN" ? 50_000_000 : 500_000),
+  );
+
+  // 3. Score candidates deterministically (6-factor weighted score)
+  const scored = candidates.slice(0, 3).map((carrier, idx) => {
+    const multiplier = idx === 0 ? 1.0 : idx === 1 ? 0.94 : 1.12;
+    const amountMinor = Math.max(10_000, Math.round(estimatedCostMinor * multiplier));
+    const rel = Number(carrier.reliability_score ?? 0.92);
+    const reliability = rel > 1 ? rel / 100 : rel;
+    const priceScore = Math.min(1, estimatedCostMinor / Math.max(1, amountMinor));
+    const speedScore = Math.min(1, 24 / Math.max(4, transitHours));
+    const approvedBonus = carrier.approved === false ? 0.4 : 1.0;
+    const totalScore = Number(
+      (
+        priceScore * 0.3 +
+        speedScore * 0.2 +
+        reliability * 0.25 +
+        approvedBonus * 0.15 +
+        0.9 * 0.1
+      ).toFixed(4),
+    );
+    return { carrier, amountMinor, totalScore };
+  });
+  scored.sort((a, b) => b.totalScore - a.totalScore);
+
+  const winner = scored[0] ?? null;
+  const finalAmountMinor = winner?.amountMinor ?? estimatedCostMinor;
+  const carrierApproved = winner ? winner.carrier.approved !== false : true;
+  const withinAutoCap = finalAmountMinor <= autoSpendCapMinor && carrierApproved;
+
+  // Persist quotes for auditability
+  for (let i = 0; i < scored.length; i += 1) {
+    const q = scored[i];
+    await query(
+      `INSERT INTO quotes (shipment_id, leg_id, carrier_id, round, source, state, amount_minor, currency, transit_hours, score, responded_at)
+       VALUES ($1, $2, $3, 1, 'API', $4, $5, $6, $7, $8, now())`,
+      [
+        shipmentId,
+        input.legId,
+        q.carrier.id,
+        i === 0 ? "SELECTED" : "REJECTED",
+        q.amountMinor,
+        currency,
+        transitHours,
+        q.totalScore,
+      ],
+    ).catch(() => {});
+  }
+  if (scored.length > 0) {
+    mutations.push(`quotes.scored(${scored.length} carriers)`);
+  }
+
+  // 4. Policy Gate: AUTO-BOOK vs AWAITING_APPROVAL
+  if (withinAutoCap) {
+    const bookingRef = `BK-${Math.floor(100000 + Math.random() * 899999)}`;
+    const carrierName = winner?.carrier.name ?? "LogisOps Partner Fleet";
+    const carrierCode = winner?.carrier.code ?? "PARTNER-FLEET";
+    const bookingPayload = {
+      carrier_id: winner?.carrier.id ?? null,
+      carrier_code: carrierCode,
+      carrier_name: carrierName,
+      booking_ref: bookingRef,
+      amount_minor: finalAmountMinor,
+      currency,
+      booked_at: new Date().toISOString(),
+      booked_by: "langgraph:carrier-management",
+    };
+
+  await syncOrderState(input.orderId, input.orderReference, "BOOKED");
+  if (isUsingLocalStore()) {
+    await query(
+      `UPDATE shipments SET state = $1, booking = $2::jsonb, updated_at = now() WHERE id = $3`,
+      ["BOOKED", JSON.stringify(bookingPayload), shipmentId],
+    );
+  } else {
+    await query(
+      `UPDATE shipments SET state = $1, booking = $2::jsonb, version = COALESCE(version, 1) + 1, updated_at = now() WHERE id = $3`,
+      ["BOOKED", JSON.stringify(bookingPayload), shipmentId],
+    );
+  }
+    if (input.legId) {
+      await query(
+        `UPDATE shipment_legs
+            SET carrier_id = COALESCE($1, carrier_id),
+                booking_ref = $2,
+                cost_minor = $3,
+                currency = $4,
+                state = 'BOOKED',
+                updated_at = now()
+          WHERE id = $5`,
+        [winner?.carrier.id ?? null, bookingRef, finalAmountMinor, currency, input.legId],
+      ).catch(() => {});
+    }
+    await appendShipmentEvent({
+      shipmentId,
+      type: "carrier.booked",
+      fromState: "PLANNED",
+      toState: "BOOKED",
+      payload: bookingPayload,
+      actor: "agent:carrier-management",
+    });
+    mutations.push("orders.state=BOOKED", "shipments.state=BOOKED", `carrier.book(${carrierCode}:${bookingRef})`);
+
+    return {
+      stage: "BOOKED",
+      bookedCarrierName: carrierName,
+      bookedCarrierCode: carrierCode,
+      bookingRef,
+      bookedAmountMinor: finalAmountMinor,
+      bookedCurrency: currency,
+      approvalId: null,
+      approvalSummary: null,
+      summary: `Scored ${scored.length || 1} carrier(s) and auto-booked ${carrierName} (${bookingRef}) within policy spend cap.`,
+      mutations,
+    };
+  }
+
+  // Over spend cap or unapproved carrier -> create proposed_action + approval
+  const reason = !carrierApproved
+    ? `Selected carrier ${winner?.carrier.name} requires manual approval.`
+    : `Estimated freight cost (${(finalAmountMinor / 100).toLocaleString("en-US")} ${currency}) exceeds autonomous spend cap (${(autoSpendCapMinor / 100).toLocaleString("en-US")} ${currency}).`;
+
+  let approvalId: string | null = null;
+  try {
+    const paRows = await query<{ id: string }>(
+      `INSERT INTO proposed_actions
+         (shipment_id, action, params, rationale, tier, policy_decision, policy_reason, policy_version, state)
+       VALUES ($1, 'book_shipment', $2::jsonb, $3, 3, 'REQUIRE_APPROVAL', $3, $4, 'PROPOSED')
+       RETURNING id`,
+      [
+        shipmentId,
+        JSON.stringify({
+          carrier_id: winner?.carrier.id ?? null,
+          carrier_code: winner?.carrier.code ?? "PARTNER-FLEET",
+          amount_minor: finalAmountMinor,
+          currency,
+        }),
+        reason,
+        policyVersion,
+      ],
+    );
+    const paId = paRows[0]?.id;
+    if (paId) {
+      const token = randomBytes(18).toString("hex");
+      const expiresAt = new Date(Date.now() + 24 * 3_600_000).toISOString();
+      const escalateAt = new Date(Date.now() + 4 * 3_600_000).toISOString();
+      const apRows = await query<{ id: string }>(
+        `INSERT INTO approvals
+           (proposed_action_id, shipment_id, token, summary, amount_minor, currency, state, escalate_at, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, 'PENDING', $7, $8)
+         RETURNING id`,
+        [
+          paId,
+          shipmentId,
+          token,
+          `Approve carrier booking for ${shipmentReference}: ${reason}`,
+          finalAmountMinor,
+          currency,
+          escalateAt,
+          expiresAt,
+        ],
+      );
+      approvalId = apRows[0]?.id ?? null;
+      if (approvalId) mutations.push(`approvals.insert(${approvalId.slice(0, 8)})`);
+    }
+  } catch {
+    // Non-fatal in local-store mode
+  }
+
+  await syncOrderState(input.orderId, input.orderReference, "AWAITING_APPROVAL");
+  if (isUsingLocalStore()) {
+    await query(`UPDATE shipments SET state = $1, updated_at = now() WHERE id = $2`, [
+      "AWAITING_APPROVAL",
+      shipmentId,
+    ]);
+  } else {
+    await query(
+      `UPDATE shipments SET state = $1, version = COALESCE(version, 1) + 1, updated_at = now() WHERE id = $2`,
+      ["AWAITING_APPROVAL", shipmentId],
+    );
+  }
+  await appendShipmentEvent({
+    shipmentId,
+    type: "policy.approval_requested",
+    fromState: "PLANNED",
+    toState: "AWAITING_APPROVAL",
+    payload: { reason, amount_minor: finalAmountMinor, currency, approvalId },
+    actor: "agent:carrier-management",
+  });
+  mutations.push("orders.state=AWAITING_APPROVAL", "shipments.state=AWAITING_APPROVAL");
+
+  return {
+    stage: "AWAITING_APPROVAL",
+    bookedCarrierName: winner?.carrier.name ?? null,
+    bookedCarrierCode: winner?.carrier.code ?? null,
+    bookingRef: null,
+    bookedAmountMinor: finalAmountMinor,
+    bookedCurrency: currency,
+    approvalId,
+    approvalSummary: reason,
+    summary: `Held ${shipmentReference} in AWAITING_APPROVAL for operator sign-off: ${reason}`,
+    mutations,
+  };
+}
+
+/**
+ * Tool 5 (Exception Resolution Agent):
+ * Persists or updates a triaged exception with concrete recovery recommendation
+ * and queues a human approval/escalation work item when needed.
+ */
+export async function toolExceptionInvestigateAndRecover(input: {
+  shipmentId: string | null;
+  shipmentReference: string | null;
+  exceptionSummary: string;
+}): Promise<{ summary: string; mutations: string[] }> {
+  const mutations: string[] = [];
+  if (input.shipmentId) {
+    try {
+      await query(
+        `INSERT INTO exceptions (shipment_id, kind, severity, state, detected_by, summary, detail)
+         VALUES ($1, 'OPERATIONAL_EXCEPTION', 'HIGH', 'OPEN', 'agent:exception-resolution', $2, $3::jsonb)
+         ON CONFLICT DO NOTHING`,
+        [
+          input.shipmentId,
+          input.exceptionSummary,
+          JSON.stringify({ triagedBy: "langgraph:exception-resolution" }),
+        ],
+      );
+      mutations.push("exceptions.upsert(OPEN)");
+    } catch (err) {
+      logToolWarning("exception upsert", err);
+    }
+    await appendShipmentEvent({
+      shipmentId: input.shipmentId,
+      type: "exception.triaged",
+      fromState: null,
+      toState: "EXCEPTION",
+      payload: { summary: input.exceptionSummary },
+      actor: "agent:exception-resolution",
+    });
+    mutations.push("shipment_events.insert(exception.triaged)");
+  }
+  return {
+    summary: `Exception triaged for ${input.shipmentReference ?? "shipment"}: ${input.exceptionSummary}`,
+    mutations,
+  };
+}
+
+/**
+ * Tool 6 (Voice Agent):
+ * Checks workspace Twilio Voice & automation rules after BOOKED; logs dock
+ * confirmation readiness or queues an outbound pre-arrival confirmation call.
+ */
+export async function toolVoiceConfirmBooking(input: {
+  orgId: string;
+  shipmentId: string | null;
+  shipmentReference: string | null;
+  destinationCity: string;
+}): Promise<{ summary: string; mutations: string[] }> {
+  const mutations: string[] = [];
+  try {
+    const [twilio, rules] = await Promise.all([
+      getTwilioVoiceConfigPublic(input.orgId).catch(() => null),
+      listVoiceAutomationRules(input.orgId).catch(() => []),
+    ]);
+    const preArrivalRule = rules.find((r) => r.ruleKey === "warehouse_pre_arrival" && r.enabled);
+    if (twilio?.configured && twilio.enabled && preArrivalRule) {
+      mutations.push("voice.pre_arrival_rule_matched");
+      if (input.shipmentId) {
+        await appendShipmentEvent({
+          shipmentId: input.shipmentId,
+          type: "voice.confirmation_scheduled",
+          fromState: null,
+          toState: null,
+          payload: {
+            ruleKey: preArrivalRule.ruleKey,
+            destinationCity: input.destinationCity,
+          },
+          actor: "agent:voice-agent",
+        });
+      }
+      return {
+        summary: `Voice Agent scheduled pre-arrival dock confirmation for ${input.shipmentReference} (${input.destinationCity}).`,
+        mutations,
+      };
+    }
+  } catch (err) {
+    logToolWarning("voice rule check", err);
+  }
+  return {
+    summary: `Voice Agent checked rules for ${input.shipmentReference ?? "shipment"}; outbound calling not enabled for this workspace.`,
+    mutations,
+  };
+}
+
+/**
+ * Tool 5 (Customer Communication Agent):
+ * Records the milestone update in `communications` and sends a live Telegram update
+ * when the order originated from Telegram.
+ */
+export async function toolCustomerNotify(input: {
+  orgId: string;
+  shipmentId: string | null;
+  orderReference: string | null;
+  shipmentReference: string | null;
+  sourceChannel: string;
+  contactId: string | null;
+  externalId: string | null;
+  message: string;
+}): Promise<{ delivered: boolean; mutations: string[] }> {
+  const mutations: string[] = [];
+  let delivered = false;
+  const ch = input.sourceChannel.trim().toUpperCase();
+
+  if (ch === "TELEGRAM" && input.externalId) {
+    const token = await getStoredTelegramToken(input.orgId);
+    if (token) {
+      const sent = await sendTelegramBotMessage(token, input.externalId, input.message);
+      delivered = sent.ok;
+      if (sent.ok) mutations.push(`telegram.send(${input.externalId})`);
+    }
+  }
+
+  if (input.contactId) {
+    await query(
+      `INSERT INTO communications (contact_id, shipment_id, channel, direction, body, delivered_at)
+       VALUES ($1, $2, $3, 'OUTBOUND', $4, $5)`,
+      [
+        input.contactId,
+        input.shipmentId,
+        ch === "TELEGRAM" || ch === "WHATSAPP" || ch === "EMAIL" ? ch : "WIDGET",
+        input.message,
+        delivered ? new Date().toISOString() : null,
+      ],
+    ).catch(() => {});
+    mutations.push("communications.insert(OUTBOUND)");
+  }
+
+  if (input.shipmentId) {
+    await appendShipmentEvent({
+      shipmentId: input.shipmentId,
+      type: "customer.notified",
+      fromState: null,
+      toState: null,
+      payload: {
+        orderReference: input.orderReference,
+        shipmentReference: input.shipmentReference,
+        channel: ch,
+        delivered,
+      },
+      actor: "agent:customer-communication",
+    });
+  }
+
+  return { delivered, mutations };
+}

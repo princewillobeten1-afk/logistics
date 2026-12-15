@@ -6,6 +6,7 @@ import {
   runCustomerSupportWithGemini,
   type SupportAutonomousHandoff,
 } from "./orchestrator";
+import { continueShipmentWithLangGraph } from "./langgraph-orchestrator";
 import { recordAudit } from "@/lib/audit";
 import { identityQuery, query, runWithOrgScope } from "@/lib/db";
 import { calculateShipmentPlan } from "@/lib/planning";
@@ -738,8 +739,20 @@ export async function dispatchToAutonomousAgent(
         ((typeof structured.weightKg === "number" && structured.weightKg > 0) ||
           (typeof structured.quantity === "number" && structured.quantity > 0)),
     );
+    const candidateCustomerName = (
+      structured.customerName ||
+      structured.shipperName ||
+      input.displayName ||
+      ""
+    ).trim();
+    const hasRealCustomerName = Boolean(
+      candidateCustomerName.length >= 2 &&
+        !/^(direct customer|customer|user|guest|anonymous|visitor|website\s+visitor|web\s+visitor|telegram(\s+\d+|\s+user)?|whatsapp(\s+\d+|\s+user)?|widget(\s+\w+)?|unknown|needed|missing)$/i.test(
+          candidateCustomerName,
+        ),
+    );
     const hasRequiredOrderDetails = isConversationalSupport
-      ? hasBothRouteCities && hasCargoAndMeasure
+      ? hasBothRouteCities && hasCargoAndMeasure && hasRealCustomerName
       : hasBothRouteCities;
 
     const canCreateOrderAndShipment =
@@ -791,7 +804,7 @@ export async function dispatchToAutonomousAgent(
       const custName = rawOrder.customerName.trim();
       if (
         custName &&
-        !/^(direct customer|customer|telegram\s+\d+|whatsapp\s+\d+|widget\s+|hub-sandbox|portal:)/i.test(
+        !/^(direct customer|customer|visitor|website\s+visitor|web\s+visitor|telegram\s+\d+|whatsapp\s+\d+|widget\s+|hub-sandbox|portal:)/i.test(
           custName,
         )
       ) {
@@ -933,6 +946,13 @@ export async function dispatchToAutonomousAgent(
         ],
       );
 
+      if (shipRows[0]?.id && orderId) {
+        await query(`UPDATE shipments SET order_id = $1 WHERE id = $2`, [
+          orderId,
+          shipRows[0].id,
+        ]).catch(() => {});
+      }
+
       if (shipRows[0]?.id && customerId) {
         await query(`UPDATE shipments SET customer_id = $1 WHERE id = $2`, [
           customerId,
@@ -964,6 +984,12 @@ export async function dispatchToAutonomousAgent(
         );
 
         if (deadlineBlocked) {
+          if (orderId) {
+            await query(`UPDATE orders SET state = $1 WHERE id = $2`, [
+              "NEEDS_INFO",
+              orderId,
+            ]).catch(() => {});
+          }
           await query(
             `UPDATE shipments SET state = $1, updated_at = now() WHERE id = $2`,
             ["NEEDS_INFO", shipmentId],
@@ -1070,6 +1096,12 @@ export async function dispatchToAutonomousAgent(
           if (stockRows.length > 0 && totalAvailable < neededQty) {
             finalAllocState = "EXCEPTION";
             allocationSummary = `Inventory shortfall: ${totalAvailable} of ${neededQty} units available for SKU DEFAULT.`;
+            if (orderId) {
+              await query(`UPDATE orders SET state = $1 WHERE id = $2`, [
+                "EXCEPTION",
+                orderId,
+              ]).catch(() => {});
+            }
             await query(
               `UPDATE shipments SET state = $1, updated_at = now() WHERE id = $2`,
               ["EXCEPTION", shipmentId],
@@ -1218,6 +1250,12 @@ export async function dispatchToAutonomousAgent(
                 reserved_at: new Date().toISOString(),
               };
               allocationSummary = allocPayload.rationale;
+              if (orderId) {
+                await query(`UPDATE orders SET state = $1 WHERE id = $2`, [
+                  "ALLOCATED",
+                  orderId,
+                ]).catch(() => {});
+              }
               await query(
                 `UPDATE shipments SET state = $1, allocation = $2::jsonb, updated_at = now() WHERE id = $3`,
                 ["ALLOCATED", JSON.stringify(allocPayload), shipmentId],
@@ -1236,23 +1274,7 @@ export async function dispatchToAutonomousAgent(
                 ],
               );
 
-              // Bridge directly into the autonomous worker pipeline:
-              // 1. planning.plan -> route optimization + carrier allocation
-              // 2. wpcargo.sync  -> publishes shipment on configured WordPress WPCargo portal asynchronously
-              await query(
-                `INSERT INTO work_items (shipment_id, kind, state, payload, priority, dedupe_key)
-                 VALUES ($1, 'planning.plan', 'PENDING', $2::jsonb, 10, $3)
-                 ON CONFLICT (org_id, dedupe_key) DO NOTHING`,
-                [
-                  shipmentId,
-                  JSON.stringify({
-                    sourceChannel: input.sourceChannel,
-                    orderReference,
-                    shipmentReference,
-                  }),
-                  `plan:${shipmentId}`,
-                ],
-              );
+              // Always enqueue wpcargo.sync for external portal synchronization
               await query(
                 `INSERT INTO work_items (shipment_id, kind, state, payload, priority, dedupe_key)
                  VALUES ($1, 'wpcargo.sync', 'PENDING', $2::jsonb, 20, $3)
@@ -1268,10 +1290,83 @@ export async function dispatchToAutonomousAgent(
                   `wpcargo:${shipmentId}`,
                 ],
               );
+
+              // Run LangGraph Supervisor-Worker fulfillment directly for interactive web form &
+              // conversational orders (NO competing `planning.plan` work_item unless LangGraph fails
+              // or caller explicitly requested background mode -> eliminates TS/Python race condition!).
+              let langGraphCompleted = false;
+              if (
+                shipmentId &&
+                orderReference &&
+                shipmentReference &&
+                (input.mode === "sync_orchestrate" || isConversationalSupport)
+              ) {
+                try {
+                  const graphOut = await continueShipmentWithLangGraph({
+                    orgId: effectiveOrgId,
+                    actorEmail: input.actorEmail,
+                    sourceChannel: input.sourceChannel,
+                    contactId: input.contactId ?? null,
+                    externalId: input.externalId ?? null,
+                    orderId,
+                    orderReference,
+                    shipmentId,
+                    shipmentReference,
+                    orderInput: {
+                      customerName: rawOrder.customerName,
+                      customerEmail: rawOrder.customerEmail,
+                      customerPhone: structured.shipperPhone ?? null,
+                      originCity: structured.originCity ?? "",
+                      originAddress: structured.originAddress ?? null,
+                      originCountry: structured.originCountry ?? null,
+                      destinationCity: structured.destinationCity ?? "",
+                      destinationAddress: structured.destinationAddress ?? null,
+                      destinationCountry: structured.destinationCountry ?? null,
+                      cargoDescription: rawOrder.cargoDescription,
+                      weightKg: planEstimate.weightKg,
+                      quantity,
+                      preferredMode: planEstimate.mode,
+                      deadlineIso: planEstimate.deadlineIso,
+                      hazmat: Boolean(structured.hazmat),
+                      reefer: Boolean(structured.reefer),
+                      hsCode: structured.hsCode ?? null,
+                      incoterm: structured.incoterm ?? null,
+                      currency: planEstimate.currency,
+                      notes: structured.notes ?? null,
+                    },
+                  });
+                  orchestrationSummary = graphOut.finalSummary || orchestrationSummary;
+                  langGraphCompleted = true;
+                } catch (err) {
+                  console.warn(
+                    "[Autonomous] LangGraph fulfillment fallback to background queue:",
+                    err instanceof Error ? err.message : String(err),
+                  );
+                }
+              }
+
+              if (!langGraphCompleted) {
+                await query(
+                  `INSERT INTO work_items (shipment_id, kind, state, payload, priority, dedupe_key)
+                   VALUES ($1, 'planning.plan', 'PENDING', $2::jsonb, 10, $3)
+                   ON CONFLICT (org_id, dedupe_key) DO NOTHING`,
+                  [
+                    shipmentId,
+                    JSON.stringify({
+                      sourceChannel: input.sourceChannel,
+                      orderReference,
+                      shipmentReference,
+                    }),
+                    `plan:${shipmentId}`,
+                  ],
+                );
+              }
             }
           }
 
-          orchestrationSummary = `Order ${orderReference} and Shipment ${shipmentReference} were created. Route planning and WPCargo synchronization were queued.`;
+          if (!orchestrationSummary) {
+            orchestrationSummary = `Order ${orderReference} and Shipment ${shipmentReference} were created. Route planning and WPCargo synchronization were queued.`;
+          }
         }
       }
 
@@ -2113,7 +2208,7 @@ export async function processOmnichannelSupportTurn({
         }
         const greetName =
           mergedCustomerName &&
-          !/^(Customer|Telegram\s+\d+|WhatsApp\s+\d+|Widget\s+|hub-sandbox|portal:)/i.test(
+          !/^(Customer|Visitor|Website\s+Visitor|Web\s+Visitor|Telegram\s+\d+|WhatsApp\s+\d+|Widget\s+|hub-sandbox|portal:)/i.test(
             mergedCustomerName,
           )
             ? ` ${mergedCustomerName}`
@@ -2228,6 +2323,14 @@ export async function processOmnichannelSupportTurn({
       if (mergedMode) rememberedParts.push(`${mergedMode} mode`);
 
       const missingQuestions: string[] = [];
+      const hasKnownName = Boolean(
+        mergedCustomerName &&
+          mergedCustomerName.trim().length >= 2 &&
+          !/^(direct customer|customer|user|guest|anonymous|visitor|website\s+visitor|web\s+visitor|telegram(\s+\d+|\s+user)?|whatsapp(\s+\d+|\s+user)?|widget(\s+\w+)?|unknown|needed|missing)$/i.test(
+            mergedCustomerName.trim(),
+          ),
+      );
+      if (!hasKnownName) missingQuestions.push("your full name");
       if (!mergedOrigin) missingQuestions.push("the pickup city");
       if (!mergedDestination) missingQuestions.push("the delivery city");
       if (!mergedCargo) missingQuestions.push("what items or cargo you'd like to send");

@@ -121,7 +121,11 @@ async def open_quote_window(ctx: StepContext) -> StepResult:
             ctx.log.warning("sourcing.unreachable", carrier=carrier.code, error=str(exc))
             unreachable.append(carrier.code)
 
-    closes_at = datetime.now(UTC) + QUOTE_WINDOW
+    # If every reachable carrier answered synchronously (e.g. API carriers),
+    # close the window almost immediately (2s) instead of stalling 45 minutes.
+    all_sync_answered = asked > 0 and (answered + len(unreachable)) >= asked
+    window_wait = timedelta(seconds=2) if all_sync_answered else QUOTE_WINDOW
+    closes_at = datetime.now(UTC) + window_wait
     ctx.log.info(
         "sourcing.opened",
         round=round_no, asked=asked, answered=answered,

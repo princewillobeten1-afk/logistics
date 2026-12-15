@@ -160,6 +160,7 @@ export default async function Settings() {
           channels={channels}
           keyConfigured={keyConfigured}
           origin={origin}
+          webhookToken={workspaceSecurity?.webhookToken ?? null}
         />
       </Panel>
 

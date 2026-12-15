@@ -60,11 +60,17 @@ const CHANNELS: Record<
         secret: true,
         help: "Any string you choose; Meta echoes it when registering the webhook.",
       },
+      {
+        key: "app_secret",
+        label: "Meta App Secret",
+        secret: true,
+        help: "From Meta App Settings -> Basic. Used to verify X-Hub-Signature-256 on incoming WhatsApp webhooks.",
+      },
     ],
     setup: [
       "Create a Meta app and add the WhatsApp product",
-      "Copy the permanent access token and phone number ID",
-      "Point the webhook at /api/webhooks/whatsapp on this server",
+      "Copy the permanent access token, phone number ID, and Meta App Secret",
+      "Point the webhook at the signed /api/webhooks/whatsapp URL shown below",
       "Start template approval early — it is the slow part",
     ],
   },
@@ -113,10 +119,12 @@ export function ChannelCards({
   channels,
   keyConfigured,
   origin,
+  webhookToken = null,
 }: {
   channels: ChannelRow[];
   keyConfigured: boolean;
   origin: string;
+  webhookToken?: string | null;
 }) {
   return (
     <div className="channels">
@@ -264,7 +272,12 @@ export function ChannelCards({
                   <div className="channel-buttons">
                     <button
                       type="submit"
-                      disabled={row.channel !== "TELEGRAM" && !keyConfigured}
+                      disabled={
+                        row.channel !== "TELEGRAM" &&
+                        row.channel !== "WHATSAPP" &&
+                        row.channel !== "WIDGET" &&
+                        !keyConfigured
+                      }
                     >
                       {connected ? "Re-verify" : "Connect"}
                     </button>
@@ -300,10 +313,14 @@ export function ChannelCards({
               </div>
             ) : null}
 
-            {row.channel === "WHATSAPP" && row.has_credentials ? (
+            {row.channel === "WHATSAPP" && (row.has_credentials || connected) ? (
               <div className="snippet">
                 <span className="snippet-label">Webhook URL for Meta</span>
-                <pre className="json">{`${origin}/api/webhooks/whatsapp`}</pre>
+                <pre className="json">
+                  {webhookToken
+                    ? `${origin}/api/webhooks/whatsapp?workspace=${webhookToken}`
+                    : `${origin}/api/webhooks/whatsapp`}
+                </pre>
               </div>
             ) : null}
           </section>

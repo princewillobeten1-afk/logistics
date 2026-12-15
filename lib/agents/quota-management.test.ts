@@ -251,6 +251,7 @@ test("resolveActiveGeminiModel normalizes retired models to gemini-4-hydrogen", 
 
 test("orchestrator routes to gemini-4-neon while specialist agents route to gemini-4-hydrogen", async () => {
   const {
+    clearGeminiModelCooldowns,
     DEFAULT_GEMINI_MODEL,
     ORCHESTRATOR_GEMINI_MODEL,
     generateAgentJson,
@@ -258,6 +259,7 @@ test("orchestrator routes to gemini-4-neon while specialist agents route to gemi
     resolveGeminiModelForAgent,
     Type,
   } = await import("./gemini-client");
+  clearGeminiModelCooldowns();
 
   assert.equal(ORCHESTRATOR_GEMINI_MODEL, "gemini-4-neon");
   assert.equal(DEFAULT_GEMINI_MODEL, "gemini-4-hydrogen");

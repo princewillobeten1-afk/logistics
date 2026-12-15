@@ -1,5 +1,6 @@
 "use server";
 
+import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { cookies, headers } from "next/headers";
 import { recordAudit } from "@/lib/audit";
@@ -16,7 +17,7 @@ import {
   syncTelegramUpdatesNow,
   triggerTelegramPollNow,
 } from "@/lib/channels/telegram";
-import { isUsingLocalStore, query, runWithOrgScope } from "@/lib/db";
+import { isUsingLocalStore, query, runWithOrgScope, systemIdentityQuery } from "@/lib/db";
 import { sealWebhookSecret, unsealWebhookSecret } from "@/lib/integrations/security";
 
 const TELEGRAM_CONTINUITY_COOKIE = "logistics_tg_bot";
@@ -203,6 +204,183 @@ export async function saveChannel(formData: FormData): Promise<void> {
       return;
     }
 
+    if (channel === "WIDGET") {
+      const allowedOrigins = (submitted.allowed_origins ?? "")
+        .split(/[,\n]+/)
+        .map((item) => item.trim())
+        .filter((item) => {
+          if (!item) return false;
+          try {
+            const u = new URL(item);
+            return u.protocol === "https:" || u.protocol === "http:";
+          } catch {
+            return false;
+          }
+        })
+        .slice(0, 10)
+        .join(", ");
+
+      let siteKey = "";
+      await runWithOrgScope(user.orgId, async () => {
+        const existing = await query<{ config: Record<string, unknown> | null }>(
+          `SELECT config FROM channel_connections WHERE channel = 'WIDGET' LIMIT 1`,
+        );
+        const currentConfig = existing[0]?.config ?? {};
+        siteKey =
+          typeof currentConfig.site_key === "string" && currentConfig.site_key.trim()
+            ? currentConfig.site_key.trim()
+            : `lops_site_${randomBytes(10).toString("hex")}`;
+        const nextConfig = {
+          ...currentConfig,
+          site_key: siteKey,
+          allowed_origins: allowedOrigins,
+        };
+        await query(
+          `UPDATE channel_connections
+              SET config = $1::jsonb,
+                  state = 'VERIFIED',
+                  enabled = true,
+                  verified_at = now(),
+                  last_error = NULL
+            WHERE channel = 'WIDGET'`,
+          [JSON.stringify(nextConfig)],
+        );
+      });
+
+      await recordAudit({
+        actor: user.email,
+        orgId: user.orgId,
+        action: "CHANNEL_CONFIGURED",
+        entityType: "channel",
+        after: { channel, ok: true, siteKeyPrefix: siteKey.slice(0, 14) },
+      });
+
+      revalidatePath("/settings");
+      revalidatePath("/support");
+      return;
+    }
+
+    if (channel === "WHATSAPP") {
+      const submittedPhoneId = (submitted.phone_number_id ?? "").trim();
+      const submittedAccessToken = (submitted.access_token ?? "").trim();
+      const submittedVerifyToken = (submitted.verify_token ?? "").trim();
+      const submittedAppSecret = (submitted.app_secret ?? "").trim();
+
+      let existingAccessToken = "";
+      let existingVerifyToken = "";
+      let existingPhoneId = "";
+      await runWithOrgScope(user.orgId, async () => {
+        const existing = await query<{
+          credentials: unknown;
+          config: Record<string, unknown> | null;
+        }>(
+          `SELECT credentials, config FROM channel_connections WHERE channel = 'WHATSAPP' LIMIT 1`,
+        );
+        const row = existing[0];
+        if (typeof row?.config?.phone_number_id === "string") {
+          existingPhoneId = row.config.phone_number_id.trim();
+        }
+        if (typeof row?.config?.verify_token === "string") {
+          existingVerifyToken = row.config.verify_token.trim();
+        }
+        if (row?.credentials != null) {
+          const raw = Buffer.isBuffer(row.credentials)
+            ? row.credentials.toString("utf8")
+            : typeof row.credentials === "string"
+              ? row.credentials
+              : "";
+          if (raw) {
+            try {
+              const parsed = JSON.parse(unsealWebhookSecret(raw)) as {
+                access_token?: string;
+                verify_token?: string;
+              };
+              if (typeof parsed.access_token === "string") {
+                existingAccessToken = parsed.access_token.trim();
+              }
+              if (!existingVerifyToken && typeof parsed.verify_token === "string") {
+                existingVerifyToken = parsed.verify_token.trim();
+              }
+            } catch {
+              // Ignore legacy/unreadable ciphertext
+            }
+          }
+        }
+      });
+
+      const phoneNumberId = submittedPhoneId || existingPhoneId;
+      const accessToken = submittedAccessToken || existingAccessToken;
+      const verifyToken =
+        submittedVerifyToken ||
+        existingVerifyToken ||
+        `wa_verify_${randomBytes(8).toString("hex")}`;
+
+      if (!phoneNumberId || !accessToken) {
+        throw new Error(
+          "WhatsApp requires both a Phone number ID and an Access token.",
+        );
+      }
+
+      const sealedCreds = sealWebhookSecret(
+        JSON.stringify({
+          access_token: accessToken,
+          verify_token: verifyToken,
+        }),
+        { allowDerivedKey: true },
+      );
+
+      await runWithOrgScope(user.orgId, async () => {
+        await query(
+          `UPDATE channel_connections
+              SET credentials = $1,
+                  config = $2::jsonb,
+                  state = 'VERIFIED',
+                  enabled = true,
+                  verified_at = now(),
+                  last_error = NULL
+            WHERE channel = 'WHATSAPP'`,
+          [
+            Buffer.from(sealedCreds, "utf8"),
+            JSON.stringify({
+              phone_number_id: phoneNumberId,
+              verify_token: verifyToken,
+              phone_number: phoneNumberId,
+            }),
+          ],
+        );
+      });
+
+      const sealedAppSecret = submittedAppSecret
+        ? sealWebhookSecret(submittedAppSecret, { allowDerivedKey: true })
+        : null;
+      await systemIdentityQuery(
+        `UPDATE organisations
+            SET whatsapp_phone_number_id = $1,
+                whatsapp_verify_token = $2,
+                whatsapp_app_secret_sealed = COALESCE($3, whatsapp_app_secret_sealed),
+                updated_at = now()
+          WHERE id = $4`,
+        [phoneNumberId, verifyToken, sealedAppSecret, user.orgId],
+      );
+
+      await recordAudit({
+        actor: user.email,
+        orgId: user.orgId,
+        action: "CHANNEL_CONFIGURED",
+        entityType: "channel",
+        after: {
+          channel,
+          ok: true,
+          phoneNumberId,
+          hasAppSecret: Boolean(submittedAppSecret),
+        },
+      });
+
+      revalidatePath("/settings");
+      revalidatePath("/support");
+      return;
+    }
+
     await enqueueChannelWork(channel, `channel-config:${channel}`, {
       action: "save",
       fields: submitted,
@@ -245,15 +423,17 @@ export async function toggleChannel(formData: FormData): Promise<void> {
   if (!channel) return;
 
   try {
-    if (channel === "TELEGRAM") {
-      await hydrateTelegramFromContinuityCookie(user.orgId);
+    if (channel === "TELEGRAM" || channel === "WHATSAPP" || channel === "WIDGET") {
+      if (channel === "TELEGRAM") {
+        await hydrateTelegramFromContinuityCookie(user.orgId);
+      }
       await runWithOrgScope(user.orgId, async () => {
         await query(
           `UPDATE channel_connections SET enabled = $1 WHERE channel = $2`,
           [enable, channel],
         );
       });
-      if (enable) {
+      if (channel === "TELEGRAM" && enable) {
         triggerTelegramPollNow();
         await syncTelegramUpdatesNow({ orgId: user.orgId, longPollTimeoutSec: 0 });
       }
@@ -286,8 +466,10 @@ export async function disconnectChannel(formData: FormData): Promise<void> {
   if (!channel) return;
 
   try {
-    if (channel === "TELEGRAM") {
-      await setTelegramContinuityCookie(null);
+    if (channel === "TELEGRAM" || channel === "WHATSAPP" || channel === "WIDGET") {
+      if (channel === "TELEGRAM") {
+        await setTelegramContinuityCookie(null);
+      }
       await runWithOrgScope(user.orgId, async () => {
         await query(
           `UPDATE channel_connections
@@ -302,6 +484,17 @@ export async function disconnectChannel(formData: FormData): Promise<void> {
           [channel],
         );
       });
+      if (channel === "WHATSAPP") {
+        await systemIdentityQuery(
+          `UPDATE organisations
+              SET whatsapp_phone_number_id = NULL,
+                  whatsapp_verify_token = NULL,
+                  whatsapp_app_secret_sealed = NULL,
+                  updated_at = now()
+            WHERE id = $1`,
+          [user.orgId],
+        );
+      }
     } else {
       await enqueueChannelWork(channel, `channel-disconnect:${channel}`, {
         action: "disconnect",

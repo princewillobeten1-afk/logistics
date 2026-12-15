@@ -38,6 +38,21 @@ async def mark_in_transit(ctx: StepContext) -> StepResult:
                 payload={"occurred_at": ctx.item.payload.get("occurred_at")},
             ),
         ),
+        enqueue=(
+            WorkRequest(
+                kind="customer.notify",
+                shipment_id=shipment.id,
+                payload={
+                    "reason": "in_transit",
+                    "message": (
+                        f"Your shipment {shipment.reference} has departed and is now in transit. "
+                        "I'll notify you as soon as it reaches the destination."
+                    ),
+                },
+                dedupe_key=f"notify:in_transit:{shipment.id}",
+                priority=40,
+            ),
+        ),
     )
 
 
@@ -55,6 +70,21 @@ async def mark_delivered(ctx: StepContext) -> StepResult:
                 type="tracking.delivered",
                 actor="tracking",
                 payload={"occurred_at": ctx.item.payload.get("occurred_at")},
+            ),
+        ),
+        enqueue=(
+            WorkRequest(
+                kind="customer.notify",
+                shipment_id=shipment.id,
+                payload={
+                    "reason": "delivered",
+                    "message": (
+                        f"Your shipment {shipment.reference} has been delivered. "
+                        "Let me know if you need proof of delivery or anything else."
+                    ),
+                },
+                dedupe_key=f"notify:delivered:{shipment.id}",
+                priority=40,
             ),
         ),
     )
@@ -97,6 +127,19 @@ async def raise_exception(ctx: StepContext) -> StepResult:
                     # show that plainly.
                     "detected_by": "deterministic",
                 },
+            ),
+        ),
+        enqueue=(
+            WorkRequest(
+                kind="exception.investigate",
+                shipment_id=shipment.id,
+                payload={
+                    "kinds": payload.get("kinds"),
+                    "severity": payload.get("severity"),
+                    "summary": payload.get("summary"),
+                },
+                dedupe_key=f"exc:investigate:{shipment.id}",
+                priority=15,
             ),
         ),
     )

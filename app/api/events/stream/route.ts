@@ -107,6 +107,26 @@ export async function GET(request: Request): Promise<Response> {
 
       let sinceHeartbeat = 0;
       let ticks = 0;
+      let lastActivityWatermark = "";
+
+      const readActivityWatermark = async (): Promise<string> => {
+        try {
+          const [wm] = await queryAs<{ wm: string | null }>(
+            orgId,
+            `SELECT concat_ws('|',
+                      (SELECT max(updated_at)::text FROM orders),
+                      (SELECT max(created_at)::text FROM communications),
+                      (SELECT max(requested_at)::text FROM approvals),
+                      (SELECT max(updated_at)::text FROM exceptions)
+                    ) AS wm`,
+          );
+          return wm?.wm ?? "";
+        } catch {
+          return lastActivityWatermark;
+        }
+      };
+
+      lastActivityWatermark = await readActivityWatermark();
 
       const tick = async () => {
         if (closed) return;
@@ -153,13 +173,37 @@ export async function GET(request: Request): Promise<Response> {
             );
           }
 
+          // Also refresh open views when pre-shipment orders, Telegram messages,
+          // approvals, or exceptions change without emitting a shipment_event.
+          let emittedWatermark = false;
+          if (rows.length === 0 && ticks % 2 === 0) {
+            const nextWm = await readActivityWatermark();
+            if (nextWm && nextWm !== lastActivityWatermark) {
+              lastActivityWatermark = nextWm;
+              emittedWatermark = true;
+              send(
+                `event: shipment\n` +
+                  `data: ${JSON.stringify({
+                    id: `wm-${Date.now()}`,
+                    type: "workspace.activity_updated",
+                    actor: "system",
+                    state: null,
+                    reference: null,
+                    at: new Date().toISOString(),
+                  })}\n\n`,
+              );
+            }
+          } else if (rows.length > 0) {
+            lastActivityWatermark = await readActivityWatermark();
+          }
+
           sinceHeartbeat += POLL_MS;
-          if (rows.length === 0 && sinceHeartbeat >= HEARTBEAT_MS) {
+          if (rows.length === 0 && !emittedWatermark && sinceHeartbeat >= HEARTBEAT_MS) {
             // Comment frames keep proxies and load balancers from treating an
             // idle stream as dead. They are ignored by EventSource.
             send(": keep-alive\n\n");
             sinceHeartbeat = 0;
-          } else if (rows.length > 0) {
+          } else if (rows.length > 0 || emittedWatermark) {
             sinceHeartbeat = 0;
           }
         } catch (error) {

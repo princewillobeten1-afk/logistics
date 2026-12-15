@@ -136,7 +136,10 @@ test("Telegram Customer Support Agent retains multi-turn memory and does not fab
     const allOrders = await listOrders();
     const matchedOrder = allOrders.find((o) => o.reference === turn3.orderReference);
     assert.ok(matchedOrder, "Order must be persisted in orders table");
-    assert.equal(matchedOrder.state, "VALIDATED");
+    assert.ok(
+      ["BOOKED", "AWAITING_APPROVAL"].includes(matchedOrder.state),
+      `Expected order to advance via LangGraph to BOOKED or AWAITING_APPROVAL, got ${matchedOrder.state}`,
+    );
     assert.match(String(matchedOrder.customer), /Princewill/i);
 
     const shipments = await query<{

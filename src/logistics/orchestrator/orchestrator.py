@@ -186,6 +186,25 @@ class Orchestrator:
             raise ConcurrentModification(
                 f"shipment {shipment.id} changed under version {shipment.version}"
             )
+
+        if result.transition is not None:
+            # Keep the linked Order's state synchronized with every shipment transition
+            # so /orders and Order Management always reflect live fulfillment progress.
+            await conn.execute(
+                """
+                UPDATE orders
+                   SET state = %s, updated_at = now()
+                 WHERE id = (SELECT order_id FROM shipments WHERE id = %s)
+                    OR (%s::text IS NOT NULL AND reference = %s::text)
+                """,
+                (
+                    str(result.transition),
+                    shipment.id,
+                    shipment.customer_ref,
+                    shipment.customer_ref,
+                ),
+            )
+
         from logistics.shipments import row_to_shipment
 
         return row_to_shipment(row)

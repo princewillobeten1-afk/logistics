@@ -31,7 +31,11 @@ class Settings(BaseSettings):
     db_pool_min: int = 2
     db_pool_max: int = 10
 
-    # --- model provider (NVIDIA NIM, OpenAI-compatible) -----------------
+    # --- model provider (Gemini Neon/Hydrogen primary, NVIDIA NIM fallback) -
+    gemini_api_key: SecretStr | None = None
+    gemini_orchestrator_model: str = "gemini-4-neon"
+    gemini_model: str = "gemini-4-hydrogen"
+    ai_provider: str | None = None
     nvidia_api_key: SecretStr | None = None
     nvidia_base_url: str = "https://integrate.api.nvidia.com/v1"
     llm_timeout_s: float = 120.0
@@ -89,8 +93,14 @@ class Settings(BaseSettings):
     log_json: bool = False
 
     @property
+    def has_gemini(self) -> bool:
+        return self.gemini_api_key is not None and bool(
+            self.gemini_api_key.get_secret_value().strip()
+        )
+
+    @property
     def has_llm(self) -> bool:
-        return self.nvidia_api_key is not None
+        return self.has_gemini or self.nvidia_api_key is not None
 
     @property
     def cuopt_key(self) -> SecretStr | None:

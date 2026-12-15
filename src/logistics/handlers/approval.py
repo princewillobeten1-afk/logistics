@@ -142,7 +142,62 @@ async def expire(ctx: StepContext) -> StepResult:
         has_booking=bool(shipment.booking),
     )
 
-    ctx.log.warning("approval.timed_out", shipment=shipment.reference, action=action_name)
+    # Circuit breaker: prevent infinite AWAITING_APPROVAL -> PLANNED -> SOURCING loops
+    # when approvals repeatedly expire without operator response.
+    follow_up: list[WorkRequest] = []
+    extra_events: list[EventDraft] = []
+    if transition is ShipmentState.PLANNED:
+        async with ctx.db.connection() as conn:
+            cur = await conn.execute(
+                "SELECT count(*) AS cnt FROM approvals WHERE shipment_id = %s AND state = 'EXPIRED'",
+                (shipment.id,),
+            )
+            row = await cur.fetchone()
+            expired_total = int(row["cnt"] if row else 0)
+        if expired_total >= 2:
+            transition = ShipmentState.EXCEPTION
+            summary = (
+                f"Approval expired {expired_total} times without operator decision; "
+                "halting automatic re-sourcing loop for manual intervention."
+            )
+            async with ctx.db.connection() as conn:
+                await conn.execute(
+                    """
+                    INSERT INTO exceptions (shipment_id, kind, severity, state, detected_by, summary, detail)
+                    VALUES (%s, 'APPROVAL_EXPIRED_MAX_ROUNDS', 'HIGH', 'OPEN', 'agent:human-escalation', %s, %s::jsonb)
+                    ON CONFLICT DO NOTHING
+                    """,
+                    (shipment.id, summary, f'{{"expired_count": {expired_total}}}'),
+                )
+            extra_events.append(
+                EventDraft(
+                    type="policy.approval_loop_broken",
+                    actor="agent:human-escalation",
+                    payload={"expired_count": expired_total, "summary": summary},
+                )
+            )
+            follow_up.append(
+                WorkRequest(
+                    kind="customer.notify",
+                    shipment_id=shipment.id,
+                    payload={
+                        "reason": "approval_timeout",
+                        "message": (
+                            f"Your shipment {shipment.reference} is currently awaiting supervisor "
+                            "confirmation from our operations desk. We will update you shortly."
+                        ),
+                    },
+                    dedupe_key=f"notify:approval-loop:{shipment.id}:{expired_total}",
+                    priority=30,
+                )
+            )
+
+    ctx.log.warning(
+        "approval.timed_out",
+        shipment=shipment.reference,
+        action=action_name,
+        transition=str(transition),
+    )
 
     return StepResult(
         transition=transition,
@@ -156,7 +211,9 @@ async def expire(ctx: StepContext) -> StepResult:
                     "expired": [str(i) for i in expired],
                 },
             ),
+            *extra_events,
         ),
+        enqueue=tuple(follow_up),
     )
 
 

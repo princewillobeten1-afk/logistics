@@ -36,6 +36,7 @@ async def poll(ctx: StepContext) -> StepResult:
     follow_up: list[WorkRequest] = []
     fetched = 0
 
+    polled_any_channel = False
     for kind in POLLED:
         connection = await store.get(kind)
         if connection is None or not connection.live:
@@ -44,6 +45,7 @@ async def poll(ctx: StepContext) -> StepResult:
             # Managed by the Next.js real-time Telegram poller (lib/channels/telegram.ts);
             # avoid double-polling Telegram getUpdates (HTTP 409) and Node/Fernet key mismatch.
             continue
+        polled_any_channel = True
 
         provider = provider_for(kind)
         try:
@@ -78,7 +80,8 @@ async def poll(ctx: StepContext) -> StepResult:
     if fetched:
         ctx.log.info("channels.polled", messages=fetched)
 
-    next_run = datetime.now(UTC) + POLL_INTERVAL
+    interval = POLL_INTERVAL if polled_any_channel else timedelta(seconds=60)
+    next_run = datetime.now(UTC) + interval
     follow_up.append(
         WorkRequest(
             kind="channels.poll",

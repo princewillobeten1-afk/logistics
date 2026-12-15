@@ -106,14 +106,24 @@ async def build_app(
     repo = ShipmentRepo(db)
 
     if llm is None and settings.has_llm:
-        from logistics.llm.nvidia import NvidiaClient
+        explicit_provider = (settings.ai_provider or "").strip().lower()
+        nvidia_fallback = None
+        if settings.nvidia_api_key is not None:
+            from logistics.llm.nvidia import NvidiaClient
 
-        llm = NvidiaClient(settings)
+            nvidia_fallback = NvidiaClient(settings)
+
+        if settings.has_gemini and explicit_provider != "nvidia":
+            from logistics.llm.gemini import GeminiClient
+
+            llm = GeminiClient(settings, fallback_client=nvidia_fallback)
+        elif nvidia_fallback is not None:
+            llm = nvidia_fallback
 
     if llm is not None:
         llm = AuditedLLMClient(llm, db)
     else:
-        log.warning("llm.disabled", reason="NVIDIA_API_KEY is not set")
+        log.warning("llm.disabled", reason="Neither GEMINI_API_KEY nor NVIDIA_API_KEY is set")
 
     telegram = None
     if settings.has_telegram:
