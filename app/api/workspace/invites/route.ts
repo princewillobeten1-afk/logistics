@@ -1,6 +1,9 @@
+import { headers } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
-import { currentUser, type Role } from "@/lib/auth";
+import { currentUser, isHttpsRequest, type Role } from "@/lib/auth";
 import { isSameOriginMutation } from "@/lib/intelligence/access";
+import { isMailConfigured, sendTeamInviteEmail } from "@/lib/mail";
+import { resolvePublicOrigin } from "@/lib/request-origin";
 import { detectWorkspaceTampering } from "@/lib/tenant-guard";
 import {
   createTeamInvitation,
@@ -53,11 +56,28 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: result.error }, { status: 400 });
   }
 
+  let emailDelivery: "sent" | "skipped" | "failed" = "skipped";
+  if (isMailConfigured() && result.invitePath) {
+    const head = await headers();
+    const origin = resolvePublicOrigin(head, isHttpsRequest(head)).replace(/\/$/, "");
+    const inviteUrl = `${origin}${result.invitePath}`;
+    const mailRes = await sendTeamInviteEmail({
+      to: email.trim(),
+      orgName: user.orgName,
+      inviterName: user.name || user.email,
+      role,
+      inviteUrl,
+      expiresInHours,
+    });
+    emailDelivery = mailRes.ok ? "sent" : "failed";
+  }
+
   return NextResponse.json(
     {
       ok: true,
       invitation: result.invitation,
       invitePath: result.invitePath,
+      emailDelivery,
     },
     { status: 201 },
   );

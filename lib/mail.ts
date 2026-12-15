@@ -64,6 +64,8 @@ export async function sendMailDetail(message: {
   to: string;
   subject: string;
   text: string;
+  html?: string;
+  replyTo?: string;
 }): Promise<MailSendResult> {
   const t = transporter();
   if (t) {
@@ -73,6 +75,8 @@ export async function sendMailDetail(message: {
         to: message.to,
         subject: message.subject,
         text: message.text,
+        ...(message.html ? { html: message.html } : {}),
+        ...(message.replyTo ? { replyTo: message.replyTo } : {}),
       });
       return { ok: true, provider: "smtp" };
     } catch (err) {
@@ -99,6 +103,8 @@ export async function sendMailDetail(message: {
           to: [message.to],
           subject: message.subject,
           text: message.text,
+          ...(message.html ? { html: message.html } : {}),
+          ...(message.replyTo ? { reply_to: message.replyTo } : {}),
         }),
         signal: AbortSignal.timeout(10_000),
       });
@@ -140,7 +146,32 @@ export async function sendMail(message: {
   to: string;
   subject: string;
   text: string;
+  html?: string;
+  replyTo?: string;
 }): Promise<boolean> {
   const result = await sendMailDetail(message);
   return result.ok;
+}
+
+export async function sendTeamInviteEmail(input: {
+  to: string;
+  orgName: string;
+  inviterName: string;
+  role: string;
+  inviteUrl: string;
+  expiresInHours: number;
+}): Promise<MailSendResult> {
+  const subject = `You're invited to join ${input.orgName} on LogisOps`;
+  const text = [
+    `Hello,`,
+    ``,
+    `${input.inviterName} has invited you to join ${input.orgName} on LogisOps Control Tower as ${input.role}.`,
+    ``,
+    `Accept your invitation here:`,
+    input.inviteUrl,
+    ``,
+    `This link expires in ${input.expiresInHours} hours and can only be used once.`,
+  ].join("\n");
+
+  return sendMailDetail({ to: input.to, subject, text });
 }

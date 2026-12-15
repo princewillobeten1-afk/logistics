@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { currentUser } from "@/lib/auth";
 import { queryAs } from "@/lib/db";
 import {
-  readTenantDocumentBlob,
+  readTenantDocumentBlobAsync,
   sanitizeFilename,
 } from "@/lib/documents/storage";
 import { detectWorkspaceTampering } from "@/lib/tenant-guard";
@@ -49,7 +49,7 @@ export async function GET(
 
   let bytes: Buffer | null = null;
   try {
-    bytes = readTenantDocumentBlob(user.orgId, doc.storage_key);
+    bytes = await readTenantDocumentBlobAsync(user.orgId, doc.storage_key);
   } catch {
     return NextResponse.json({ error: "Document access denied." }, { status: 403 });
   }

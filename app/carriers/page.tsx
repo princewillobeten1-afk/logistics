@@ -1,7 +1,9 @@
 import { Empty, Offline, Panel, Pill } from "@/app/components";
+import { toggleCarrierApprovedFormAction } from "@/app/network-actions";
 import { AddCarrierForm, StarterNetworkButton } from "@/components/network-crud";
 import { PaginationBar } from "@/components/pagination-bar";
 import { TableSearchBar } from "@/components/table-search-bar";
+import { currentUser, may } from "@/lib/auth";
 import { paginateArray } from "@/lib/pagination";
 import { listCarriers } from "@/lib/queries";
 import { WEIGHTS, num, scoreCarrier } from "@/lib/scoring";
@@ -17,7 +19,10 @@ export default async function Carriers({
 }: {
   searchParams: Promise<{ q?: string; page?: string; pageSize?: string }>;
 }) {
-  const { q, page, pageSize } = await searchParams;
+  const [{ q, page, pageSize }, user] = await Promise.all([searchParams, currentUser()]);
+  const canApproveCarriers = Boolean(
+    user && (may(user.role, "ADMINISTER") || may(user.role, "APPROVE")),
+  );
   let carriers;
   try {
     carriers = await listCarriers();
@@ -105,7 +110,7 @@ export default async function Carriers({
           </p>
         </Panel>
 
-        <Panel title="Fleet" hint={`${carriers.length} carriers`}>
+        <Panel title="Carrier network summary" hint={`${carriers.length} carriers`}>
           <dl className="kv">
             <dt>approved</dt>
             <dd>
@@ -188,6 +193,7 @@ export default async function Carriers({
                     <th scope="col">Availability</th>
                     <th scope="col">Service</th>
                     <th scope="col">Quality score</th>
+                    {canApproveCarriers ? <th scope="col">Approval</th> : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -235,6 +241,21 @@ export default async function Carriers({
                             </span>
                           </div>
                         </td>
+                        {canApproveCarriers ? (
+                          <td>
+                            <form action={toggleCarrierApprovedFormAction}>
+                              <input type="hidden" name="carrierId" value={c.id} />
+                              <input
+                                type="hidden"
+                                name="approved"
+                                value={String(!c.approved)}
+                              />
+                              <button type="submit" className="btn-ghost-sm">
+                                {c.approved ? "Revoke" : "Approve"}
+                              </button>
+                            </form>
+                          </td>
+                        ) : null}
                       </tr>
                     );
                   })}

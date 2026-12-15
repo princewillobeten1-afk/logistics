@@ -1,0 +1,15 @@
+.git
+.github
+.env
+.env.*
+!.env.example
+.next
+.next-build
+.venv
+__pycache__
+*.pyc
+node_modules
+npm-debug.log*
+tsconfig.tsbuildinfo
+.pytest_cache
+coverage

@@ -59,47 +59,37 @@ export default async function Orders({
         <OrderIntakeForm />
       </Panel>
 
-      <Panel title="Intake channels" hint="where orders arrive from" flush>
-        <div className="scroller" tabIndex={0} role="region" aria-label="Order intake channels">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Channel</th>
-                <th scope="col">Status</th>
-                <th scope="col">Orders received</th>
-              </tr>
-            </thead>
-            <tbody>
-              {SOURCES.map((src) => (
-                <tr key={src}>
-                  <td className="ref">
-                    <Link
-                      href={buildPageHref("/orders", {
-                        source: activeSource === src ? undefined : src,
-                        q,
-                        page: 1,
-                        pageSize: pagedOrders.pageSize,
-                      })}
-                    >
-                      {src}
-                    </Link>
-                  </td>
-                  <td>
-                    <Pill state={LIVE_SOURCES.has(src) ? "OK" : "PENDING"} />
-                  </td>
-                  <td className="num">
-                    {bySource[src] ?? 0}
-                    {!LIVE_SOURCES.has(src) ? (
-                      <span className="text-faint">
-                        {" "}
-                        — connector standby
-                      </span>
-                    ) : null}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <Panel title="Intake channels" hint="click a channel to filter orders">
+        <div className="filters" role="group" aria-label="Filter orders by intake channel" style={{ margin: 0 }}>
+          <Link
+            href={buildPageHref("/orders", {
+              q,
+              page: 1,
+              pageSize: pagedOrders.pageSize,
+            })}
+            data-active={!activeSource}
+          >
+            All ({allForChannelCounts.length})
+          </Link>
+          {SOURCES.map((src) => {
+            const count = bySource[src] ?? 0;
+            const live = LIVE_SOURCES.has(src);
+            return (
+              <Link
+                key={src}
+                href={buildPageHref("/orders", {
+                  source: activeSource === src ? undefined : src,
+                  q,
+                  page: 1,
+                  pageSize: pagedOrders.pageSize,
+                })}
+                data-active={activeSource === src}
+                title={live ? `${src} channel active` : `${src} connector on standby`}
+              >
+                {src} ({count})
+              </Link>
+            );
+          })}
         </div>
       </Panel>
 
@@ -139,7 +129,7 @@ export default async function Orders({
             hint={
               q || activeSource
                 ? "Try clearing your search or channel filter to view all orders."
-                : "Orders placed through your channels currently become shipments directly, so they appear under Shipments rather than here."
+                : "Submit a new order using the form above, or receive customer orders via Telegram, WhatsApp, Website Chat, or API."
             }
             action={
               q || activeSource
@@ -154,32 +144,57 @@ export default async function Orders({
                 <thead>
                   <tr>
                     <th scope="col">Reference</th>
+                    <th scope="col">Shipment</th>
                     <th scope="col">Customer</th>
+                    <th scope="col">Lane &amp; Cargo</th>
                     <th scope="col">Source</th>
                     <th scope="col">State</th>
-                    <th scope="col">Items</th>
                     <th scope="col">Required by</th>
                     <th scope="col">Received</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {pagedOrders.items.map((o) => (
-                    <tr key={o.id}>
-                      <td className="ref">{o.reference}</td>
-                      <td>{o.customer ?? "—"}</td>
-                      <td>
-                        <Pill state={o.source} />
-                      </td>
-                      <td>
-                        <Pill state={o.state} />
-                      </td>
-                      <td className="num">{o.items}</td>
-                      <td className="num">{when(o.required_by)}</td>
-                      <td className="num text-faint">
-                        {relative(o.ordered_at)}
-                      </td>
-                    </tr>
-                  ))}
+                  {pagedOrders.items.map((o) => {
+                    const lane =
+                      o.origin_city && o.destination_city
+                        ? `${o.origin_city} → ${o.destination_city}`
+                        : null;
+                    return (
+                      <tr key={o.id}>
+                        <td className="ref">{o.reference}</td>
+                        <td className="ref">
+                          <ShipmentLink reference={o.shipment_reference ?? null} />
+                        </td>
+                        <td>{o.customer ?? "—"}</td>
+                        <td>
+                          <div>{lane ?? "—"}</div>
+                          {o.cargo_description || o.weight_kg ? (
+                            <div className="text-xs text-faint">
+                              {[
+                                o.cargo_description
+                                  ? o.cargo_description.slice(0, 48)
+                                  : null,
+                                o.weight_kg ? `${o.weight_kg} kg` : null,
+                                Number(o.items) > 0 ? `${o.items} line(s)` : null,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </div>
+                          ) : null}
+                        </td>
+                        <td>
+                          <Pill state={o.source} />
+                        </td>
+                        <td>
+                          <Pill state={o.state} />
+                        </td>
+                        <td className="num">{when(o.required_by)}</td>
+                        <td className="num text-faint">
+                          {relative(o.ordered_at)}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

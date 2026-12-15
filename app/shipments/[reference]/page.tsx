@@ -89,7 +89,10 @@ export default async function ShipmentDetail({
       : legs.length > 0
         ? legs.length
         : null;
-  const plannedVehicle = plan?.vehicle ? String(plan.vehicle) : null;
+  const plannedVehicle =
+    (plan?.assigned_vehicle ? String(plan.assigned_vehicle) : null) ||
+    (plan?.recommended_vehicle ? String(plan.recommended_vehicle) : null) ||
+    (plan?.vehicle ? String(plan.vehicle) : null);
   const rawCo2e = plan?.co2e_kg !== undefined ? Number(plan.co2e_kg) : NaN;
   const plannedCo2eKg = Number.isFinite(rawCo2e) && rawCo2e > 0 ? rawCo2e : null;
   const meetsDeadline =

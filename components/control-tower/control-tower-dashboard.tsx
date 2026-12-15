@@ -334,7 +334,7 @@ export function ControlTowerDashboard({
 
       {/* 2. 6-Column Executive KPI Strip */}
       <dl className="ct-kpi-strip">
-        <div className="ct-kpi-card">
+        <Link href="/shipments" className="ct-kpi-card is-interactive">
           <dt>Active Shipments</dt>
           <dd>
             <strong>{kpis.activeShipments}</strong>
@@ -342,9 +342,9 @@ export function ControlTowerDashboard({
               {kpis.totalShipments} total tracked
             </span>
           </dd>
-        </div>
+        </Link>
 
-        <div className="ct-kpi-card">
+        <Link href="/planning" className="ct-kpi-card is-interactive">
           <dt>Quotes Generated</dt>
           <dd>
             <strong>{kpis.quotesGenerated}</strong>
@@ -352,15 +352,15 @@ export function ControlTowerDashboard({
               {kpis.quotesSelected} selected
             </span>
           </dd>
-        </div>
+        </Link>
 
-        <div className="ct-kpi-card">
+        <Link href="/support" className="ct-kpi-card is-interactive">
           <dt>AI Conversations</dt>
           <dd>
             <strong>{kpis.aiConversations}</strong>
             <span className="ct-kpi-delta is-neutral">automated turns</span>
           </dd>
-        </div>
+        </Link>
 
         <Link href="/exceptions" className="ct-kpi-card is-interactive">
           <dt>Delayed Shipments</dt>
@@ -374,21 +374,21 @@ export function ControlTowerDashboard({
           </dd>
         </Link>
 
-        <div className="ct-kpi-card">
+        <Link href="/analytics" className="ct-kpi-card is-interactive">
           <dt>Conversion Rate</dt>
           <dd>
             <strong>{kpis.conversionRatePct}%</strong>
             <span className="ct-kpi-delta is-neutral">booked &amp; fulfilled</span>
           </dd>
-        </div>
+        </Link>
 
-        <div className="ct-kpi-card">
+        <Link href="/intelligence" className="ct-kpi-card is-interactive">
           <dt>Freight Value</dt>
           <dd>
             <strong>{formatCompactMoney(kpis.freightValueMinor, kpis.currency)}</strong>
             <span className="ct-kpi-delta is-neutral">planned portfolio</span>
           </dd>
-        </div>
+        </Link>
       </dl>
 
       {/* 3. 7-Day Operational Performance Trends (Shipments, Emissions, Cost/Shipment) */}

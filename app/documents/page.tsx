@@ -113,7 +113,16 @@ export default async function Documents({
         summaryText={`${pagedDocuments.total} document(s) · ${pagedCustoms.total} customs declaration(s)`}
       />
 
-      <Panel title="Document types" hint="by mode" flush>
+      {canUpload && (
+        <Panel
+          title="Upload workspace document"
+          hint="stored in your organisation's isolated document vault"
+        >
+          <DocumentUploadPanel shipmentReferences={shipmentReferences} />
+        </Panel>
+      )}
+
+      <Panel title="Document types" hint="live coverage by mode" flush>
         <div
           className="scroller"
           tabIndex={0}
@@ -126,33 +135,29 @@ export default async function Documents({
                 <th scope="col">Type</th>
                 <th scope="col">Applies to</th>
                 <th scope="col">When</th>
+                <th scope="col">On file</th>
                 <th scope="col">Status</th>
               </tr>
             </thead>
             <tbody>
-              {DOC_TYPES.map(([kind, applies, note]) => (
-                <tr key={kind}>
-                  <td className="ref">{kind.replace(/_/g, " ")}</td>
-                  <td className="num">{applies}</td>
-                  <td className="text-muted">{note}</td>
-                  <td>
-                    <Pill state="PENDING" />
-                  </td>
-                </tr>
-              ))}
+              {DOC_TYPES.map(([kind, applies, note]) => {
+                const count = documents.filter((d) => d.kind === kind).length;
+                return (
+                  <tr key={kind}>
+                    <td className="ref">{kind.replace(/_/g, " ")}</td>
+                    <td className="num">{applies}</td>
+                    <td className="text-muted">{note}</td>
+                    <td className="num">{count}</td>
+                    <td>
+                      <Pill state={count > 0 ? "OK" : "READY"} />
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
       </Panel>
-
-      {canUpload && (
-        <Panel
-          title="Upload workspace document"
-          hint="stored in your organisation's isolated document vault"
-        >
-          <DocumentUploadPanel shipmentReferences={shipmentReferences} />
-        </Panel>
-      )}
 
       <Panel title="Document log" hint={`${pagedDocuments.total} stored`} flush>
         {pagedDocuments.items.length === 0 ? (

@@ -17,12 +17,14 @@ const OBJECTIVES = [
 ];
 
 export default async function Planning() {
-  let toPlan, planned, sourcing, legs, consolidations;
+  let toPlan, planned, sourcing, awaitingApproval, booked, legs, consolidations;
   try {
-    [toPlan, planned, sourcing, legs, consolidations] = await Promise.all([
+    [toPlan, planned, sourcing, awaitingApproval, booked, legs, consolidations] = await Promise.all([
       listShipments("ALLOCATED"),
       listShipments("PLANNED"),
       listShipments("SOURCING"),
+      listShipments("AWAITING_APPROVAL"),
+      listShipments("BOOKED"),
       legStats(),
       listConsolidationGroups(),
     ]);
@@ -37,7 +39,7 @@ export default async function Planning() {
     );
   }
 
-  const queue = [...toPlan, ...planned, ...sourcing];
+  const queue = [...toPlan, ...planned, ...sourcing, ...awaitingApproval, ...booked];
 
   return (
     <>
@@ -196,8 +198,8 @@ export default async function Planning() {
       </Panel>
 
       <Panel
-        title="Planning queue"
-        hint={`${toPlan.length} to plan · ${planned.length} planned · ${sourcing.length} sourcing`}
+        title="Planning & active routing queue"
+        hint={`${toPlan.length} to plan · ${planned.length} planned · ${sourcing.length} sourcing · ${awaitingApproval.length} awaiting approval · ${booked.length} booked`}
         flush
       >
         {queue.length === 0 ? (

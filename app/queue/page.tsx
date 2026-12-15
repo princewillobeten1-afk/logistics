@@ -1,4 +1,6 @@
 import { Empty, Offline, Panel, Pill, ShipmentLink } from "@/app/components";
+import { retryDeadWorkItemAction } from "@/app/queue/actions";
+import { currentUser, may } from "@/lib/auth";
 import { relative } from "@/lib/format";
 import { query } from "@/lib/db";
 import { deadWork, queueStats } from "@/lib/queries";
@@ -16,6 +18,8 @@ type PendingRow = {
 };
 
 export default async function Queue() {
+  const user = await currentUser();
+  const canRetry = Boolean(user && may(user.role, "EDIT_SHIPMENT"));
   let stats, dead, pending;
   try {
     [stats, dead, pending] = await Promise.all([
@@ -80,6 +84,7 @@ export default async function Queue() {
                   <th scope="col">Step</th>
                   <th scope="col">Attempts</th>
                   <th scope="col">Last error</th>
+                  {canRetry ? <th scope="col">Action</th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -93,6 +98,16 @@ export default async function Queue() {
                     <td className="text-crit text-xs">
                       {row.last_error}
                     </td>
+                    {canRetry ? (
+                      <td>
+                        <form action={retryDeadWorkItemAction}>
+                          <input type="hidden" name="workItemId" value={row.id} />
+                          <button type="submit" className="btn-ghost-sm">
+                            Retry
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
                   </tr>
                 ))}
               </tbody>

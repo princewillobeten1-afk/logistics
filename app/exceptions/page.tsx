@@ -1,10 +1,14 @@
 import { Empty, Offline, Panel, Pill, ShipmentLink } from "@/app/components";
+import {
+  investigateExceptionAction,
+  resolveExceptionAction,
+} from "@/app/exceptions/actions";
 import { Live } from "@/app/live";
 import { PaginationBar } from "@/components/pagination-bar";
 import { TableSearchBar } from "@/components/table-search-bar";
-import { requireUser } from "@/lib/auth";
+import { may, requireUser } from "@/lib/auth";
 import { runWithOrgScope } from "@/lib/db";
-import { relative } from "@/lib/format";
+import { city, relative } from "@/lib/format";
 import { paginateArray } from "@/lib/pagination";
 import { listShipments, openExceptions } from "@/lib/queries";
 
@@ -16,6 +20,7 @@ export default async function Exceptions({
   searchParams: Promise<{ q?: string; page?: string; pageSize?: string }>;
 }) {
   const [user, sp] = await Promise.all([requireUser(), searchParams]);
+  const canEdit = may(user.role, "EDIT_SHIPMENT");
   let exceptions, inException;
   try {
     [exceptions, inException] = await runWithOrgScope(user.orgId, () =>
@@ -48,6 +53,7 @@ export default async function Exceptions({
     matcher: (e, q) =>
       (e.reference ?? "").toLowerCase().includes(q) ||
       (e.kind ?? "").toLowerCase().includes(q) ||
+      (e.summary ?? "").toLowerCase().includes(q) ||
       (e.severity ?? "").toLowerCase().includes(q) ||
       (e.detected_by ?? "").toLowerCase().includes(q),
   });
@@ -95,7 +101,8 @@ export default async function Exceptions({
               <thead>
                 <tr>
                   <th scope="col">Reference</th>
-                  <th scope="col">Customer</th>
+                  <th scope="col">Lane</th>
+                  <th scope="col">Customer / Order</th>
                   <th scope="col">Entered</th>
                 </tr>
               </thead>
@@ -104,6 +111,9 @@ export default async function Exceptions({
                   <tr key={s.id}>
                     <td className="ref">
                       <ShipmentLink reference={s.reference} />
+                    </td>
+                    <td>
+                      {city(s.origin)} → {city(s.destination)}
                     </td>
                     <td>{s.customer_ref ?? "—"}</td>
                     <td className="num text-faint">
@@ -149,9 +159,10 @@ export default async function Exceptions({
                 <tr>
                   <th scope="col">Severity</th>
                   <th scope="col">Shipment</th>
-                  <th scope="col">Issue</th>
+                  <th scope="col">Issue &amp; Details</th>
                   <th scope="col">Detected by</th>
                   <th scope="col">Raised</th>
+                  {canEdit ? <th scope="col">Actions</th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -169,11 +180,43 @@ export default async function Exceptions({
                     <td className="ref">
                       <ShipmentLink reference={e.reference} />
                     </td>
-                    <td>{(e.kind ?? "UNKNOWN").replace(/_/g, " ")}</td>
+                    <td>
+                      <div className="font-semibold">
+                        {(e.kind ?? "UNKNOWN").replace(/_/g, " ")}
+                      </div>
+                      {e.summary ? (
+                        <div className="text-xs text-muted" style={{ marginTop: 2, maxWidth: "46ch" }}>
+                          {e.summary}
+                        </div>
+                      ) : null}
+                    </td>
                     <td className="num">{e.detected_by ?? "system"}</td>
                     <td className="num text-faint">
                       {relative(e.created_at)}
                     </td>
+                    {canEdit ? (
+                      <td>
+                        <div className="row-center" style={{ gap: 6, flexWrap: "wrap" }}>
+                          {e.reference ? (
+                            <form action={investigateExceptionAction}>
+                              <input type="hidden" name="shipmentRef" value={e.reference} />
+                              <input type="hidden" name="kind" value={e.kind ?? ""} />
+                              <input type="hidden" name="summary" value={e.summary ?? ""} />
+                              <button type="submit" className="btn-ghost-sm">
+                                AI Investigate
+                              </button>
+                            </form>
+                          ) : null}
+                          <form action={resolveExceptionAction}>
+                            <input type="hidden" name="exceptionId" value={e.id} />
+                            <input type="hidden" name="shipmentRef" value={e.reference ?? ""} />
+                            <button type="submit" className="btn-ghost-sm">
+                              Resolve
+                            </button>
+                          </form>
+                        </div>
+                      </td>
+                    ) : null}
                   </tr>
                 ))}
               </tbody>

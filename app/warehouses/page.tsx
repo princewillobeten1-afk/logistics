@@ -1,10 +1,12 @@
-import { Empty, Offline, Panel } from "@/app/components";
+import { Empty, Offline, Panel, Pill, ShipmentLink } from "@/app/components";
+import { AddWarehouseForm, StarterNetworkButton } from "@/components/network-crud";
 import { PaginationBar } from "@/components/pagination-bar";
 import { TableSearchBar } from "@/components/table-search-bar";
 import { InventoryReservationChart } from "@/components/warehouses/inventory-reservation-chart";
 import { ThirdPartyClientsPanel } from "@/components/warehouses/third-party-clients-panel";
 import { WarehouseQuickCallButton } from "@/components/voice-agent/quick-call-strip";
 import { currentUser, may } from "@/lib/auth";
+import { city, relative } from "@/lib/format";
 import { paginateArray } from "@/lib/pagination";
 import { listInventory, listShipments, listWarehouses } from "@/lib/queries";
 import { computeClientFulfillmentReports } from "@/lib/verticals/freight-and-3pl";
@@ -97,15 +99,30 @@ export default async function Warehouses({
 
   return (
     <>
-      <div className="page-head">
-        <h1>Warehouse operations</h1>
-        <p>
-          Stock and dispatch capability. <strong>Dispatch lead time</strong> is
-          what makes allocation deadline-aware rather than merely stock-aware —
-          the nearest warehouse is not the fastest when it takes twice as long
-          to get goods onto a vehicle.
-        </p>
+      <div
+        className="page-head"
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "flex-start",
+          gap: 16,
+          flexWrap: "wrap",
+        }}
+      >
+        <div>
+          <h1>Warehouse operations</h1>
+          <p>
+            Stock, dispatch lead times, and active picking tasks.{" "}
+            <strong>Dispatch lead time</strong> makes allocation deadline-aware
+            rather than merely stock-aware.
+          </p>
+        </div>
+        {warehouses.length === 0 ? <StarterNetworkButton /> : <StarterNetworkButton compact />}
       </div>
+
+      <Panel title="Add warehouse & opening stock" hint="register a distribution centre or fulfillment hub">
+        <AddWarehouseForm />
+      </Panel>
 
       <dl className="tiles">
         <div className="tile">
@@ -321,12 +338,75 @@ export default async function Warehouses({
         />
       </Panel>
 
-      <Panel title="Picking and packing" hint="warehouse floor tasks">
-        <Empty
-          message="No open picking tasks"
-          hint="Stock is reserved against a shipment as soon as it is allocated. Picking instructions for the warehouse floor are not issued from here yet."
-        />
-      </Panel>
+      {(() => {
+        const dispatchQueue = shipments.filter((s) =>
+          ["ALLOCATED", "PLANNED", "SOURCING", "AWAITING_APPROVAL", "BOOKED"].includes(s.state),
+        );
+        return (
+          <Panel
+            title="Picking, packing & dispatch queue"
+            hint={`${dispatchQueue.length} shipment(s) staged for warehouse dispatch`}
+            flush
+          >
+            {dispatchQueue.length === 0 ? (
+              <Empty
+                message="No open picking or dispatch tasks"
+                hint="Allocated and booked shipments appear here automatically for floor picking, packing, and handover."
+              />
+            ) : (
+              <div
+                className="scroller"
+                tabIndex={0}
+                role="region"
+                aria-label="Warehouse picking and dispatch queue"
+              >
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">Shipment</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Origin → Destination</th>
+                      <th scope="col">Warehouse</th>
+                      <th scope="col">Cargo &amp; Qty</th>
+                      <th scope="col">Updated</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {dispatchQueue.slice(0, 25).map((s) => {
+                      const alloc = s.allocation as Record<string, unknown> | null;
+                      const cargo = s.cargo as Record<string, unknown> | null;
+                      const wh =
+                        (typeof alloc?.warehouse === "string" && alloc.warehouse) ||
+                        (typeof s.origin?.warehouse === "string" && s.origin.warehouse) ||
+                        "—";
+                      return (
+                        <tr key={s.id}>
+                          <td className="ref">
+                            <ShipmentLink reference={s.reference} />
+                          </td>
+                          <td>
+                            <Pill state={s.state} />
+                          </td>
+                          <td>
+                            {city(s.origin)} → {city(s.destination)}
+                          </td>
+                          <td className="ref">{wh}</td>
+                          <td className="num">
+                            {String(cargo?.description ?? "General freight").slice(0, 40)}
+                            {cargo?.quantity ? ` · ${String(cargo.quantity)} unit(s)` : ""}
+                            {cargo?.weight_kg ? ` · ${String(cargo.weight_kg)} kg` : ""}
+                          </td>
+                          <td className="num text-faint">{relative(s.updated_at)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Panel>
+        );
+      })()}
     </>
   );
 }

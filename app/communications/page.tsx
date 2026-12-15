@@ -1,4 +1,6 @@
+import Link from "next/link";
 import { Empty, Offline, Panel, Pill, ShipmentLink } from "@/app/components";
+import { listChannels } from "@/app/settings/channel-actions";
 import { GmailConnect } from "@/app/settings/gmail-connect";
 import { relative } from "@/lib/format";
 import { listCommunications } from "@/lib/queries";
@@ -7,15 +9,18 @@ export const dynamic = "force-dynamic";
 
 const CHANNELS = [
   ["TELEGRAM", "customers and carriers message your bot directly"],
-  ["WHATSAPP", "message templates must be approved by Meta before you can start a conversation"],
+  ["WHATSAPP", "Meta Cloud API webhook and customer replies"],
+  ["WIDGET", "embeddable live website chat bubble for customer orders & tracking"],
   ["GMAIL", "connect with Google Sign-In to read support mail and send replies"],
-  ["PORTAL", "the tracking page customers use to check on a delivery"],
 ];
 
 export default async function Communications() {
-  let messages;
+  let messages, connectedChannels;
   try {
-    messages = await listCommunications();
+    [messages, connectedChannels] = await Promise.all([
+      listCommunications(),
+      listChannels().catch(() => []),
+    ]);
   } catch (error) {
     return (
       <>
@@ -26,6 +31,8 @@ export default async function Communications() {
       </>
     );
   }
+
+  const channelMap = new Map(connectedChannels.map((c) => [c.channel, c]));
 
   const inbound = messages.filter((m) => m.direction === "INBOUND");
   const unscreened = inbound.filter((m) => !m.safety_checked);
@@ -81,15 +88,36 @@ export default async function Communications() {
               </tr>
             </thead>
             <tbody>
-              {CHANNELS.map(([channel, note]) => (
-                <tr key={channel}>
-                  <td className="ref">{channel}</td>
-                  <td>
-                    <Pill state="PENDING" />
-                  </td>
-                  <td className="text-muted">{note}</td>
-                </tr>
-              ))}
+              {CHANNELS.map(([channel, note]) => {
+                const live = channelMap.get(channel);
+                const status =
+                  live?.state === "VERIFIED"
+                    ? live.enabled
+                      ? "OK"
+                      : "PENDING"
+                    : live?.state === "ERROR"
+                      ? "ALERT"
+                      : "PENDING";
+                return (
+                  <tr key={channel}>
+                    <td className="ref">
+                      <Link href="/settings">{channel}</Link>
+                    </td>
+                    <td>
+                      <Pill state={status} />
+                    </td>
+                    <td className="text-muted">
+                      {note}
+                      {live?.last_inbound_at ? (
+                        <span className="text-faint">
+                          {" "}
+                          · last inbound {relative(live.last_inbound_at)}
+                        </span>
+                      ) : null}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -116,6 +144,7 @@ export default async function Communications() {
                   <th scope="col">Channel</th>
                   <th scope="col">Direction</th>
                   <th scope="col">Recipient</th>
+                  <th scope="col">Message</th>
                   <th scope="col">Screened</th>
                   <th scope="col">State</th>
                 </tr>
@@ -134,6 +163,13 @@ export default async function Communications() {
                     </td>
                     <td className="num">{m.direction.toLowerCase()}</td>
                     <td className="num">{m.recipient ?? "—"}</td>
+                    <td className="text-muted" style={{ maxWidth: "38ch" }}>
+                      {m.body
+                        ? m.body.length > 110
+                          ? `${m.body.slice(0, 110)}…`
+                          : m.body
+                        : m.subject ?? "—"}
+                    </td>
                     <td>
                       {m.direction === "INBOUND" ? (
                         <Pill state={m.safety_checked ? "OK" : "ALERT"} />

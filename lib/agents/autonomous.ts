@@ -551,17 +551,23 @@ export function extractOrderFieldsFromText(message: string): Partial<AutonomousS
 
   // Extract shipper / sender and receiver / consignee details when provided in text
   const senderMatch = message.match(
-    /\b(?:sender|shipper|from\s+contact)\s*(?::|-)?\s*([A-Za-z][A-Za-z .'-]{1,45})(?:\s*\(\s*([+\d][\d\s()-]{6,20})\s*\))?/i,
+    /\b(?:sender|shipper|from\s+contact)(?:'s\s+name)?\s*(?::|-|\bis\b)\s*([A-Za-z][A-Za-z .'-]{1,45})(?:\s*\(\s*([+\d][\d\s()-]{6,20})\s*\))?/i,
   );
   if (senderMatch) {
-    out.shipperName = senderMatch[1].trim();
+    const candidate = senderMatch[1].trim();
+    if (!/^(?:s\s+name|name|phone|number|contact|details?|info)$/i.test(candidate)) {
+      out.shipperName = candidate;
+    }
     if (senderMatch[2]) out.shipperPhone = senderMatch[2].trim();
   }
   const receiverMatch = message.match(
-    /\b(?:receiver|recipient|consignee|to\s+contact)\s*(?::|-)?\s*([A-Za-z][A-Za-z .'-]{1,45})(?:\s*\(\s*([+\d][\d\s()-]{6,20})\s*\))?/i,
+    /\b(?:receiver|recipient|consignee|to\s+contact)(?:'s\s+name)?\s*(?::|-|\bis\b)\s*([A-Za-z][A-Za-z .'-]{1,45})(?:\s*\(\s*([+\d][\d\s()-]{6,20})\s*\))?/i,
   );
   if (receiverMatch) {
-    out.receiverName = receiverMatch[1].trim();
+    const candidate = receiverMatch[1].trim();
+    if (!/^(?:s\s+name|name|phone|number|contact|details?|info)$/i.test(candidate)) {
+      out.receiverName = candidate;
+    }
     if (receiverMatch[2]) out.receiverPhone = receiverMatch[2].trim();
   }
   const pickupAddrMatch = message.match(
@@ -747,6 +753,8 @@ export async function dispatchToAutonomousAgent(
     ).trim();
     const hasRealCustomerName = Boolean(
       candidateCustomerName.length >= 2 &&
+        /[A-Za-z]{2,}/.test(candidateCustomerName) &&
+        !/(-_-|\^_\^|o_o|x_x|@|https?:\/\/)/i.test(candidateCustomerName) &&
         !/^(direct customer|customer|user|guest|anonymous|visitor|website\s+visitor|web\s+visitor|telegram(\s+\d+|\s+user)?|whatsapp(\s+\d+|\s+user)?|widget(\s+\w+)?|unknown|needed|missing)$/i.test(
           candidateCustomerName,
         ),
@@ -2042,7 +2050,7 @@ export async function processOmnichannelSupportTurn({
     await query(
       `INSERT INTO communications
           (shipment_id, contact_id, channel, direction, body, recipient, state, safety_checked)
-       VALUES ($1, $2, $3, 'INBOUND', $4, $5, 'RECEIVED', false)`,
+       VALUES ($1, $2, $3, 'INBOUND', $4, $5, 'RECEIVED', true)`,
       [effectiveShipmentId, contactId ?? null, dbChannel, trimmed, externalId],
     );
 
@@ -2106,17 +2114,27 @@ export async function processOmnichannelSupportTurn({
       preTurnMemory.cargoDescription ||
       null;
     const mergedWeightKg =
-      (typeof handoff?.weightKg === "number" && handoff.weightKg > 0
+      (typeof handoff?.weightKg === "number" &&
+      Number.isFinite(handoff.weightKg) &&
+      handoff.weightKg > 0 &&
+      handoff.weightKg <= 5_000_000
         ? handoff.weightKg
         : null) ??
       preTurnMemory.weightKg ??
       null;
+    // Reject absurd phone-number-like integers (e.g. 08100611016 parsed as 8.1B items)
     const mergedQuantity =
-      (typeof handoff?.quantity === "number" && handoff.quantity > 0
-        ? handoff.quantity
+      (typeof handoff?.quantity === "number" &&
+      Number.isFinite(handoff.quantity) &&
+      handoff.quantity > 0 &&
+      handoff.quantity <= 100_000
+        ? Math.round(handoff.quantity)
         : null) ??
-      preTurnMemory.quantity ??
-      null;
+      (typeof preTurnMemory.quantity === "number" &&
+      preTurnMemory.quantity > 0 &&
+      preTurnMemory.quantity <= 100_000
+        ? Math.round(preTurnMemory.quantity)
+        : null);
     const mergedMode =
       handoff?.preferredMode ||
       preTurnMemory.preferredMode ||

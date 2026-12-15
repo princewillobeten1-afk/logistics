@@ -511,12 +511,26 @@ export type OrderRow = {
   required_by: Date | null;
   customer: string | null;
   items: string;
+  shipment_reference?: string | null;
+  origin_city?: string | null;
+  destination_city?: string | null;
+  cargo_description?: string | null;
+  weight_kg?: string | null;
 };
 
 export async function listOrders() {
   return query<OrderRow>(
     `SELECT o.id, o.reference, o.state, o.source, o.currency, o.ordered_at,
-            o.required_by, c.name AS customer, count(i.id)::text AS items
+            o.required_by,
+            COALESCE(c.name, NULLIF(o.raw->>'customerName', '')) AS customer,
+            count(i.id)::text AS items,
+            (SELECT s.reference FROM shipments s
+              WHERE s.order_id = o.id OR s.customer_ref = o.reference
+              ORDER BY s.created_at DESC LIMIT 1) AS shipment_reference,
+            NULLIF(o.raw->>'originCity', '') AS origin_city,
+            NULLIF(o.raw->>'destinationCity', '') AS destination_city,
+            NULLIF(o.raw->>'cargoDescription', '') AS cargo_description,
+            NULLIF(o.raw->>'weightKg', '') AS weight_kg
        FROM orders o
        LEFT JOIN customers c ON c.id = o.customer_id
        LEFT JOIN order_items i ON i.order_id = o.id
@@ -539,7 +553,16 @@ export async function listOrdersPaginated(options: {
   const rows = await query<OrderRow & { total_count?: string }>(
     `/* paginated_orders */
      SELECT o.id, o.reference, o.state, o.source, o.currency, o.ordered_at,
-            o.required_by, c.name AS customer, count(i.id)::text AS items,
+            o.required_by,
+            COALESCE(c.name, NULLIF(o.raw->>'customerName', '')) AS customer,
+            count(i.id)::text AS items,
+            (SELECT s.reference FROM shipments s
+              WHERE s.order_id = o.id OR s.customer_ref = o.reference
+              ORDER BY s.created_at DESC LIMIT 1) AS shipment_reference,
+            NULLIF(o.raw->>'originCity', '') AS origin_city,
+            NULLIF(o.raw->>'destinationCity', '') AS destination_city,
+            NULLIF(o.raw->>'cargoDescription', '') AS cargo_description,
+            NULLIF(o.raw->>'weightKg', '') AS weight_kg,
             COUNT(*) OVER()::text AS total_count
        FROM orders o
        LEFT JOIN customers c ON c.id = o.customer_id
@@ -548,7 +571,10 @@ export async function listOrdersPaginated(options: {
         AND (
           $2 = ''
           OR o.reference ILIKE '%' || $2 || '%'
-          OR COALESCE(c.name, '') ILIKE '%' || $2 || '%'
+          OR COALESCE(c.name, o.raw->>'customerName', '') ILIKE '%' || $2 || '%'
+          OR COALESCE(o.raw->>'originCity', '') ILIKE '%' || $2 || '%'
+          OR COALESCE(o.raw->>'destinationCity', '') ILIKE '%' || $2 || '%'
+          OR COALESCE(o.raw->>'cargoDescription', '') ILIKE '%' || $2 || '%'
           OR o.source::text ILIKE '%' || $2 || '%'
           OR o.state::text ILIKE '%' || $2 || '%'
         )
@@ -569,7 +595,10 @@ export async function listOrdersPaginated(options: {
           AND (
             $2 = ''
             OR o.reference ILIKE '%' || $2 || '%'
-            OR COALESCE(c.name, '') ILIKE '%' || $2 || '%'
+            OR COALESCE(c.name, o.raw->>'customerName', '') ILIKE '%' || $2 || '%'
+            OR COALESCE(o.raw->>'originCity', '') ILIKE '%' || $2 || '%'
+            OR COALESCE(o.raw->>'destinationCity', '') ILIKE '%' || $2 || '%'
+            OR COALESCE(o.raw->>'cargoDescription', '') ILIKE '%' || $2 || '%'
             OR o.source::text ILIKE '%' || $2 || '%'
             OR o.state::text ILIKE '%' || $2 || '%'
           )`,
@@ -1087,15 +1116,18 @@ export async function migrations() {
 export async function openExceptions() {
   return query<{
     id: string;
+    shipment_id: string | null;
     kind: string;
     severity: string;
+    state: string;
+    summary: string | null;
     detected_by: string;
     detail: Record<string, unknown>;
     created_at: Date;
     reference: string | null;
   }>(
-    `SELECT e.id, e.kind, e.severity, e.detected_by, e.detail, e.created_at,
-            s.reference
+    `SELECT e.id, e.shipment_id, e.kind, e.severity, e.state, e.summary,
+            e.detected_by, e.detail, e.created_at, s.reference
        FROM exceptions e
        LEFT JOIN shipments s ON s.id = e.shipment_id
       WHERE e.state <> 'RESOLVED'

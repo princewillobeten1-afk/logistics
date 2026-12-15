@@ -6,7 +6,7 @@ import { queryAs, runWithOrgScope } from "@/lib/db";
 import {
   ALLOWED_DOCUMENT_MIME_TYPES,
   MAX_DOCUMENT_BYTES,
-  saveTenantDocumentBlob,
+  saveTenantDocumentBlobAsync,
 } from "@/lib/documents/storage";
 import { isSameOriginMutation } from "@/lib/intelligence/access";
 import { listDocuments } from "@/lib/queries";
@@ -169,7 +169,7 @@ export async function POST(req: NextRequest) {
 
   let saved;
   try {
-    saved = saveTenantDocumentBlob({
+    saved = await saveTenantDocumentBlobAsync({
       orgId: user.orgId,
       filename,
       contentType,

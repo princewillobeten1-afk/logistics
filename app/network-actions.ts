@@ -865,3 +865,31 @@ export async function runConsolidationAction(): Promise<ActionResult> {
     return { ok: false, message: error instanceof Error ? error.message : "Could not consolidate shipments." };
   }
 }
+
+export async function toggleCarrierApprovedFormAction(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  if (!may(user.role, "ADMINISTER") && !may(user.role, "APPROVE")) return;
+
+  const carrierId = String(formData.get("carrierId") ?? "").trim();
+  const nextApproved = String(formData.get("approved") ?? "") === "true";
+  if (!carrierId) return;
+
+  await query(
+    `UPDATE carriers
+        SET approved = $1, updated_at = now()
+      WHERE id = $2`,
+    [nextApproved, carrierId],
+  );
+
+  await recordAudit({
+    actor: user.email,
+    actorType: "USER",
+    orgId: user.orgId,
+    action: nextApproved ? "CARRIER_APPROVED" : "CARRIER_UNAPPROVED",
+    entityType: "carrier",
+    entityId: carrierId,
+    after: { approved: nextApproved },
+  });
+
+  revalidateNetworkPaths();
+}
