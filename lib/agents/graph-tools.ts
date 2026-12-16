@@ -829,10 +829,16 @@ export async function toolCarrierSourceAndBook(input: {
     approved?: boolean | null;
     reliability_score?: number | string | null;
   }>(
-    `SELECT id, code, name, modes, approved, reliability_score
-       FROM carriers
-      WHERE active = true
-      ORDER BY approved DESC, COALESCE(reliability_score, 0.85) DESC
+    `SELECT c.id, c.code, c.name, c.modes, c.approved,
+            COALESCE(
+              (SELECT avg(COALESCE(cp.on_time_rate, cp.service_score))
+                 FROM carrier_performance cp
+                WHERE cp.carrier_id = c.id),
+              0.90
+            ) AS reliability_score
+       FROM carriers c
+      WHERE c.active = true
+      ORDER BY c.approved DESC, reliability_score DESC, c.name ASC
       LIMIT 10`,
   ).catch(() => []);
 
@@ -1072,17 +1078,44 @@ export async function toolExceptionInvestigateAndRecover(input: {
   const mutations: string[] = [];
   if (input.shipmentId) {
     try {
-      await query(
-        `INSERT INTO exceptions (shipment_id, kind, severity, state, detected_by, summary, detail)
-         VALUES ($1, 'OPERATIONAL_EXCEPTION', 'HIGH', 'OPEN', 'agent:exception-resolution', $2, $3::jsonb)
-         ON CONFLICT DO NOTHING`,
-        [
-          input.shipmentId,
-          input.exceptionSummary,
-          JSON.stringify({ triagedBy: "langgraph:exception-resolution" }),
-        ],
+      const existing = await query<{ id: string; kind: string }>(
+        `SELECT id, kind
+           FROM exceptions
+          WHERE shipment_id = $1
+            AND state <> 'RESOLVED'
+          ORDER BY created_at DESC
+          LIMIT 1`,
+        [input.shipmentId],
       );
-      mutations.push("exceptions.upsert(OPEN)");
+      if (existing[0]?.id) {
+        await query(
+          `UPDATE exceptions
+              SET detail = COALESCE(detail, '{}'::jsonb) || $1::jsonb,
+                  updated_at = now()
+            WHERE id = $2`,
+          [
+            JSON.stringify({
+              triagedBy: "langgraph:exception-resolution",
+              triagedAt: new Date().toISOString(),
+              triageSummary: input.exceptionSummary,
+            }),
+            existing[0].id,
+          ],
+        );
+        mutations.push(`exceptions.triaged(${existing[0].kind})`);
+      } else {
+        await query(
+          `INSERT INTO exceptions (shipment_id, kind, severity, state, detected_by, summary, detail)
+           VALUES ($1, 'OPERATIONAL_EXCEPTION', 'HIGH', 'OPEN', 'agent:exception-resolution', $2, $3::jsonb)
+           ON CONFLICT DO NOTHING`,
+          [
+            input.shipmentId,
+            input.exceptionSummary,
+            JSON.stringify({ triagedBy: "langgraph:exception-resolution" }),
+          ],
+        );
+        mutations.push("exceptions.upsert(OPEN)");
+      }
     } catch (err) {
       logToolWarning("exception upsert", err);
     }
