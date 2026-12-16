@@ -46,6 +46,7 @@ import {
   throughput,
 } from "@/lib/queries";
 import type { CoreAgentId } from "./catalog";
+import { compactContextSnapshot, getSharedMemoryForAgent } from "./memory";
 
 function safeIso(v: unknown): string | null {
   if (!v) return null;
@@ -242,12 +243,19 @@ export async function gatherOperationalContext(
     }
   }
 
+  const hasFocus = Boolean(targetShipment);
+  const sharedMemory = await getSharedMemoryForAgent({
+    agentId,
+    shipmentId: targetShipment?.id ?? null,
+  }).catch(() => null);
+
   const base: Record<string, unknown> = {
     tenantWorkspaceId: verifiedOrgId,
     overview: stats,
     shipmentCountsByState: counts,
     workQueueByState: queue,
     ...(targetDetails ? { focusShipment: targetDetails } : {}),
+    ...(sharedMemory ? { sharedMemory } : {}),
   };
 
   if (
@@ -311,14 +319,37 @@ export async function gatherOperationalContext(
     const shipments = applyShipmentScope(rawShipments);
     base.planningAndTransitShipments = shipments
       .filter((s) => !["CLOSED", "CANCELLED", "FAILED"].includes(s.state))
-      .slice(0, 18)
+      .slice(0, hasFocus ? 6 : 12)
       .map(summarizeShipment);
-    base.conveyances = conveyances;
-    base.drivers = drivers;
+    base.conveyances = conveyances.slice(0, hasFocus ? 10 : 18).map((v) => ({
+      id: v.id,
+      mode: v.mode,
+      kind: v.kind,
+      registration: v.registration,
+      carrier_name: v.carrier_name,
+      capacity_kg: v.capacity_kg,
+      reefer: v.reefer,
+      hazmat_certified: v.hazmat_certified,
+      assigned_to: v.assigned_to,
+      active: v.active,
+    }));
+    base.drivers = drivers.slice(0, hasFocus ? 10 : 18).map((d) => ({
+      id: d.id,
+      name: d.name,
+      city: d.current_city ?? null,
+      duty_status: d.duty_status ?? "AVAILABLE",
+      hos_drive_remaining_hours: d.hos_drive_remaining_hours ?? null,
+      days_to_expiry: d.days_to_expiry ?? null,
+      licence_expiry: safeIso(d.licence_expiry),
+      hazmat_certified: d.hazmat_certified,
+      reefer_capable: d.reefer_capable ?? false,
+      vehicle_registration: d.vehicle_registration ?? null,
+      active: d.active,
+    }));
     base.legStatsByMode = legs;
-    base.topLanes = lanes.slice(0, 10);
+    base.topLanes = lanes.slice(0, hasFocus ? 5 : 8);
     base.nearbyDriverRecommendations = buildNearbyDriverMatchesForShipments(
-      shipments,
+      hasFocus && targetShipment ? [targetShipment] : shipments,
       drivers,
       locations,
     );
@@ -335,11 +366,18 @@ export async function gatherOperationalContext(
       listShipments(),
     ]);
     const shipments = applyShipmentScope(rawShipments);
-    base.carriers = carriers;
-    base.pendingApprovals = approvals;
+    base.carriers = carriers.slice(0, 15).map((c) => ({
+      id: c.id,
+      code: c.code,
+      name: c.name,
+      modes: c.modes,
+      approved: c.approved,
+      active: c.active,
+    }));
+    base.pendingApprovals = approvals.slice(0, 10);
     base.sourcingShipments = shipments
       .filter((s) => ["SOURCING", "AWAITING_APPROVAL", "PLANNED"].includes(s.state))
-      .slice(0, 10)
+      .slice(0, hasFocus ? 5 : 10)
       .map(summarizeShipment);
   }
 
@@ -357,10 +395,32 @@ export async function gatherOperationalContext(
     const inventory = filterByBranchScope(rawInventory, scopeUser, (inv) => [
       inv.warehouse,
     ]);
-    base.orders = orders.slice(0, 20);
-    base.draftShipments = applyShipmentScope(rawDrafts).slice(0, 15).map(summarizeShipment);
-    base.warehouses = warehouses;
-    base.inventory = inventory;
+    base.orders = orders.slice(0, hasFocus ? 8 : 15).map((o) => ({
+      reference: o.reference,
+      state: o.state,
+      source: o.source,
+      customer: o.customer,
+      ordered_at: safeIso(o.ordered_at),
+    }));
+    base.draftShipments = applyShipmentScope(rawDrafts)
+      .slice(0, hasFocus ? 5 : 10)
+      .map(summarizeShipment);
+    base.warehouses = warehouses.slice(0, 12).map((w) => ({
+      code: w.code,
+      name: w.name,
+      city: w.city,
+      dispatch_lead_hours: w.dispatch_lead_hours,
+      handles_hazmat: w.handles_hazmat,
+      handles_reefer: w.handles_reefer,
+      active: w.active,
+    }));
+    base.inventory = inventory.slice(0, 20).map((inv) => ({
+      warehouse: inv.warehouse,
+      sku: inv.sku,
+      on_hand: inv.on_hand,
+      reserved: inv.reserved,
+      available: Number(inv.on_hand) - Number(inv.reserved),
+    }));
   }
 
   if (agentId === "ai-customer-support" || agentId === "customer-communication") {
@@ -379,14 +439,25 @@ export async function gatherOperationalContext(
         `SELECT c.id, c.channel, c.display_name, c.escalated_at, c.escalation_reason, c.draft, c.last_seen_at
            FROM channel_contacts c
           ORDER BY c.last_seen_at DESC
-          LIMIT 20`,
+          LIMIT 12`,
       ),
       listShipments(),
     ]);
-    base.customers = customers;
-    base.recentCommunications = communications.slice(0, 20);
-    base.supportThreads = threads;
-    base.customerSafeShipments = shipments.slice(0, 15).map((s) => ({
+    // Prioritize conversation messages relevant to the focused shipment first
+    const focusedComms = targetShipment
+      ? communications.filter((m) => m.reference === targetShipment.reference)
+      : [];
+    const otherComms = targetShipment
+      ? communications.filter((m) => m.reference !== targetShipment.reference)
+      : communications;
+    base.customers = customers.slice(0, hasFocus ? 6 : 12).map((c) => ({
+      code: c.code,
+      name: c.name,
+      active: c.active,
+    }));
+    base.recentCommunications = [...focusedComms, ...otherComms].slice(0, hasFocus ? 10 : 14);
+    base.supportThreads = threads.slice(0, hasFocus ? 6 : 10);
+    base.customerSafeShipments = shipments.slice(0, hasFocus ? 6 : 12).map((s) => ({
       reference: s.reference,
       state: s.state,
       customer: s.customer_ref,
@@ -487,8 +558,12 @@ export async function gatherOperationalContext(
     base.carriers = carriers.slice(0, 12);
   }
 
+  const budgetedSnapshot = compactContextSnapshot(base, {
+    maxChars: agentId === "orchestrator" ? 28_000 : 18_000,
+  });
+
   return {
-    snapshot: base,
+    snapshot: budgetedSnapshot,
     shipmentId: targetShipment?.id ?? null,
     resolvedReference: targetShipment?.reference ?? null,
   };

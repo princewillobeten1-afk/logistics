@@ -29,6 +29,7 @@ import {
   toolVoiceConfirmBooking,
   toolWarehouseAllocate,
 } from "./graph-tools";
+import { recordAgentMemory, recordSharedExecutionState } from "./memory";
 
 const SupervisorDecisionZod = z.object({
   nextAgent: z.enum([
@@ -111,6 +112,20 @@ async function logGraphAgentRun(input: {
   } catch {
     // Non-fatal telemetry write
   }
+  await recordAgentMemory({
+    shipmentId: input.shipmentId,
+    agentId: input.agent,
+    scope: input.agent === "orchestrator" ? "DECISION" : "TOOL_RESULT",
+    importance: input.status === "ERROR" ? 9 : input.agent === "orchestrator" ? 8 : 7,
+    summary: input.summary,
+    payload: {
+      job: input.job,
+      model: input.model,
+      mutations: input.mutations,
+      status: input.status ?? "OK",
+      engine: "langgraph",
+    },
+  }).catch(() => {});
 }
 
 /**
@@ -781,6 +796,28 @@ export async function runLogisticsOrderGraph(input: {
       currentStage: "INTAKE",
     });
 
+    await recordSharedExecutionState({
+      threadId,
+      shipmentId: finalState.shipmentId,
+      shipmentRef: finalState.shipmentReference,
+      orderRef: finalState.orderReference,
+      stage: finalState.currentStage,
+      summary:
+        finalState.finalSummary ||
+        `Completed ${finalState.orderReference ?? "order"} / ${finalState.shipmentReference ?? "shipment"} at stage ${finalState.currentStage}.`,
+      mutations: finalState.agentMessages.flatMap((m) => m.mutations),
+      artifacts: {
+        sourceChannel: input.sourceChannel,
+        allocationSummary: finalState.allocationSummary,
+        planSummary: finalState.planSummary,
+        bookedCarrierName: finalState.bookedCarrierName,
+        bookingRef: finalState.bookingRef,
+        approvalId: finalState.approvalId,
+        exceptionSummary: finalState.exceptionSummary,
+        stepsExecuted: finalState.agentMessages.length,
+      },
+    }).catch(() => {});
+
     return {
       threadId,
       customerId: finalState.customerId,
@@ -842,6 +879,28 @@ export async function continueShipmentWithLangGraph(input: {
         input.sourceChannel.toUpperCase(),
       ),
     });
+
+    await recordSharedExecutionState({
+      threadId,
+      shipmentId: finalState.shipmentId,
+      shipmentRef: finalState.shipmentReference,
+      orderRef: finalState.orderReference,
+      stage: finalState.currentStage,
+      summary:
+        finalState.finalSummary ||
+        `Completed ${finalState.orderReference ?? "order"} / ${finalState.shipmentReference ?? "shipment"} at stage ${finalState.currentStage}.`,
+      mutations: finalState.agentMessages.flatMap((m) => m.mutations),
+      artifacts: {
+        sourceChannel: input.sourceChannel,
+        allocationSummary: finalState.allocationSummary,
+        planSummary: finalState.planSummary,
+        bookedCarrierName: finalState.bookedCarrierName,
+        bookingRef: finalState.bookingRef,
+        approvalId: finalState.approvalId,
+        exceptionSummary: finalState.exceptionSummary,
+        stepsExecuted: finalState.agentMessages.length,
+      },
+    }).catch(() => {});
 
     return {
       threadId,

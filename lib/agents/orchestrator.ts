@@ -18,6 +18,7 @@ import {
   type CoreAgentId,
 } from "./catalog";
 import { gatherOperationalContext, type AgentUserScope } from "./context";
+import { recordAgentMemory } from "./memory";
 import {
   generateAgentJson,
   getActiveModelName,
@@ -549,6 +550,27 @@ export async function executeAgentTask({
       text: JSON.stringify(finalResult.delegations),
     });
 
+    await recordAgentMemory({
+      shipmentId,
+      shipmentRef: resolvedReference,
+      agentId: "orchestrator",
+      scope: "DECISION",
+      importance: finalResult.requiresHumanApproval ? 9 : 8,
+      summary: finalResult.summary,
+      payload: {
+        task: trimmedTask.slice(0, 240),
+        delegatedAgents: finalResult.delegations.map((d) => ({
+          agentId: d.agentId,
+          status: d.status ?? "OK",
+          finding: d.finding.slice(0, 180),
+        })),
+        recommendedActions: finalResult.recommendedActions.slice(0, 5),
+        requiresHumanApproval: finalResult.requiresHumanApproval,
+        escalationReason: finalResult.escalationReason,
+        confidence: finalResult.confidence,
+      },
+    }).catch(() => {});
+
     if (actorEmail) {
       try {
         await query(
@@ -622,6 +644,22 @@ export async function executeAgentTask({
     reasoning: normalized.summary,
     text: normalized.findings.join(" | "),
   });
+
+  await recordAgentMemory({
+    shipmentId,
+    shipmentRef: resolvedReference,
+    agentId: agent.id,
+    scope: normalized.requiresHumanApproval ? "DECISION" : "TASK_HISTORY",
+    importance: normalized.requiresHumanApproval ? 8 : 6,
+    summary: normalized.summary,
+    payload: {
+      task: trimmedTask.slice(0, 200),
+      findings: normalized.findings.slice(0, 5),
+      recommendedActions: normalized.recommendedActions.slice(0, 4),
+      requiresHumanApproval: normalized.requiresHumanApproval,
+      confidence: normalized.confidence,
+    },
+  }).catch(() => {});
 
   return {
     agent,
@@ -924,6 +962,24 @@ export async function runCustomerSupportWithGemini({
       reasoning: res.data.escalationReason ?? "Escalated by AI Customer Support Agent",
       text: question,
     });
+  }
+
+  if (shipmentId || reference) {
+    await recordAgentMemory({
+      shipmentId,
+      shipmentRef: reference ?? null,
+      agentId: "ai-customer-support",
+      scope: "CONVERSATION",
+      importance: res.data.shouldEscalate ? 8 : 5,
+      summary: `${sourceChannel} customer inquiry (${autonomousHandoff.intent}): ${res.data.reply.trim().slice(0, 260)}`,
+      payload: {
+        channel: sourceChannel,
+        intent: autonomousHandoff.intent,
+        shouldEscalate: Boolean(res.data.shouldEscalate),
+        escalationReason: res.data.escalationReason ?? null,
+      },
+      ttlHours: 24 * 7,
+    }).catch(() => {});
   }
 
   return {
