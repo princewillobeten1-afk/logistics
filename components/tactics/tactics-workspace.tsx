@@ -93,31 +93,37 @@ export function TacticsWorkspace({
   return (
     <div className="tac-shell">
       <header className="tac-header">
-        <div>
-          <p className="tac-kicker">
-            Logistics Strategy Playbook · 7 Execution Tactics · {snapshot.orgName}
-          </p>
+        <div className="tac-header-copy">
+          <div className="tac-kicker-row">
+            <span className="tac-kicker">Logistics Strategy Playbook</span>
+            <span className="tac-kicker-sep" aria-hidden="true">·</span>
+            <span className="tac-kicker-badge">7 Execution Tactics</span>
+            <span className="tac-kicker-sep" aria-hidden="true">·</span>
+            <span className="tac-kicker-org">{snapshot.orgName}</span>
+          </div>
           <h1>Logistics Strategy Tactics</h1>
           <p className="tac-lead">
-            Operational workflows for supplier planning cadence, continuous improvement,
-            GPS and barcode precision tracking, in-transit flow-through, postponement
-            centers, mixed-SKU consolidation, and pre-arrival customs clearance.
+            Coordinate supplier planning cadence, continuous improvement, GPS &amp; barcode
+            precision tracking, in-transit flow-through, postponement centers, mixed-SKU
+            consolidation, and pre-arrival customs clearance.
           </p>
         </div>
 
-        <button
-          type="button"
-          className="bi-btn-outline"
-          disabled={busy}
-          onClick={() => void refreshSnapshot()}
-        >
-          <RefreshCw
-            size={14}
-            className={busy ? "bi-spin" : undefined}
-            aria-hidden="true"
-          />
-          <span>{busy ? "Syncing…" : "Refresh"}</span>
-        </button>
+        <div className="tac-header-actions">
+          <button
+            type="button"
+            className="bi-btn-outline"
+            disabled={busy}
+            onClick={() => void refreshSnapshot()}
+          >
+            <RefreshCw
+              size={14}
+              className={busy ? "bi-spin" : undefined}
+              aria-hidden="true"
+            />
+            <span>{busy ? "Syncing…" : "Refresh"}</span>
+          </button>
+        </div>
       </header>
 
       {readOnly ? (
@@ -144,16 +150,21 @@ export function TacticsWorkspace({
         </div>
       ) : null}
 
-      {/* 7-Tactic Overview Grid (each item opens its dedicated execution workspace) */}
-      <section aria-label="Seven logistics tactics readiness" className="tac-score-grid">
+      {/* 7-Tactic Balanced Interactive Grid (serves as both KPI overview and tactic selector) */}
+      <section
+        aria-label="Seven logistics tactics readiness"
+        className="tac-score-grid"
+        role="tablist"
+      >
         {snapshot.scorecards.map((card) => {
           const isActive = activeTactic === card.id;
           return (
             <button
               key={card.id}
               type="button"
+              role="tab"
+              aria-selected={isActive}
               className={`tac-score-card${isActive ? " is-active" : ""}`}
-              aria-pressed={isActive}
               onClick={() => {
                 setActiveTactic(card.id);
                 setSuccessMsg(null);
@@ -175,30 +186,6 @@ export function TacticsWorkspace({
           );
         })}
       </section>
-
-      {/* Single-Row Interactive Tactic Switcher */}
-      <div
-        className="tac-tab-bar"
-        role="tablist"
-        aria-label="Select logistics tactic workbench"
-      >
-        {snapshot.scorecards.map((card) => (
-          <button
-            key={card.id}
-            type="button"
-            role="tab"
-            aria-selected={activeTactic === card.id}
-            className={`bi-seg-btn${activeTactic === card.id ? " is-active" : ""}`}
-            onClick={() => {
-              setActiveTactic(card.id);
-              setSuccessMsg(null);
-              setErrorMsg(null);
-            }}
-          >
-            {card.shortLabel}
-          </button>
-        ))}
-      </div>
 
       {/* Active Tactic Execution Workbench */}
       <section aria-label="Active tactic workbench">
