@@ -1,0 +1,59 @@
+# Render Blueprint for LogisOps Control Tower (Web + Python Autonomous Worker)
+# Both services share the same Supabase PostgreSQL DATABASE_URL (Session Pooler, port 5432).
+services:
+  - type: web
+    name: logisops
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    healthCheckPath: /api/agents/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: SESSION_SECRET
+        sync: false
+      - key: CREDENTIALS_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_ORCHESTRATOR_MODEL
+        value: gemini-4-neon
+      - key: GEMINI_MODEL
+        value: gemini-4-hydrogen
+      - key: NEXT_PUBLIC_SUPABASE_URL
+        sync: false
+      - key: NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+
+  - type: worker
+    name: logisops-worker
+    runtime: docker
+    dockerfilePath: ./Dockerfile.worker
+    plan: starter
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_ORCHESTRATOR_MODEL
+        value: gemini-4-neon
+      - key: GEMINI_MODEL
+        value: gemini-4-hydrogen
+      - key: CREDENTIALS_KEY
+        sync: false
+      - key: WORKER_CONCURRENCY
+        value: "4"
+      - key: WORKER_LEASE_S
+        value: "60"
+      - key: LOG_LEVEL
+        value: INFO
+      - key: LOG_JSON
+        value: "true"

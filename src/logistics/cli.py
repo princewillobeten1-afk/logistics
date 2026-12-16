@@ -88,11 +88,46 @@ def seed_demo_cmd() -> None:
 def worker() -> None:
     """Run the orchestrator worker until interrupted."""
 
+    async def _start_optional_health_server() -> asyncio.AbstractServer | None:
+        import os
+
+        raw_port = os.environ.get("PORT", "").strip()
+        if not raw_port:
+            return None
+        try:
+            port = int(raw_port)
+        except ValueError:
+            return None
+
+        async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            try:
+                await asyncio.wait_for(reader.read(1024), timeout=2.0)
+                body = b'{"ok":true,"service":"logistics-worker"}'
+                resp = (
+                    b"HTTP/1.1 200 OK\r\n"
+                    b"Content-Type: application/json\r\n"
+                    b"Content-Length: " + str(len(body)).encode() + b"\r\n"
+                    b"Connection: close\r\n\r\n" + body
+                )
+                writer.write(resp)
+                await writer.drain()
+            except Exception:
+                pass
+            finally:
+                writer.close()
+                try:
+                    await writer.wait_closed()
+                except Exception:
+                    pass
+
+        return await asyncio.start_server(_handle, "0.0.0.0", port)
+
     async def _main() -> None:
         # Deliberately unscoped: the worker serves every tenant, and sets the
         # scope per work item from the item's own org_id. A process-wide org
         # here would make it a single-tenant worker.
         instance = await build_app()
+        health_server = await _start_optional_health_server()
         stop = asyncio.Event()
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGINT, signal.SIGTERM):
@@ -106,6 +141,9 @@ def worker() -> None:
         except KeyboardInterrupt:
             stop.set()
         finally:
+            if health_server is not None:
+                health_server.close()
+                await health_server.wait_closed()
             await instance.aclose()
 
     _run(_main())
