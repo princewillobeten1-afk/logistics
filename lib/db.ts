@@ -4629,6 +4629,7 @@ if (hasDatabaseUrl) {
         max: (() => {
           const parsed = Number.parseInt(process.env.PG_POOL_MAX ?? "", 10);
           if (Number.isFinite(parsed) && parsed > 0) return Math.min(100, parsed);
+          if (/pooler\.supabase\.com/i.test(connStr)) return 6;
           return process.env.VERCEL ? 10 : 25;
         })(),
         idleTimeoutMillis: 30_000,
@@ -4758,6 +4759,33 @@ export async function runSchemaCompatDdl(
   }
 }
 
+function isTransientPoolLimitError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const code = (err as { code?: string })?.code;
+  const msg = (err as { message?: string })?.message ?? "";
+  return (
+    code === "53300" ||
+    msg.includes("EMAXCONNSESSION") ||
+    msg.includes("max clients reached")
+  );
+}
+
+async function connectWithPoolRetry(pool: Pool): Promise<PoolClient> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      return await pool.connect();
+    } catch (err) {
+      lastErr = err;
+      if (!isTransientPoolLimitError(err) || attempt === 2) {
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 120 * (attempt + 1)));
+    }
+  }
+  throw lastErr;
+}
+
 async function withScope<T>(
   orgId: string | null,
   fn: (client: PoolClient) => Promise<T>,
@@ -4769,7 +4797,7 @@ async function withScope<T>(
 
   let client: PoolClient;
   try {
-    client = await realPool.connect();
+    client = await connectWithPoolRetry(realPool);
     clearPgCooldown();
   } catch (err) {
     if (isConnectionError(err)) {

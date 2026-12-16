@@ -116,10 +116,15 @@ class Database:
             and "sslmode=" not in dsn_lower
         ):
             conn_kwargs["sslmode"] = "require"
+        min_size = self._settings.db_pool_min
+        max_size = self._settings.db_pool_max
+        if "pooler.supabase.com" in dsn_lower:
+            min_size = min(min_size, 1)
+            max_size = min(max_size, 4)
         self._pool = AsyncConnectionPool(
             conninfo=self._settings.database_url,
-            min_size=self._settings.db_pool_min,
-            max_size=self._settings.db_pool_max,
+            min_size=min_size,
+            max_size=max_size,
             kwargs=conn_kwargs,
             reset=_clear_scope,
             open=False,
