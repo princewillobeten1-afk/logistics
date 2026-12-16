@@ -5590,206 +5590,203 @@ export async function readCrossTenantPlatformSnapshot(): Promise<CrossTenantPlat
     await client.query("BEGIN");
     await client.query("SELECT set_config('app.system', 'on', true)");
 
-    const [
-      orgsRes,
-      usersRes,
-      sessionCountRes,
-      shipCountsRes,
-      excCountsRes,
-      workCountsRes,
-      agentStatsRes,
-      connectorStatsRes,
-      eventStatsRes,
-      authFailRes,
-      failedIntRes,
-      deadWorkRes,
-      failedAgentRes,
-      openExcRes,
-      supportCountRes,
-    ] = await Promise.all([
-      client.query<{
-        id: string;
-        name: string;
-        slug: string;
-        active: boolean;
-        created_at: Date;
-      }>(`SELECT id, name, slug, active, created_at FROM organisations ORDER BY created_at DESC LIMIT 500`),
-      client.query<{
-        id: string;
-        org_id: string;
-        org_name: string;
-        org_slug: string;
-        email: string;
-        name: string | null;
-        role: string;
-        active: boolean;
-        created_at: Date;
-        last_login_at: Date | null;
-      }>(
-        `SELECT u.id, u.org_id, o.name AS org_name, o.slug AS org_slug,
-                u.email, u.name, u.role, u.active, u.created_at, u.last_login_at
-           FROM users u
-           JOIN organisations o ON o.id = u.org_id
-          ORDER BY u.created_at DESC
-          LIMIT 500`,
-      ),
-      client.query<{ n: string }>(
-        `SELECT count(*)::text AS n FROM sessions WHERE expires_at > now()`,
-      ),
-      client.query<{ org_id: string; n: string }>(
-        `SELECT org_id, count(*)::text AS n FROM shipments GROUP BY org_id`,
-      ),
-      client.query<{ org_id: string; n: string }>(
-        `SELECT org_id, count(*)::text AS n FROM exceptions WHERE state <> 'RESOLVED' GROUP BY org_id`,
-      ),
-      client.query<{ org_id: string; dead_n: string; pending_n: string }>(
-        `SELECT org_id,
-                count(*) FILTER (WHERE state = 'DEAD')::text AS dead_n,
-                count(*) FILTER (WHERE state IN ('PENDING', 'RUNNING'))::text AS pending_n
-           FROM work_items
-          GROUP BY org_id`,
-      ),
-      client.query<{
-        org_id: string;
-        total_n: string;
-        fail_n: string;
-        avg_ms: string | null;
-      }>(
-        `SELECT org_id,
-                count(*)::text AS total_n,
-                count(*) FILTER (WHERE status <> 'OK')::text AS fail_n,
-                round(avg(latency_ms))::text AS avg_ms
-           FROM agent_runs
-          GROUP BY org_id`,
-      ),
-      client
-        .query<{ org_id: string; total_n: string; active_n: string }>(
-          `SELECT org_id,
-                  count(*)::text AS total_n,
-                  count(*) FILTER (WHERE status = 'ACTIVE')::text AS active_n
-             FROM integration_connectors
-            GROUP BY org_id`,
-        )
-        .catch(() => ({ rows: [] as Array<{ org_id: string; total_n: string; active_n: string }> })),
-      client
-        .query<{ org_id: string; total_n: string; fail_n: string; avg_ms: string | null }>(
-          `SELECT org_id,
-                  count(*)::text AS total_n,
-                  count(*) FILTER (WHERE status IN ('FAILED', 'ERROR') OR error IS NOT NULL)::text AS fail_n,
-                  round(avg(latency_ms))::text AS avg_ms
-             FROM integration_events
-            GROUP BY org_id`,
-        )
-        .catch(() => ({
-          rows: [] as Array<{ org_id: string; total_n: string; fail_n: string; avg_ms: string | null }>,
-        })),
-      client
-        .query<{
-          id: string;
-          action: string;
-          actor: string;
-          detail: string | null;
-          created_at: Date;
-        }>(
-          `SELECT id::text, action, actor, detail, created_at
-             FROM platform_audit_events
-            ORDER BY created_at DESC
-            LIMIT 80`,
-        )
-        .catch(() => ({
-          rows: [] as Array<{
-            id: string;
-            action: string;
-            actor: string;
-            detail: string | null;
-            created_at: Date;
-          }>,
-        })),
-      client
-        .query<{
-          id: string;
-          org_id: string;
-          connector_name: string;
-          direction: string;
-          status: string;
-          error: string | null;
-          summary: string;
-          shipment_ref: string | null;
-          order_ref: string | null;
-          created_at: Date;
-        }>(
-          `SELECT id, org_id, connector_name, direction, status, error, summary,
-                  shipment_ref, order_ref, created_at
-             FROM integration_events
-            WHERE status IN ('FAILED', 'ERROR') OR error IS NOT NULL
-            ORDER BY created_at DESC
-            LIMIT 60`,
-        )
-        .catch(() => ({
-          rows: [] as Array<{
-            id: string;
-            org_id: string;
-            connector_name: string;
-            direction: string;
-            status: string;
-            error: string | null;
-            summary: string;
-            shipment_ref: string | null;
-            order_ref: string | null;
-            created_at: Date;
-          }>,
-        })),
-      client.query<{
-        id: string;
-        org_id: string;
-        kind: string;
-        state: string;
-        attempts: number;
-        last_error: string | null;
-        updated_at: Date;
-      }>(
-        `SELECT id::text, org_id, kind, state, attempts, last_error, updated_at
-           FROM work_items
-          WHERE state = 'DEAD' OR (last_error IS NOT NULL AND state <> 'DONE')
-          ORDER BY updated_at DESC
-          LIMIT 60`,
-      ),
-      client.query<{
-        id: string;
-        org_id: string;
-        agent: string;
-        job: string;
-        model: string;
-        status: string;
-        error: string | null;
-        created_at: Date;
-      }>(
-        `SELECT id::text, org_id, agent, job, model, status, error, created_at
-           FROM agent_runs
-          WHERE status <> 'OK'
-          ORDER BY created_at DESC
-          LIMIT 60`,
-      ),
-      client.query<{
-        id: string;
-        org_id: string;
-        kind: string;
-        severity: string;
-        detected_by: string;
-        state: string;
-        detail: Record<string, unknown> | null;
-        created_at: Date;
-      }>(
-        `SELECT id::text, org_id, kind, severity, detected_by, state, detail, created_at
-           FROM exceptions
-          WHERE state <> 'RESOLVED'
-          ORDER BY created_at DESC
-          LIMIT 60`,
-      ),
-      client
-        .query<{ n: string }>(`SELECT count(*)::text AS n FROM platform_support_tickets`)
-        .catch(() => ({ rows: [{ n: "0" }] })),
-    ]);
+    const safeOptionalQuery = async <R extends Record<string, unknown>>(
+      spName: string,
+      sql: string,
+      fallback: R[] = [],
+    ): Promise<{ rows: R[] }> => {
+      await client.query(`SAVEPOINT ${spName}`);
+      try {
+        const res = await client.query<R>(sql);
+        await client.query(`RELEASE SAVEPOINT ${spName}`);
+        return { rows: res.rows };
+      } catch {
+        await client.query(`ROLLBACK TO SAVEPOINT ${spName}`);
+        await client.query(`RELEASE SAVEPOINT ${spName}`);
+        return { rows: fallback };
+      }
+    };
+
+    const orgsRes = await client.query<{
+      id: string;
+      name: string;
+      slug: string;
+      active: boolean;
+      created_at: Date;
+    }>(`SELECT id, name, slug, active, created_at FROM organisations ORDER BY created_at DESC LIMIT 500`);
+
+    const usersRes = await client.query<{
+      id: string;
+      org_id: string;
+      org_name: string;
+      org_slug: string;
+      email: string;
+      name: string | null;
+      role: string;
+      active: boolean;
+      created_at: Date;
+      last_login_at: Date | null;
+    }>(
+      `SELECT u.id, u.org_id, o.name AS org_name, o.slug AS org_slug,
+              u.email, u.name, u.role, u.active, u.created_at, u.last_login_at
+         FROM users u
+         JOIN organisations o ON o.id = u.org_id
+        ORDER BY u.created_at DESC
+        LIMIT 500`,
+    );
+
+    const sessionCountRes = await client.query<{ n: string }>(
+      `SELECT count(*)::text AS n FROM sessions WHERE expires_at > now()`,
+    );
+
+    const shipCountsRes = await client.query<{ org_id: string; n: string }>(
+      `SELECT org_id, count(*)::text AS n FROM shipments GROUP BY org_id`,
+    );
+
+    const excCountsRes = await client.query<{ org_id: string; n: string }>(
+      `SELECT org_id, count(*)::text AS n FROM exceptions WHERE state <> 'RESOLVED' GROUP BY org_id`,
+    );
+
+    const workCountsRes = await client.query<{ org_id: string; dead_n: string; pending_n: string }>(
+      `SELECT org_id,
+              count(*) FILTER (WHERE state = 'DEAD')::text AS dead_n,
+              count(*) FILTER (WHERE state IN ('PENDING', 'RUNNING'))::text AS pending_n
+         FROM work_items
+        GROUP BY org_id`,
+    );
+
+    const agentStatsRes = await client.query<{
+      org_id: string;
+      total_n: string;
+      fail_n: string;
+      avg_ms: string | null;
+    }>(
+      `SELECT org_id,
+              count(*)::text AS total_n,
+              count(*) FILTER (WHERE status <> 'OK')::text AS fail_n,
+              round(avg(latency_ms))::text AS avg_ms
+         FROM agent_runs
+        GROUP BY org_id`,
+    );
+
+    const connectorStatsRes = await safeOptionalQuery<{
+      org_id: string;
+      total_n: string;
+      active_n: string;
+    }>(
+      "sp_conn_stats",
+      `SELECT org_id,
+              count(*)::text AS total_n,
+              count(*) FILTER (WHERE status = 'ACTIVE')::text AS active_n
+         FROM integration_connectors
+        GROUP BY org_id`,
+    );
+
+    const eventStatsRes = await safeOptionalQuery<{
+      org_id: string;
+      total_n: string;
+      fail_n: string;
+      avg_ms: string | null;
+    }>(
+      "sp_event_stats",
+      `SELECT org_id,
+              count(*)::text AS total_n,
+              count(*) FILTER (WHERE status IN ('FAILED', 'ERROR') OR error IS NOT NULL)::text AS fail_n,
+              round(avg(latency_ms))::text AS avg_ms
+         FROM integration_events
+        GROUP BY org_id`,
+    );
+
+    const authFailRes = await safeOptionalQuery<{
+      id: string;
+      action: string;
+      actor: string;
+      detail: string | null;
+      created_at: Date;
+    }>(
+      "sp_auth_fail",
+      `SELECT id::text, action, actor, detail, created_at
+         FROM platform_audit_events
+        ORDER BY created_at DESC
+        LIMIT 80`,
+    );
+
+    const failedIntRes = await safeOptionalQuery<{
+      id: string;
+      org_id: string;
+      connector_name: string;
+      direction: string;
+      status: string;
+      error: string | null;
+      summary: string;
+      shipment_ref: string | null;
+      order_ref: string | null;
+      created_at: Date;
+    }>(
+      "sp_failed_int",
+      `SELECT id, org_id, connector_name, direction, status, error, summary,
+              shipment_ref, order_ref, created_at
+         FROM integration_events
+        WHERE status IN ('FAILED', 'ERROR') OR error IS NOT NULL
+        ORDER BY created_at DESC
+        LIMIT 60`,
+    );
+
+    const deadWorkRes = await client.query<{
+      id: string;
+      org_id: string;
+      kind: string;
+      state: string;
+      attempts: number;
+      last_error: string | null;
+      updated_at: Date;
+    }>(
+      `SELECT id::text, org_id, kind, state, attempts, last_error, updated_at
+         FROM work_items
+        WHERE state = 'DEAD' OR (last_error IS NOT NULL AND state <> 'DONE')
+        ORDER BY updated_at DESC
+        LIMIT 60`,
+    );
+
+    const failedAgentRes = await client.query<{
+      id: string;
+      org_id: string;
+      agent: string;
+      job: string;
+      model: string;
+      status: string;
+      error: string | null;
+      created_at: Date;
+    }>(
+      `SELECT id::text, org_id, agent, job, model, status, error, created_at
+         FROM agent_runs
+        WHERE status <> 'OK'
+        ORDER BY created_at DESC
+        LIMIT 60`,
+    );
+
+    const openExcRes = await client.query<{
+      id: string;
+      org_id: string;
+      kind: string;
+      severity: string;
+      detected_by: string;
+      state: string;
+      detail: Record<string, unknown> | null;
+      created_at: Date;
+    }>(
+      `SELECT id::text, org_id, kind, severity, detected_by, state, detail, created_at
+         FROM exceptions
+        WHERE state <> 'RESOLVED'
+        ORDER BY created_at DESC
+        LIMIT 60`,
+    );
+
+    const supportCountRes = await safeOptionalQuery<{ n: string }>(
+      "sp_support_cnt",
+      `SELECT count(*)::text AS n FROM platform_support_tickets`,
+      [{ n: "0" }],
+    );
 
     await client.query("COMMIT");
 

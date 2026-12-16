@@ -610,7 +610,14 @@ export async function syncTelegramUpdatesNow(opts?: {
   } else {
     try {
       const rows = await identityQuery<{ id: string }>(
-        `SELECT id FROM organisations WHERE active = true ORDER BY created_at ASC LIMIT 25`,
+        `SELECT o.id
+           FROM organisations o
+          WHERE o.active = true
+          ORDER BY
+            (o.slug <> 'default' AND EXISTS (SELECT 1 FROM users u WHERE u.org_id = o.id AND u.active = true)) DESC,
+            EXISTS (SELECT 1 FROM users u WHERE u.org_id = o.id AND u.active = true) DESC,
+            o.created_at DESC
+          LIMIT 25`,
       );
       orgIds = rows.map((r) => r.id);
     } catch {
