@@ -56,7 +56,7 @@ test("calculateShipmentPlan computes accurate mode-aware cost, CO2e, transit hou
   assert.equal(roadPlan.meetsDeadline, true);
   assert.equal(roadPlan.currency, "NGN");
   assert.equal(roadPlan.estimatedCostMinor, Math.round((755 * 850 + 600 * 120) * 100));
-  assert.equal(roadPlan.co2eKg, Math.round(755 * 0.6 * 62 * 10) / 10);
+  assert.equal(roadPlan.co2eKg, Math.round(755 * 0.6 * 0.062 * 100) / 100);
 
   // Tight 6-hour deadline on the same ROAD corridor must flag meetsDeadline = false
   const tightRoadPlan = calculateShipmentPlan({

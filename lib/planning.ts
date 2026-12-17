@@ -37,12 +37,12 @@ export const KNOWN_HUB_KM: Record<string, number> = {
 
 const MODE_PROFILE: Record<
   TransportMode,
-  { speedKmh: number; minHours: number; costMultiplier: number; co2ePerTonneKm: number }
+  { speedKmh: number; minHours: number; costMultiplier: number; co2eGramsPerTonneKm: number }
 > = {
-  ROAD: { speedKmh: 55, minHours: 8, costMultiplier: 1.0, co2ePerTonneKm: 62 },
-  AIR: { speedKmh: 550, minHours: 4, costMultiplier: 3.2, co2ePerTonneKm: 500 },
-  RAIL: { speedKmh: 45, minHours: 10, costMultiplier: 0.78, co2ePerTonneKm: 22 },
-  SEA: { speedKmh: 30, minHours: 24, costMultiplier: 0.55, co2ePerTonneKm: 16 },
+  ROAD: { speedKmh: 55, minHours: 8, costMultiplier: 1.0, co2eGramsPerTonneKm: 62 },
+  AIR: { speedKmh: 550, minHours: 4, costMultiplier: 3.2, co2eGramsPerTonneKm: 500 },
+  RAIL: { speedKmh: 45, minHours: 10, costMultiplier: 0.78, co2eGramsPerTonneKm: 22 },
+  SEA: { speedKmh: 30, minHours: 24, costMultiplier: 0.55, co2eGramsPerTonneKm: 16 },
 };
 
 export function normalizeTransportMode(raw?: string | null): TransportMode {
@@ -109,7 +109,9 @@ export function calculateShipmentPlan(input: ShipmentPlanInput): ShipmentPlanEst
 
   const baseMajorCost = distanceKm * 850 + weightKg * 120;
   const estimatedCostMinor = Math.round(baseMajorCost * profile.costMultiplier * 100);
-  const co2eKg = Math.round(distanceKm * (weightKg / 1000) * profile.co2ePerTonneKm * 10) / 10;
+  // Convert grams CO2e / tonne-km into kg CO2e for the shipment
+  const co2eKg =
+    Math.round(distanceKm * (weightKg / 1000) * (profile.co2eGramsPerTonneKm / 1000) * 100) / 100;
   const currency = input.currency?.trim().toUpperCase() || "NGN";
 
   return {

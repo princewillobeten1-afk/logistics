@@ -222,15 +222,22 @@ export default async function Planning() {
                   <th scope="col">Lane &amp; Waypoints</th>
                   <th scope="col">Vehicle / Solver</th>
                   <th scope="col">Modes</th>
+                  <th scope="col">Weight</th>
                   <th scope="col">Distance</th>
                   <th scope="col">Estimated</th>
-                  <th scope="col">CO2e</th>
+                  <th scope="col">CO₂e</th>
                   <th scope="col">Deadline</th>
                 </tr>
               </thead>
               <tbody>
                 {queue.map((s) => {
                   const plan = s.plan as Record<string, unknown> | null;
+                  const cargo = s.cargo as Record<string, unknown> | null;
+                  const rawWeight = Number(cargo?.weight_kg ?? NaN);
+                  const weightLabel =
+                    Number.isFinite(rawWeight) && rawWeight > 0
+                      ? `${rawWeight.toLocaleString("en-US")} kg`
+                      : "—";
                   const meets = plan?.meets_deadline;
                   const waypoints = Array.isArray(plan?.waypoints)
                     ? (plan.waypoints as string[])
@@ -268,6 +275,7 @@ export default async function Planning() {
                       <td className="num">
                         {(plan?.modes as string[])?.join(" → ") ?? "—"}
                       </td>
+                      <td className="num">{weightLabel}</td>
                       <td className="num">
                         {plan?.distance_km ? `${plan.distance_km} km` : "—"}
                       </td>
@@ -286,7 +294,9 @@ export default async function Planning() {
                         ) : null}
                       </td>
                       <td className="num">
-                        {plan?.co2e_kg ? `${plan.co2e_kg} kg` : "—"}
+                        {plan?.co2e_kg !== undefined && plan?.co2e_kg !== null
+                          ? `${Number(plan.co2e_kg).toLocaleString("en-US", { maximumFractionDigits: 2 })} kg CO₂e`
+                          : "—"}
                       </td>
                       <td>
                         {meets === undefined || meets === null ? (
