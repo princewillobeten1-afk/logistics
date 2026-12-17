@@ -45,6 +45,7 @@ const PUBLIC_PATHS = new Set([
   "/api/v1/shipments",
   "/api/widget/chat",
   "/widget.js",
+  "/track",
 ]);
 
 // Routes that may carry ?expired to clear a stale session cookie.
@@ -61,7 +62,11 @@ export function middleware(request: NextRequest) {
   const isPublic =
     PUBLIC_PATHS.has(pathname) ||
     pathname.startsWith("/invite/") ||
-    pathname.startsWith("/api/workspace/invites/");
+    pathname.startsWith("/api/workspace/invites/") ||
+    pathname.startsWith("/track/") ||
+    pathname.startsWith("/driver/") ||
+    pathname.startsWith("/api/public/track/") ||
+    (pathname.startsWith("/api/driver/") && pathname !== "/api/driver/tokens");
   const hasCookie = Boolean(request.cookies.get(SESSION_COOKIE)?.value);
 
   if (!isPublic && !hasCookie) {
@@ -107,6 +112,7 @@ export function middleware(request: NextRequest) {
       (!isLoopback &&
         (hostname.endsWith(".run.app") ||
           hostname.endsWith(".vercel.app") ||
+          hostname.endsWith(".onrender.com") ||
           request.nextUrl.protocol === "https:"));
     res.headers.append(
       "Set-Cookie",

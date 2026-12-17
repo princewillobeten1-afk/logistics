@@ -79,18 +79,36 @@ export default async function RootLayout({
     </html>
   );
 
-  if (PUBLIC.has(pathname) || pathname.startsWith("/invite/")) {
+  if (
+    PUBLIC.has(pathname) ||
+    pathname.startsWith("/invite/") ||
+    pathname.startsWith("/track/") ||
+    pathname.startsWith("/driver/")
+  ) {
     return renderPublicShell();
   }
 
   let user;
-  if (pathname === "/") {
+  if (pathname === "/" || pathname === "/track") {
     user = await currentUser();
     if (!user) {
       return renderPublicShell();
     }
   } else {
     user = await requireUser();
+  }
+
+  if (pathname.includes("/print")) {
+    return (
+      <html lang="en" className={fontVars} suppressHydrationWarning>
+        <head>
+          <meta name="color-scheme" content="light" />
+        </head>
+        <body className="print-body" suppressHydrationWarning>
+          {children}
+        </body>
+      </html>
+    );
   }
 
   const [navAdaptation] = await Promise.all([

@@ -1,11 +1,13 @@
 import { Empty, Offline, Panel, Pill } from "@/app/components";
 import { toggleCarrierApprovedFormAction } from "@/app/network-actions";
 import { AddCarrierForm, StarterNetworkButton } from "@/components/network-crud";
+import { RateCardsPanel } from "@/components/carriers/rate-cards-panel";
 import { PaginationBar } from "@/components/pagination-bar";
 import { TableSearchBar } from "@/components/table-search-bar";
 import { currentUser, may } from "@/lib/auth";
 import { paginateArray } from "@/lib/pagination";
 import { listCarriers } from "@/lib/queries";
+import { listCarrierRates } from "@/lib/rates/store";
 import { WEIGHTS, num, scoreCarrier } from "@/lib/scoring";
 
 export const dynamic = "force-dynamic";
@@ -24,8 +26,12 @@ export default async function Carriers({
     user && (may(user.role, "ADMINISTER") || may(user.role, "APPROVE")),
   );
   let carriers;
+  let rates: Awaited<ReturnType<typeof listCarrierRates>> = [];
   try {
-    carriers = await listCarriers();
+    [carriers, rates] = await Promise.all([
+      listCarriers(),
+      user ? listCarrierRates(user.orgId) : Promise.resolve([]),
+    ]);
   } catch (error) {
     return (
       <>
@@ -276,6 +282,14 @@ export default async function Carriers({
             />
           </>
         )}
+      </Panel>
+
+      <Panel title="Contracted Carrier Rate Cards" hint="lane tariffs used for rating and FAP audits">
+        <RateCardsPanel
+          initialRates={rates}
+          carriers={carriers.map((c) => ({ id: c.id, name: c.name }))}
+          canEdit={Boolean(user && (may(user.role, "EDIT_SHIPMENT") || may(user.role, "ADMINISTER") || may(user.role, "APPROVE")))}
+        />
       </Panel>
 
       <Panel title="Why this ordering" hint="cost vs. reliability trade-off">

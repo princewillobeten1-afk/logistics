@@ -2,6 +2,7 @@ import { notFound, unstable_rethrow } from "next/navigation";
 import { Assistant } from "./assistant";
 import { Empty, Offline, Panel, Pill } from "@/app/components";
 import { ShipmentCorridorSection } from "@/components/shipment-corridor-section";
+import { ShipmentExecutionToolbar } from "@/components/shipments/shipment-execution-toolbar";
 import { ShipmentDispatchCard } from "@/components/warehouses/shipment-dispatch-card";
 import { ShipmentQuickCallStrip } from "@/components/voice-agent/quick-call-strip";
 import { currentUser, may } from "@/lib/auth";
@@ -118,6 +119,12 @@ export default async function ShipmentDetail({
           {shipment.version} · updated {relative(shipment.updated_at)}
         </p>
       </div>
+
+      <ShipmentExecutionToolbar
+        shipmentId={shipment.id}
+        reference={shipment.reference}
+        canEdit={canDispatch}
+      />
 
       <ShipmentQuickCallStrip
         shipmentReference={shipment.reference}
