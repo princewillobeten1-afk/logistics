@@ -57,6 +57,10 @@ export interface InvoiceRecord {
   state: InvoiceState;
   payment_method: string | null;
   payment_reference: string | null;
+  match_status: string;
+  pod_verified: boolean;
+  rate_verified: boolean;
+  payout_hold_reason: string | null;
   notes: string | null;
   issued_at: string | null;
   due_at: string | null;
@@ -136,6 +140,10 @@ function normalizeInvoiceRow(r: Record<string, unknown>): InvoiceRecord {
     state: String(r.state ?? "DRAFT") as InvoiceState,
     payment_method: r.payment_method ? String(r.payment_method) : null,
     payment_reference: r.payment_reference ? String(r.payment_reference) : null,
+    match_status: String(r.match_status ?? "PENDING"),
+    pod_verified: Boolean(r.pod_verified),
+    rate_verified: Boolean(r.rate_verified),
+    payout_hold_reason: r.payout_hold_reason ? String(r.payout_hold_reason) : null,
     notes: r.notes ? String(r.notes) : null,
     issued_at: r.issued_at ? new Date(String(r.issued_at)).toISOString() : null,
     due_at: r.due_at ? new Date(String(r.due_at)).toISOString() : null,

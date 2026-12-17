@@ -124,6 +124,27 @@ export function FinanceWorkspace({
     }
   }
 
+  async function runAudit(inv: InvoiceRecord) {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/finance/invoices/${inv.id}/audit`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || "Audit failed.");
+      setNotice(
+        data.audit.holdReason
+          ? `3-Way Audit: ${data.audit.matchStatus} — ${data.audit.holdReason}`
+          : `3-Way Audit PASSED (${data.audit.matchStatus}). Safe to release payout.`,
+      );
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Audit failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function markPaid(inv: InvoiceRecord) {
     const remaining = Math.max(0, inv.amount_minor - inv.amount_paid_minor);
     setBusy(true);
@@ -358,6 +379,7 @@ export function FinanceWorkspace({
                   <th>Total</th>
                   <th>Paid</th>
                   <th>FAP Variance</th>
+                  <th>3-Way Match</th>
                   <th>Status</th>
                   <th>Actions</th>
                 </tr>
@@ -383,11 +405,34 @@ export function FinanceWorkspace({
                         </span>
                       ) : "—"}
                     </td>
+                    <td style={{ fontSize: 12 }}>
+                      {inv.direction === "PAYABLE" ? (
+                        <span
+                          title={inv.payout_hold_reason || ""}
+                          style={{
+                            color:
+                              inv.match_status === "MATCHED" || inv.match_status === "OVERRIDE_APPROVED"
+                                ? "#10b981"
+                                : inv.match_status === "VARIANCE" || inv.match_status === "DUPLICATE"
+                                  ? "#ef4444"
+                                  : "#f59e0b",
+                            fontWeight: 600,
+                          }}
+                        >
+                          {inv.match_status.replace(/_/g, " ")}
+                        </span>
+                      ) : "—"}
+                    </td>
                     <td>{inv.state.replace(/_/g, " ")}</td>
-                    <td style={{ display: "flex", gap: 6 }}>
+                    <td style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                       <Link href={`/finance/invoices/${inv.id}/print`} target="_blank" className="btn" title="Print invoice">
                         <Printer size={13} /> Print
                       </Link>
+                      {canEdit && inv.direction === "PAYABLE" && !["PAID", "VOID"].includes(inv.state) && (
+                        <button type="button" className="btn" disabled={busy} onClick={() => runAudit(inv)}>
+                          3-Way Audit
+                        </button>
+                      )}
                       {canEdit && !["PAID", "VOID"].includes(inv.state) && (
                         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => markPaid(inv)}>
                           <CheckCircle2 size={13} /> Mark Paid

@@ -2,7 +2,10 @@ import { Empty, Offline, Panel, Pill, ShipmentLink } from "@/app/components";
 import { OptimizeFleetButton } from "@/app/planning/optimize-button";
 import { RoutingRequestForm } from "@/app/planning/routing-request-form";
 import { RunConsolidationButton } from "@/components/lifecycle-panels";
+import { BackhaulPanel } from "@/components/guardrails/backhaul-panel";
+import { currentUser, may } from "@/lib/auth";
 import { city, money } from "@/lib/format";
+import { findBackhaulOpportunitiesForOrg } from "@/lib/guardrails/backhaul";
 import { legStats, listConsolidationGroups, listShipments } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
@@ -17,9 +20,11 @@ const OBJECTIVES = [
 ];
 
 export default async function Planning() {
-  let toPlan, planned, sourcing, awaitingApproval, booked, legs, consolidations;
+  const user = await currentUser();
+  const canEdit = Boolean(user && (may(user.role, "EDIT_SHIPMENT") || may(user.role, "ADMINISTER")));
+  let toPlan, planned, sourcing, awaitingApproval, booked, legs, consolidations, backhauls;
   try {
-    [toPlan, planned, sourcing, awaitingApproval, booked, legs, consolidations] = await Promise.all([
+    [toPlan, planned, sourcing, awaitingApproval, booked, legs, consolidations, backhauls] = await Promise.all([
       listShipments("ALLOCATED"),
       listShipments("PLANNED"),
       listShipments("SOURCING"),
@@ -27,6 +32,7 @@ export default async function Planning() {
       listShipments("BOOKED"),
       legStats(),
       listConsolidationGroups(),
+      user ? findBackhaulOpportunitiesForOrg(user.orgId) : Promise.resolve([]),
     ]);
   } catch (error) {
     return (
@@ -312,6 +318,9 @@ export default async function Planning() {
             </table>
           </div>
         )}
+      </Panel>
+      <Panel title="Backhaul & Empty-Mile Matcher" hint="pairs arriving inbound loads with nearby outbound reloads">
+        <BackhaulPanel initialOpportunities={backhauls} canEdit={canEdit} />
       </Panel>
     </>
   );

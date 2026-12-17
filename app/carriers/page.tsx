@@ -2,12 +2,14 @@ import { Empty, Offline, Panel, Pill } from "@/app/components";
 import { toggleCarrierApprovedFormAction } from "@/app/network-actions";
 import { AddCarrierForm, StarterNetworkButton } from "@/components/network-crud";
 import { RateCardsPanel } from "@/components/carriers/rate-cards-panel";
+import { CarrierCompliancePanel } from "@/components/guardrails/carrier-compliance-panel";
 import { PaginationBar } from "@/components/pagination-bar";
 import { TableSearchBar } from "@/components/table-search-bar";
 import { currentUser, may } from "@/lib/auth";
 import { paginateArray } from "@/lib/pagination";
 import { listCarriers } from "@/lib/queries";
 import { listCarrierRates } from "@/lib/rates/store";
+import { listCarrierCompliance } from "@/lib/guardrails/fraud";
 import { WEIGHTS, num, scoreCarrier } from "@/lib/scoring";
 
 export const dynamic = "force-dynamic";
@@ -27,10 +29,12 @@ export default async function Carriers({
   );
   let carriers;
   let rates: Awaited<ReturnType<typeof listCarrierRates>> = [];
+  let compliance: Awaited<ReturnType<typeof listCarrierCompliance>> = [];
   try {
-    [carriers, rates] = await Promise.all([
+    [carriers, rates, compliance] = await Promise.all([
       listCarriers(),
       user ? listCarrierRates(user.orgId) : Promise.resolve([]),
+      user ? listCarrierCompliance(user.orgId) : Promise.resolve([]),
     ]);
   } catch (error) {
     return (
@@ -282,6 +286,13 @@ export default async function Carriers({
             />
           </>
         )}
+      </Panel>
+
+      <Panel title="Anti-Double-Brokering & Carrier Compliance" hint="authority, COI expiry, email domain & 72h bank-change payout lock">
+        <CarrierCompliancePanel
+          initialCarriers={compliance}
+          canEdit={Boolean(user && (may(user.role, "EDIT_SHIPMENT") || may(user.role, "ADMINISTER") || may(user.role, "APPROVE")))}
+        />
       </Panel>
 
       <Panel title="Contracted Carrier Rate Cards" hint="lane tariffs used for rating and FAP audits">

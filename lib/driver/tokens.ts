@@ -42,9 +42,10 @@ export async function createDriverTripToken(
     vehicleLabel?: string | null;
     expiresInHours?: number;
     requireOtp?: boolean;
+    requirePickupOtp?: boolean;
     createdBy?: string | null;
   },
-): Promise<{ rawToken: string; otp: string | null; record: DriverTokenSummary }> {
+): Promise<{ rawToken: string; otp: string | null; pickupOtp: string | null; record: DriverTokenSummary }> {
   const rawToken = randomBytes(24).toString("base64url");
   const tokenHash = hashOpaqueToken(rawToken);
   const hours = Math.min(Math.max(input.expiresInHours ?? 168, 1), 720); // default 7 days
@@ -64,12 +65,20 @@ export async function createDriverTripToken(
     );
   }
 
+  let pickupOtp: string | null = null;
+  let pickupOtpHash: string | null = null;
+  if (input.requirePickupOtp) {
+    const gen = generateDeliveryOtp();
+    pickupOtp = gen.otp;
+    pickupOtpHash = gen.hash;
+  }
+
   const rows = await queryAs<Record<string, unknown>>(
     orgId,
     `INSERT INTO public.driver_trip_tokens (
        org_id, shipment_id, driver_name, driver_phone, vehicle_label,
-       token_hash, expires_at, created_by
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       token_hash, expires_at, created_by, pickup_otp_hash, pickup_otp_required
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
      RETURNING id, shipment_id, driver_name, driver_phone, vehicle_label,
                expires_at, revoked_at, last_accessed_at, created_at`,
     [
@@ -81,12 +90,15 @@ export async function createDriverTripToken(
       tokenHash,
       expiresAt,
       input.createdBy || null,
+      pickupOtpHash,
+      Boolean(input.requirePickupOtp),
     ],
   );
   const r = rows[0];
   return {
     rawToken,
     otp,
+    pickupOtp,
     record: {
       id: String(r.id),
       shipment_id: String(r.shipment_id),
@@ -154,6 +166,8 @@ export interface SanitizedDriverTrip {
     codCurrency: string | null;
     codStatus: string;
     otpRequired: boolean;
+    pickupOtpRequired: boolean;
+    pickupVerified: boolean;
   };
   recentEvents: { eventType: string; notes: string | null; occurredAt: string }[];
   attempts: { attemptNumber: number; outcome: string; ndrReason: string | null; recordedAt: string }[];
@@ -164,7 +178,8 @@ async function resolveDriverTokenRow(rawToken: string) {
   const hash = hashOpaqueToken(rawToken);
   const rows = await systemIdentityQuery<Record<string, unknown>>(
     `SELECT t.id AS token_id, t.org_id, t.shipment_id, t.driver_name, t.vehicle_label,
-            t.expires_at, t.revoked_at, o.name AS org_name
+            t.expires_at, t.revoked_at, t.pickup_otp_required, t.pickup_otp_hash, t.pickup_verified_at,
+            o.name AS org_name
        FROM public.driver_trip_tokens t
        JOIN public.organisations o ON o.id = t.org_id
       WHERE t.token_hash = $1
@@ -181,6 +196,9 @@ async function resolveDriverTokenRow(rawToken: string) {
     shipmentId: String(row.shipment_id),
     driverName: row.driver_name ? String(row.driver_name) : null,
     vehicleLabel: row.vehicle_label ? String(row.vehicle_label) : null,
+    pickupOtpRequired: Boolean(row.pickup_otp_required),
+    pickupOtpHash: row.pickup_otp_hash ? String(row.pickup_otp_hash) : null,
+    pickupVerified: Boolean(row.pickup_verified_at),
     orgName: String(row.org_name ?? "LogisOps"),
   };
 }
@@ -250,6 +268,8 @@ export async function getDriverTripByToken(rawToken: string): Promise<SanitizedD
       codCurrency: s.cod_currency ? String(s.cod_currency).trim() : null,
       codStatus: String(s.cod_status ?? "NONE"),
       otpRequired: Boolean(s.delivery_otp_required),
+      pickupOtpRequired: ctx.pickupOtpRequired,
+      pickupVerified: ctx.pickupVerified,
     },
     recentEvents: events.map((e) => {
       const p = (e.payload ?? {}) as Record<string, unknown>;
@@ -286,6 +306,7 @@ export async function performDriverAction(
     notes?: string | null;
     recipientName?: string | null;
     otp?: string | null;
+    pickupOtp?: string | null;
     ndrReason?: string | null;
     codCollected?: boolean;
     photoDataUrl?: string | null;
@@ -305,6 +326,18 @@ export async function performDriverAction(
   const ship = shipRows[0];
   const currentState = String(ship.state);
   const actor = `driver:${ctx.driverName || ctx.tokenId.slice(0, 8)}`;
+
+  if (input.action === "PICKED_UP" && ctx.pickupOtpRequired && !ctx.pickupVerified) {
+    const valid = verifyDeliveryOtp(input.pickupOtp ?? "", ctx.pickupOtpHash);
+    if (!valid) {
+      throw new Error("Invalid pickup OTP/PIN. Warehouse dock verification is required to prevent unauthorized pickup / double brokering.");
+    }
+    await queryAs(
+      ctx.orgId,
+      `UPDATE public.driver_trip_tokens SET pickup_verified_at = now(), pickup_lat = $2, pickup_lng = $3 WHERE id = $1`,
+      [ctx.tokenId, Number.isFinite(Number(input.latitude)) ? Number(input.latitude) : null, Number.isFinite(Number(input.longitude)) ? Number(input.longitude) : null],
+    );
+  }
 
   if (input.action === "DELIVERED" && Boolean(ship.delivery_otp_required)) {
     const valid = verifyDeliveryOtp(input.otp ?? "", ship.delivery_otp_hash ? String(ship.delivery_otp_hash) : null);

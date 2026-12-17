@@ -8,6 +8,7 @@ import {
   summarizeFinance,
   type InvoiceDirection,
 } from "@/lib/finance/store";
+import { runThreeWayMatchForInvoice } from "@/lib/guardrails/fap-match";
 import { verifySameOriginMutation } from "@/lib/request-origin";
 import { detectWorkspaceTampering } from "@/lib/tenant-guard";
 
@@ -83,6 +84,13 @@ export async function POST(req: NextRequest) {
           })
         : undefined,
     });
+    if (direction === "PAYABLE") {
+      const audit = await runThreeWayMatchForInvoice(user.orgId, invoice.id).catch(() => null);
+      if (audit) {
+        invoice.match_status = audit.matchStatus;
+        invoice.payout_hold_reason = audit.holdReason;
+      }
+    }
     revalidatePath("/finance");
     return NextResponse.json({ ok: true, invoice }, { status: 201 });
   } catch (err) {

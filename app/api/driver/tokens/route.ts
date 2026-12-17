@@ -47,12 +47,13 @@ export async function POST(req: NextRequest) {
     vehicleLabel: typeof body.vehicleLabel === "string" ? body.vehicleLabel : null,
     expiresInHours: body.expiresInHours !== undefined ? Number(body.expiresInHours) : 168,
     requireOtp: Boolean(body.requireOtp),
+    requirePickupOtp: Boolean(body.requirePickupOtp),
     createdBy: user.id,
   });
 
   const origin = req.nextUrl.origin;
   const url = `${origin}/driver/${encodeURIComponent(result.rawToken)}`;
-  return NextResponse.json({ ok: true, url, otp: result.otp, token: result.record }, { status: 201 });
+  return NextResponse.json({ ok: true, url, otp: result.otp, pickupOtp: result.pickupOtp, token: result.record }, { status: 201 });
 }
 
 export async function DELETE(req: NextRequest) {

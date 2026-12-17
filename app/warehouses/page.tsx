@@ -5,6 +5,7 @@ import { TableSearchBar } from "@/components/table-search-bar";
 import { DispatchQueueWorkbench } from "@/components/warehouses/dispatch-queue-workbench";
 import { InventoryReservationChart } from "@/components/warehouses/inventory-reservation-chart";
 import { ThirdPartyClientsPanel } from "@/components/warehouses/third-party-clients-panel";
+import { WmsPickingPanel } from "@/components/guardrails/wms-picking-panel";
 import { WarehouseQuickCallButton } from "@/components/voice-agent/quick-call-strip";
 import { currentUser, may } from "@/lib/auth";
 import { listDispatchTasksForWorkspace } from "@/lib/dispatch/handover";
@@ -13,6 +14,7 @@ import { paginateArray } from "@/lib/pagination";
 import { listInventory, listShipments, listWarehouses } from "@/lib/queries";
 import { computeClientFulfillmentReports } from "@/lib/verticals/freight-and-3pl";
 import { listThirdPartyClients } from "@/lib/verticals/store";
+import { listPickWaves, listWarehouseBins } from "@/lib/guardrails/wms-picking";
 
 export const dynamic = "force-dynamic";
 
@@ -27,14 +29,16 @@ export default async function Warehouses({
     user && (may(user.role, "EDIT_SHIPMENT") || may(user.role, "ADMINISTER")),
   );
 
-  let warehouses, inventory, shipments, thirdPartyClients, dispatchTasks;
+  let warehouses, inventory, shipments, thirdPartyClients, dispatchTasks, bins, waves;
   try {
-    [warehouses, inventory, shipments, thirdPartyClients, dispatchTasks] = await Promise.all([
+    [warehouses, inventory, shipments, thirdPartyClients, dispatchTasks, bins, waves] = await Promise.all([
       listWarehouses(),
       listInventory(),
       listShipments(),
       user ? listThirdPartyClients(user.orgId) : Promise.resolve([]),
       user ? listDispatchTasksForWorkspace(user.orgId) : Promise.resolve([]),
+      user ? listWarehouseBins(user.orgId) : Promise.resolve([]),
+      user ? listPickWaves(user.orgId) : Promise.resolve([]),
     ]);
   } catch (error) {
     return (
@@ -350,6 +354,14 @@ export default async function Warehouses({
           initialTasks={dispatchTasks}
           canEdit={canEdit3pl}
           focusRef={focus ?? null}
+        />
+      </Panel>
+      <Panel title="Bins, ABC Slotting & Wave Picking" hint="serpentine S-shape pick-path optimization to cut walking time">
+        <WmsPickingPanel
+          warehouses={warehouses.map((w) => ({ id: w.id, name: w.name }))}
+          initialBins={bins}
+          initialWaves={waves}
+          canEdit={canEdit3pl}
         />
       </Panel>
     </>

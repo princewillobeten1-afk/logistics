@@ -3,10 +3,12 @@ import { Assistant } from "./assistant";
 import { Empty, Offline, Panel, Pill } from "@/app/components";
 import { ShipmentCorridorSection } from "@/components/shipment-corridor-section";
 import { ShipmentExecutionToolbar } from "@/components/shipments/shipment-execution-toolbar";
+import { CutoffsPanel } from "@/components/guardrails/cutoffs-panel";
 import { ShipmentDispatchCard } from "@/components/warehouses/shipment-dispatch-card";
 import { ShipmentQuickCallStrip } from "@/components/voice-agent/quick-call-strip";
 import { currentUser, may } from "@/lib/auth";
 import { getDispatchTaskForShipment } from "@/lib/dispatch/handover";
+import { listShipmentCutoffs } from "@/lib/guardrails/cutoffs";
 import { city, labelFor, money, relative, when } from "@/lib/format";
 import { getServerMapsApiKey } from "@/lib/maps-config";
 import { extractPointFromAddress, resolveLocationCoordinates } from "@/lib/maps-grounding";
@@ -39,18 +41,19 @@ export default async function ShipmentDetail({
 
   if (!shipment) notFound();
 
-  let events, legs, quotes, locations, dispatchTask, canDispatch;
+  let events, legs, quotes, locations, dispatchTask, cutoffs, canDispatch;
   const user = await currentUser();
   canDispatch = Boolean(
     user && (may(user.role, "EDIT_SHIPMENT") || may(user.role, "ADMINISTER")),
   );
   try {
-    [events, legs, quotes, locations, dispatchTask] = await Promise.all([
+    [events, legs, quotes, locations, dispatchTask, cutoffs] = await Promise.all([
       getEvents(shipment.id),
       getLegs(shipment.id),
       getQuotes(shipment.id),
       listLocations(),
       user ? getDispatchTaskForShipment(user.orgId, shipment.id) : Promise.resolve(null),
+      user ? listShipmentCutoffs(user.orgId, shipment.id) : Promise.resolve([]),
     ]);
   } catch (error) {
     unstable_rethrow(error);
@@ -125,6 +128,10 @@ export default async function ShipmentDetail({
         reference={shipment.reference}
         canEdit={canDispatch}
       />
+
+      <Panel title="Port & Documentation Cutoffs" hint="4-hour critical alert window & missing-doc checks">
+        <CutoffsPanel shipmentId={shipment.id} initialCutoffs={cutoffs} canEdit={canDispatch} />
+      </Panel>
 
       <ShipmentQuickCallStrip
         shipmentReference={shipment.reference}

@@ -49,6 +49,7 @@ export async function POST(
       notes: typeof body.notes === "string" ? body.notes : null,
       recipientName: typeof body.recipientName === "string" ? body.recipientName : null,
       otp: typeof body.otp === "string" ? body.otp : null,
+      pickupOtp: typeof body.pickupOtp === "string" ? body.pickupOtp : null,
       ndrReason: typeof body.ndrReason === "string" ? body.ndrReason : null,
       codCollected: Boolean(body.codCollected),
       photoDataUrl: typeof body.photoDataUrl === "string" ? body.photoDataUrl : null,

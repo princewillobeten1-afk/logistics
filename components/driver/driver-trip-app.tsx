@@ -20,6 +20,7 @@ export function DriverTripApp({
   // ePOD form state
   const [recipientName, setRecipientName] = useState(initialTrip.shipment.recipientName || "");
   const [otp, setOtp] = useState("");
+  const [pickupOtp, setPickupOtp] = useState("");
   const [notes, setNotes] = useState("");
   const [codCollected, setCodCollected] = useState(initialTrip.shipment.codAmountMinor > 0);
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
@@ -115,6 +116,7 @@ export function DriverTripApp({
           notes,
           recipientName: action === "DELIVERED" ? recipientName : undefined,
           otp: action === "DELIVERED" ? otp : undefined,
+          pickupOtp: action === "PICKED_UP" ? pickupOtp : undefined,
           codCollected: action === "DELIVERED" ? codCollected : false,
           ndrReason: action === "FAILED_ATTEMPT" ? ndrReason : undefined,
           photoDataUrl: action === "DELIVERED" || action === "FAILED_ATTEMPT" ? photoDataUrl : null,
@@ -187,6 +189,15 @@ export function DriverTripApp({
             <div style={{ fontWeight: 600, fontSize: 14, display: "flex", alignItems: "center", gap: 6 }}>
               <Truck size={15} /> Quick Milestone Updates
             </div>
+            {s.pickupOtpRequired && !s.pickupVerified && (
+              <input
+                className="input"
+                placeholder="6-digit Pickup OTP from warehouse dock (required)"
+                value={pickupOtp}
+                onChange={(e) => setPickupOtp(e.target.value)}
+                maxLength={8}
+              />
+            )}
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
               <button type="button" className="btn" disabled={busy} onClick={() => sendAction("PICKED_UP")}>Picked Up</button>
               <button type="button" className="btn" disabled={busy} onClick={() => sendAction("IN_TRANSIT")}>In Transit</button>

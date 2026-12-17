@@ -19,7 +19,8 @@ export function ShipmentExecutionToolbar({
   const [driverPhone, setDriverPhone] = useState("");
   const [vehicleLabel, setVehicleLabel] = useState("");
   const [requireOtp, setRequireOtp] = useState(false);
-  const [generatedLink, setGeneratedLink] = useState<{ url: string; otp: string | null } | null>(null);
+  const [requirePickupOtp, setRequirePickupOtp] = useState(true);
+  const [generatedLink, setGeneratedLink] = useState<{ url: string; otp: string | null; pickupOtp: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -50,11 +51,12 @@ export function ShipmentExecutionToolbar({
           driverPhone,
           vehicleLabel,
           requireOtp,
+          requirePickupOtp,
         }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || "Failed to create driver link.");
-      setGeneratedLink({ url: data.url, otp: data.otp });
+      setGeneratedLink({ url: data.url, otp: data.otp, pickupOtp: data.pickupOtp ?? null });
     } catch (err) {
       setMsg(err instanceof Error ? err.message : "Failed to create driver link.");
     } finally {
@@ -175,6 +177,12 @@ export function ShipmentExecutionToolbar({
                   <Copy size={13} /> Copy
                 </button>
               </div>
+              {generatedLink.pickupOtp && (
+                <div style={{ padding: 8, borderRadius: 6, background: "rgba(56,189,248,0.12)", border: "1px solid #38bdf8" }}>
+                  Warehouse Pickup OTP (anti-double-brokering — dock gives to verified driver):{" "}
+                  <strong className="font-mono" style={{ fontSize: 16, letterSpacing: 2 }}>{generatedLink.pickupOtp}</strong>
+                </div>
+              )}
               {generatedLink.otp && (
                 <div style={{ padding: 8, borderRadius: 6, background: "rgba(16,185,129,0.12)", border: "1px solid #10b981" }}>
                   Customer Delivery OTP/PIN (share with recipient only):{" "}
@@ -187,6 +195,10 @@ export function ShipmentExecutionToolbar({
               <input className="input" placeholder="Driver name" value={driverName} onChange={(e) => setDriverName(e.target.value)} />
               <input className="input" placeholder="Driver phone" value={driverPhone} onChange={(e) => setDriverPhone(e.target.value)} />
               <input className="input" placeholder="Vehicle / plate" value={vehicleLabel} onChange={(e) => setVehicleLabel(e.target.value)} />
+              <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+                <input type="checkbox" checked={requirePickupOtp} onChange={(e) => setRequirePickupOtp(e.target.checked)} />
+                Require Pickup OTP (anti-fraud)
+              </label>
               <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
                 <input type="checkbox" checked={requireOtp} onChange={(e) => setRequireOtp(e.target.checked)} />
                 Require 6-digit OTP at delivery
