@@ -68,11 +68,21 @@ export function useLiveEvents(enabled = true): LiveState {
         count: s.count + 1,
       }));
 
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("logisops:notifications-dirty"));
+      }
+
       if (pending.current) clearTimeout(pending.current);
       pending.current = setTimeout(() => {
         pending.current = null;
         router.refresh();
       }, COALESCE_MS);
+    });
+
+    source.addEventListener("notification", () => {
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("logisops:notifications-dirty"));
+      }
     });
 
     source.onerror = () => {

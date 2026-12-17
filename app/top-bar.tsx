@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { HelpCircle, Monitor, Moon, Search, Sun } from "lucide-react";
 import { CommandPalette } from "@/components/command-palette";
 import { LiveVoiceWidget } from "@/components/live-voice-widget";
+import { NotificationBell } from "@/components/notification-bell";
 import { dispatchOpenOnboarding } from "@/components/onboarding-modal";
 
 const ROUTE_META: Record<string, { group: string; label: string }> = {
@@ -190,6 +191,8 @@ export function TopBar({ isPlatformAdmin = false }: { isPlatformAdmin?: boolean 
           </button>
 
           <LiveVoiceWidget />
+
+          <NotificationBell />
 
           <button
             type="button"

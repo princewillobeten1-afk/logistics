@@ -4,11 +4,14 @@ import { Empty, Offline, Panel, Pill } from "@/app/components";
 import { ChannelCards } from "@/app/settings/channels";
 import { listChannels } from "@/app/settings/channel-actions";
 import { BusinessConfigurationPanel } from "@/components/settings/business-configuration-panel";
+import { SlackOpsPanel } from "@/components/settings/slack-ops-panel";
 import { TeamAccessPanel } from "@/components/settings/team-access-panel";
 import { WorkspaceSecurityPanel } from "@/components/settings/workspace-security-panel";
 import { currentUser } from "@/lib/auth";
 import { getWorkspaceConfiguration } from "@/lib/business-config/store";
+import { getWorkspaceSlackConfig } from "@/lib/dispatch/handover";
 import { money, when } from "@/lib/format";
+import { isMailConfigured } from "@/lib/mail";
 import { activePolicy, currencies } from "@/lib/queries";
 import {
   getWorkspaceSecurityProfile,
@@ -35,7 +38,8 @@ export default async function Settings() {
     teamMembers,
     teamInvitations,
     workspaceSecurity,
-    businessConfig;
+    businessConfig,
+    slackConfig;
   try {
     [
       policy,
@@ -45,6 +49,7 @@ export default async function Settings() {
       teamInvitations,
       workspaceSecurity,
       businessConfig,
+      slackConfig,
     ] = await Promise.all([
       activePolicy(),
       currencies(),
@@ -55,6 +60,7 @@ export default async function Settings() {
         ? getWorkspaceSecurityProfile(user.orgId)
         : Promise.resolve(null),
       user ? getWorkspaceConfiguration(user.orgId) : Promise.resolve(null),
+      user && isAdmin ? getWorkspaceSlackConfig(user.orgId) : Promise.resolve(null),
     ]);
   } catch (error) {
     return (
@@ -122,6 +128,18 @@ export default async function Settings() {
               <WorkspaceSecurityPanel
                 initialSecurity={workspaceSecurity}
                 origin={origin}
+              />
+            </Panel>
+          )}
+
+          {slackConfig && (
+            <Panel
+              title="Internal team & Slack dispatch alerts"
+              hint={slackConfig.configured ? `connected · ${slackConfig.channelLabel ?? "#ops-dispatch"}` : "in-app bell + email + optional Slack"}
+            >
+              <SlackOpsPanel
+                initialConfig={slackConfig}
+                mailConfigured={isMailConfigured()}
               />
             </Panel>
           )}

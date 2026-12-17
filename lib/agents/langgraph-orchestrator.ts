@@ -564,6 +564,11 @@ function buildLogisticsOrderGraph(opts: { useLlm: boolean }) {
         estimatedCostMinor: state.bookedAmountMinor ?? 250_000,
         currency: state.bookedCurrency || state.orderInput.currency || "NGN",
         transitHours: 24,
+        originCity: state.orderInput.originCity,
+        destinationCity: state.orderInput.destinationCity,
+        cargoDescription: state.orderInput.cargoDescription,
+        quantity: state.orderInput.quantity,
+        weightKg: state.orderInput.weightKg,
       });
       const note = await specialistHandoffNote({
         agentId: "carrier-management",

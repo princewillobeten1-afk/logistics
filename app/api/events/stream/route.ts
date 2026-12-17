@@ -117,7 +117,9 @@ export async function GET(request: Request): Promise<Response> {
                       (SELECT max(updated_at)::text FROM orders),
                       (SELECT max(created_at)::text FROM communications),
                       (SELECT max(requested_at)::text FROM approvals),
-                      (SELECT max(updated_at)::text FROM exceptions)
+                      (SELECT max(updated_at)::text FROM exceptions),
+                      (SELECT max(updated_at)::text FROM dispatch_tasks),
+                      (SELECT max(created_at)::text FROM team_notifications)
                     ) AS wm`,
           );
           return wm?.wm ?? "";
@@ -192,9 +194,17 @@ export async function GET(request: Request): Promise<Response> {
                     at: new Date().toISOString(),
                   })}\n\n`,
               );
+              send(
+                `event: notification\n` +
+                  `data: ${JSON.stringify({ at: new Date().toISOString() })}\n\n`,
+              );
             }
           } else if (rows.length > 0) {
             lastActivityWatermark = await readActivityWatermark();
+            send(
+              `event: notification\n` +
+                `data: ${JSON.stringify({ at: new Date().toISOString() })}\n\n`,
+            );
           }
 
           sinceHeartbeat += POLL_MS;

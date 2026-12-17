@@ -2,11 +2,13 @@ import { Empty, Offline, Panel, Pill, ShipmentLink } from "@/app/components";
 import { AddWarehouseForm, StarterNetworkButton } from "@/components/network-crud";
 import { PaginationBar } from "@/components/pagination-bar";
 import { TableSearchBar } from "@/components/table-search-bar";
+import { DispatchQueueWorkbench } from "@/components/warehouses/dispatch-queue-workbench";
 import { InventoryReservationChart } from "@/components/warehouses/inventory-reservation-chart";
 import { ThirdPartyClientsPanel } from "@/components/warehouses/third-party-clients-panel";
 import { WarehouseQuickCallButton } from "@/components/voice-agent/quick-call-strip";
 import { currentUser, may } from "@/lib/auth";
-import { city, relative } from "@/lib/format";
+import { listDispatchTasksForWorkspace } from "@/lib/dispatch/handover";
+import { city } from "@/lib/format";
 import { paginateArray } from "@/lib/pagination";
 import { listInventory, listShipments, listWarehouses } from "@/lib/queries";
 import { computeClientFulfillmentReports } from "@/lib/verticals/freight-and-3pl";
@@ -17,21 +19,22 @@ export const dynamic = "force-dynamic";
 export default async function Warehouses({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; page?: string; pageSize?: string }>;
+  searchParams: Promise<{ q?: string; page?: string; pageSize?: string; focus?: string }>;
 }) {
-  const { q, page, pageSize } = await searchParams;
+  const { q, page, pageSize, focus } = await searchParams;
   const user = await currentUser();
   const canEdit3pl = Boolean(
     user && (may(user.role, "EDIT_SHIPMENT") || may(user.role, "ADMINISTER")),
   );
 
-  let warehouses, inventory, shipments, thirdPartyClients;
+  let warehouses, inventory, shipments, thirdPartyClients, dispatchTasks;
   try {
-    [warehouses, inventory, shipments, thirdPartyClients] = await Promise.all([
+    [warehouses, inventory, shipments, thirdPartyClients, dispatchTasks] = await Promise.all([
       listWarehouses(),
       listInventory(),
       listShipments(),
       user ? listThirdPartyClients(user.orgId) : Promise.resolve([]),
+      user ? listDispatchTasksForWorkspace(user.orgId) : Promise.resolve([]),
     ]);
   } catch (error) {
     return (
@@ -338,75 +341,17 @@ export default async function Warehouses({
         />
       </Panel>
 
-      {(() => {
-        const dispatchQueue = shipments.filter((s) =>
-          ["ALLOCATED", "PLANNED", "SOURCING", "AWAITING_APPROVAL", "BOOKED"].includes(s.state),
-        );
-        return (
-          <Panel
-            title="Picking, packing & dispatch queue"
-            hint={`${dispatchQueue.length} shipment(s) staged for warehouse dispatch`}
-            flush
-          >
-            {dispatchQueue.length === 0 ? (
-              <Empty
-                message="No open picking or dispatch tasks"
-                hint="Allocated and booked shipments appear here automatically for floor picking, packing, and handover."
-              />
-            ) : (
-              <div
-                className="scroller"
-                tabIndex={0}
-                role="region"
-                aria-label="Warehouse picking and dispatch queue"
-              >
-                <table>
-                  <thead>
-                    <tr>
-                      <th scope="col">Shipment</th>
-                      <th scope="col">Status</th>
-                      <th scope="col">Origin → Destination</th>
-                      <th scope="col">Warehouse</th>
-                      <th scope="col">Cargo &amp; Qty</th>
-                      <th scope="col">Updated</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {dispatchQueue.slice(0, 25).map((s) => {
-                      const alloc = s.allocation as Record<string, unknown> | null;
-                      const cargo = s.cargo as Record<string, unknown> | null;
-                      const wh =
-                        (typeof alloc?.warehouse === "string" && alloc.warehouse) ||
-                        (typeof s.origin?.warehouse === "string" && s.origin.warehouse) ||
-                        "—";
-                      return (
-                        <tr key={s.id}>
-                          <td className="ref">
-                            <ShipmentLink reference={s.reference} />
-                          </td>
-                          <td>
-                            <Pill state={s.state} />
-                          </td>
-                          <td>
-                            {city(s.origin)} → {city(s.destination)}
-                          </td>
-                          <td className="ref">{wh}</td>
-                          <td className="num">
-                            {String(cargo?.description ?? "General freight").slice(0, 40)}
-                            {cargo?.quantity ? ` · ${String(cargo.quantity)} unit(s)` : ""}
-                            {cargo?.weight_kg ? ` · ${String(cargo.weight_kg)} kg` : ""}
-                          </td>
-                          <td className="num text-faint">{relative(s.updated_at)}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Panel>
-        );
-      })()}
+      <Panel
+        title="Picking, packing & dispatch handover workbench"
+        hint={`${dispatchTasks.filter((t) => t.status !== "DISPATCHED" && t.status !== "CANCELLED").length} open floor task(s)`}
+        flush
+      >
+        <DispatchQueueWorkbench
+          initialTasks={dispatchTasks}
+          canEdit={canEdit3pl}
+          focusRef={focus ?? null}
+        />
+      </Panel>
     </>
   );
 }

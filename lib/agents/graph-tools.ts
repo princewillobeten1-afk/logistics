@@ -1,5 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import { isUsingLocalStore, query } from "@/lib/db";
+import {
+  createOrRefreshDispatchTask,
+  emitTeamNotification,
+} from "@/lib/dispatch/handover";
 import { calculateShipmentPlan } from "@/lib/planning";
 import { getStoredTelegramToken, sendTelegramBotMessage } from "@/lib/channels/telegram";
 import { getTwilioVoiceConfigPublic, listVoiceAutomationRules } from "@/lib/voice-agent";
@@ -508,6 +512,18 @@ export async function toolWarehouseAllocate(input: {
        ON CONFLICT DO NOTHING`,
       [shipmentId, msg, JSON.stringify({ needed: neededQty, available: totalAvail })],
     ).catch(() => {});
+    await emitTeamNotification({
+      kind: "EXCEPTION_RAISED",
+      severity: "HIGH",
+      targetRoles: ["ADMIN", "DISPATCHER"],
+      shipmentId,
+      orderRef: input.orderReference,
+      title: `Inventory Shortfall on ${input.orderReference ?? "Order"}`,
+      body: msg,
+      actionUrl: "/exceptions",
+      dedupeKey: `alloc_short:${shipmentId}`,
+      skipExternalFanout: isUsingLocalStore(),
+    }).catch(() => {});
     mutations.push("shipments.state=EXCEPTION", "exceptions.insert(ALLOCATION_SHORT)");
     return {
       stage: "EXCEPTION",
@@ -805,6 +821,11 @@ export async function toolCarrierSourceAndBook(input: {
   estimatedCostMinor: number;
   currency: string;
   transitHours: number;
+  originCity?: string | null;
+  destinationCity?: string | null;
+  cargoDescription?: string | null;
+  quantity?: number | null;
+  weightKg?: number | null;
 }): Promise<{
   stage: GraphStage;
   bookedCarrierName: string | null;
@@ -961,6 +982,18 @@ export async function toolCarrierSourceAndBook(input: {
       payload: bookingPayload,
       actor: "agent:carrier-management",
     });
+    await createOrRefreshDispatchTask({
+      shipmentId,
+      shipmentRef: shipmentReference,
+      orderRef: input.orderReference,
+      originCity: input.originCity ?? null,
+      destinationCity: input.destinationCity ?? null,
+      cargoDescription: input.cargoDescription ?? null,
+      quantity: input.quantity ?? null,
+      declaredWeightKg: input.weightKg ?? null,
+      carrierName,
+      skipExternalFanout: isUsingLocalStore(),
+    }).catch(() => {});
     mutations.push("orders.state=BOOKED", "shipments.state=BOOKED", `carrier.book(${carrierCode}:${bookingRef})`);
 
     return {
@@ -1049,6 +1082,19 @@ export async function toolCarrierSourceAndBook(input: {
     payload: { reason, amount_minor: finalAmountMinor, currency, approvalId },
     actor: "agent:carrier-management",
   });
+  await emitTeamNotification({
+    kind: "APPROVAL_REQUIRED",
+    severity: "WARN",
+    targetRoles: ["ADMIN", "APPROVER"],
+    shipmentId,
+    shipmentRef: shipmentReference,
+    orderRef: input.orderReference,
+    title: `Approval Required: ${shipmentReference}`,
+    body: reason,
+    actionUrl: "/approvals",
+    dedupeKey: `approval_req:${approvalId ?? shipmentId}`,
+    skipExternalFanout: isUsingLocalStore(),
+  }).catch(() => {});
   mutations.push("orders.state=AWAITING_APPROVAL", "shipments.state=AWAITING_APPROVAL");
 
   return {
@@ -1127,6 +1173,18 @@ export async function toolExceptionInvestigateAndRecover(input: {
       payload: { summary: input.exceptionSummary },
       actor: "agent:exception-resolution",
     });
+    await emitTeamNotification({
+      kind: "EXCEPTION_RAISED",
+      severity: "HIGH",
+      targetRoles: ["ADMIN", "DISPATCHER"],
+      shipmentId: input.shipmentId,
+      shipmentRef: input.shipmentReference,
+      title: `Operational Exception: ${input.shipmentReference ?? "Shipment"}`,
+      body: input.exceptionSummary,
+      actionUrl: "/exceptions",
+      dedupeKey: `exc_triaged:${input.shipmentId}`,
+      skipExternalFanout: isUsingLocalStore(),
+    }).catch(() => {});
     mutations.push("shipment_events.insert(exception.triaged)");
   }
   return {

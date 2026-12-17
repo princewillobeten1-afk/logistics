@@ -2,7 +2,10 @@ import { notFound, unstable_rethrow } from "next/navigation";
 import { Assistant } from "./assistant";
 import { Empty, Offline, Panel, Pill } from "@/app/components";
 import { ShipmentCorridorSection } from "@/components/shipment-corridor-section";
+import { ShipmentDispatchCard } from "@/components/warehouses/shipment-dispatch-card";
 import { ShipmentQuickCallStrip } from "@/components/voice-agent/quick-call-strip";
+import { currentUser, may } from "@/lib/auth";
+import { getDispatchTaskForShipment } from "@/lib/dispatch/handover";
 import { city, labelFor, money, relative, when } from "@/lib/format";
 import { getServerMapsApiKey } from "@/lib/maps-config";
 import { extractPointFromAddress, resolveLocationCoordinates } from "@/lib/maps-grounding";
@@ -35,13 +38,18 @@ export default async function ShipmentDetail({
 
   if (!shipment) notFound();
 
-  let events, legs, quotes, locations;
+  let events, legs, quotes, locations, dispatchTask, canDispatch;
+  const user = await currentUser();
+  canDispatch = Boolean(
+    user && (may(user.role, "EDIT_SHIPMENT") || may(user.role, "ADMINISTER")),
+  );
   try {
-    [events, legs, quotes, locations] = await Promise.all([
+    [events, legs, quotes, locations, dispatchTask] = await Promise.all([
       getEvents(shipment.id),
       getLegs(shipment.id),
       getQuotes(shipment.id),
       listLocations(),
+      user ? getDispatchTaskForShipment(user.orgId, shipment.id) : Promise.resolve(null),
     ]);
   } catch (error) {
     unstable_rethrow(error);
@@ -137,6 +145,21 @@ export default async function ShipmentDetail({
             : null
         }
       />
+
+      {["ALLOCATED", "PLANNED", "BOOKED", "IN_TRANSIT", "DELIVERED"].includes(shipment.state) ? (
+        <Panel
+          title="Warehouse dispatch & physical handover"
+          hint={dispatchTask ? `Stage: ${dispatchTask.status.replace(/_/g, " ")}` : "Ready for preparation"}
+        >
+          <ShipmentDispatchCard
+            shipmentId={shipment.id}
+            shipmentRef={shipment.reference}
+            shipmentState={shipment.state}
+            initialTask={dispatchTask ?? null}
+            canEdit={canDispatch}
+          />
+        </Panel>
+      ) : null}
 
       <Assistant reference={shipment.reference} />
 
