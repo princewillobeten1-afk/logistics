@@ -1,6 +1,6 @@
 import { queryAs } from "@/lib/db";
 
-export type CutoffKind = "VGM" | "SI" | "AES_EEI" | "CUSTOMS" | "CY_ERD" | "DOC_CUTOFF" | "GATE_IN";
+export type CutoffKind = "VGM" | "SI" | "ISF_10_2" | "AES_EEI" | "CUSTOMS" | "CY_ERD" | "DOC_CUTOFF" | "GATE_IN";
 export type CutoffUrgency = "COMPLETED" | "BREACHED" | "CRITICAL_4H" | "WARN_12H" | "ON_TRACK";
 
 export interface ShipmentCutoffRecord {
@@ -21,6 +21,7 @@ export interface ShipmentCutoffRecord {
 export const CUTOFF_DEFAULT_DOCS: Record<CutoffKind, string[]> = {
   VGM: ["PACKING_LIST"],
   SI: ["BOL", "COMMERCIAL_INVOICE", "PACKING_LIST"],
+  ISF_10_2: ["COMMERCIAL_INVOICE", "PACKING_LIST", "BOL"],
   AES_EEI: ["COMMERCIAL_INVOICE"],
   CUSTOMS: ["COMMERCIAL_INVOICE", "PACKING_LIST", "CUSTOMS_DECLARATION"],
   CY_ERD: ["BOL"],

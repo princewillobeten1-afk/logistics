@@ -9,6 +9,7 @@ import { ShipmentQuickCallStrip } from "@/components/voice-agent/quick-call-stri
 import { currentUser, may } from "@/lib/auth";
 import { getDispatchTaskForShipment } from "@/lib/dispatch/handover";
 import { listShipmentCutoffs } from "@/lib/guardrails/cutoffs";
+import { checkIncotermWarnings } from "@/lib/guardrails/incoterms";
 import { city, labelFor, money, relative, when } from "@/lib/format";
 import { getServerMapsApiKey } from "@/lib/maps-config";
 import { extractPointFromAddress, resolveLocationCoordinates } from "@/lib/maps-grounding";
@@ -130,6 +131,15 @@ export default async function ShipmentDetail({
       />
 
       <Panel title="Port & Documentation Cutoffs" hint="4-hour critical alert window & missing-doc checks">
+        {checkIncotermWarnings({
+          incoterm: (shipment.cargo as Record<string, unknown>)?.incoterm as string | undefined,
+          mode: plannedModes[0],
+          cargoText: String((shipment.cargo as Record<string, unknown>)?.description ?? ""),
+        }).map((w) => (
+          <div key={w.code} style={{ marginBottom: 10, padding: "8px 12px", borderRadius: 6, border: "1px solid #f59e0b", background: "rgba(245,158,11,0.08)", fontSize: 12 }}>
+            <strong>Incoterms 2020 ({w.code.replace("INCO_", "")}):</strong> {w.message}
+          </div>
+        ))}
         <CutoffsPanel shipmentId={shipment.id} initialCutoffs={cutoffs} canEdit={canDispatch} />
       </Panel>
 

@@ -356,6 +356,25 @@ export default async function Warehouses({
           focusRef={focus ?? null}
         />
       </Panel>
+      <Panel title="WERC 2025–2026 DC Measures Benchmarks" hint="compare floor execution against top-quintile standards">
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10, fontSize: 13 }}>
+          {[
+            ["On-Time Shipments", "≥ 99.5%", "Typical ~95%"],
+            ["Dock-to-Stock", "< 3.1 hrs", "Typical 4–8 hrs"],
+            ["Capacity Target", "80–85%", "Best ≥ 90%"],
+            ["Pick Accuracy", "≥ 99.7%", "Typical 97–99.4%"],
+            ["Inventory Accuracy", "≥ 99.5%", "Manual 85–95%"],
+            ["Shrinkage (3PL)", "≤ 0.5%", "Retail avg ~1.5%"],
+          ].map(([label, target, note]) => (
+            <div key={label} style={{ padding: 10, borderRadius: 6, border: "1px solid var(--border, #334155)" }}>
+              <div style={{ fontSize: 11, opacity: 0.7 }}>{label}</div>
+              <div style={{ fontSize: 17, fontWeight: 700, color: "#10b981", marginTop: 2 }}>{target}</div>
+              <div style={{ fontSize: 11, opacity: 0.65 }}>{note}</div>
+            </div>
+          ))}
+        </div>
+      </Panel>
+
       <Panel title="Bins, ABC Slotting & Wave Picking" hint="serpentine S-shape pick-path optimization to cut walking time">
         <WmsPickingPanel
           warehouses={warehouses.map((w) => ({ id: w.id, name: w.name }))}

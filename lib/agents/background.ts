@@ -6,6 +6,7 @@ import {
 } from "./catalog";
 import { getServerGeminiKey } from "./gemini-client";
 import { executeAgentTask, type ExecuteAgentTaskOutput } from "./orchestrator";
+import { toolRunDeterministicGuardrailSweep } from "./graph-tools";
 import { query, runWithOrgScope } from "@/lib/db";
 import {
   assertVerifiedOrgId,
@@ -208,11 +209,26 @@ export async function runBackgroundOperationsSweep({
   skippedReason?: string;
 }> {
   const verifiedOrgId = assertVerifiedOrgId(orgId, "runBackgroundOperationsSweep");
+
+  // Always run deterministic 3-way FAP audit & 4h cutoff guardrail checks (even without LLM calls)
+  const guardrailStats = await runWithOrgScope(verifiedOrgId, () =>
+    toolRunDeterministicGuardrailSweep({ orgId: verifiedOrgId, scope }),
+  ).catch(() => ({ auditedInvoices: 0, flaggedInvoices: 0, criticalCutoffs: 0 }));
+
   if (!getServerGeminiKey()) {
     return {
       scope,
-      executed: [],
-      skippedReason: "Neither NVIDIA_API_KEY nor GEMINI_API_KEY is configured.",
+      executed: [
+        {
+          workflow: "finance.cost_audit",
+          agentId: "control-tower-orchestrator",
+          summary: `Deterministic guardrail sweep completed: audited ${guardrailStats.auditedInvoices} AP bill(s) (${guardrailStats.flaggedInvoices} flagged), ${guardrailStats.criticalCutoffs} critical/breached port cutoff(s).`,
+          requiresHumanApproval: guardrailStats.flaggedInvoices > 0 || guardrailStats.criticalCutoffs > 0,
+          latencyMs: 0,
+          delegations: [],
+        },
+      ],
+      skippedReason: "LLM workflows skipped (no API key configured); deterministic guardrails ran.",
     };
   }
 
@@ -230,6 +246,17 @@ export async function runBackgroundOperationsSweep({
     }>;
   }> = [];
   const failed: Array<{ workflow: BackendWorkflow; error: string }> = [];
+
+  if (guardrailStats.auditedInvoices > 0 || guardrailStats.criticalCutoffs > 0) {
+    executed.push({
+      workflow: "finance.cost_audit",
+      agentId: "control-tower-orchestrator",
+      summary: `Deterministic guardrail sweep: audited ${guardrailStats.auditedInvoices} AP bill(s) (${guardrailStats.flaggedInvoices} flagged), ${guardrailStats.criticalCutoffs} critical/breached port cutoff(s).`,
+      requiresHumanApproval: guardrailStats.flaggedInvoices > 0 || guardrailStats.criticalCutoffs > 0,
+      latencyMs: 0,
+      delegations: [],
+    });
+  }
 
   for (let i = 0; i < workflows.length; i += 1) {
     const wf = workflows[i];

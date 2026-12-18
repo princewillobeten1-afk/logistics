@@ -1,5 +1,6 @@
 import { Offline } from "@/app/components";
 import { FinanceWorkspace } from "@/components/finance/finance-workspace";
+import { FscFmcTools } from "@/components/finance/fsc-fmc-tools";
 import { currentUser, may } from "@/lib/auth";
 import { listCodShipments, listInvoices, summarizeFinance } from "@/lib/finance/store";
 
@@ -31,6 +32,7 @@ export default async function FinancePage() {
           initialSummary={summary}
           canEdit={canEdit}
         />
+        <FscFmcTools />
       </>
     );
   } catch (err) {

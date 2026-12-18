@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { PrintToolbar } from "@/components/documents/print-toolbar";
 import { requireUser } from "@/lib/auth";
 import { loadPrintableShipment, type PrintableDocType } from "@/lib/documents/printable";
+import { isCogsaSinglePackageRisk } from "@/lib/guardrails/incoterms";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +46,14 @@ export default async function PrintableShipmentPage({
   const weightKg = str(data.cargo, "weight_kg", "weight");
   const pieces = str(data.cargo, "pieces", "package_count", "quantity");
   const desc = str(data.cargo, "description", "commodity");
+  const cogsaRisk =
+    (docType === "ebol" || docType === "commercial-invoice") &&
+    isCogsaSinglePackageRisk({
+      pieces: data.cargo.pieces as number | string | undefined,
+      weightKg: data.cargo.weight_kg as number | string | undefined,
+      cargoText: `${desc} ${str(data.plan, "mode")}`,
+      itemCount: data.items.length,
+    });
 
   return (
     <div style={{ background: "#f1f5f9", minHeight: "100vh", color: "#0f172a", fontFamily: "system-ui, -apple-system, sans-serif" }}>
@@ -105,7 +114,13 @@ export default async function PrintableShipmentPage({
               <div><strong>REF:</strong> {data.customerRef || "—"}</div>
             </div>
 
-            {data.codAmountMinor > 0 && (
+            {cogsaRisk && (
+            <div style={{ marginTop: 14, padding: 10, border: "2px solid #d97706", background: "#fffbeb", color: "#92400e", fontSize: 12 }}>
+              <strong>COGSA Package Limitation Warning:</strong> This document lists a single package/container. Under U.S. COGSA, declaring &ldquo;1 × container&rdquo; without itemizing inner cartons can legally cap carrier loss liability at <strong>$500 total</strong>. Itemize individual cartons/pallets on the BOL where applicable.
+            </div>
+          )}
+
+          {data.codAmountMinor > 0 && (
               <div style={{ marginTop: 8, padding: "6px 8px", background: "#fef2f2", border: "2px solid #dc2626", fontWeight: 800, fontSize: 13, textAlign: "center", color: "#991b1b" }}>
                 COD COLLECT: {data.codCurrency || "USD"} {(data.codAmountMinor / 100).toFixed(2)}
               </div>
@@ -212,6 +227,12 @@ export default async function PrintableShipmentPage({
               )}
             </tbody>
           </table>
+
+          {cogsaRisk && (
+            <div style={{ marginTop: 14, padding: 10, border: "2px solid #d97706", background: "#fffbeb", color: "#92400e", fontSize: 12 }}>
+              <strong>COGSA Package Limitation Warning:</strong> This document lists a single package/container. Under U.S. COGSA, declaring &ldquo;1 × container&rdquo; without itemizing inner cartons can legally cap carrier loss liability at <strong>$500 total</strong>. Itemize individual cartons/pallets on the BOL where applicable.
+            </div>
+          )}
 
           {data.codAmountMinor > 0 && (
             <div style={{ marginTop: 16, padding: 10, border: "1px solid #dc2626", background: "#fef2f2", fontWeight: 700, fontSize: 13 }}>

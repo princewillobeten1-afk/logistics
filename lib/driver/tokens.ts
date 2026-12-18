@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { queryAs, systemIdentityQuery } from "@/lib/db";
 import { saveTenantDocumentBlob } from "@/lib/documents/storage";
+import { createInvoiceFromShipment } from "@/lib/finance/store";
 
 export function hashOpaqueToken(token: string): string {
   return createHash("sha256").update(token.trim()).digest("hex");
@@ -461,6 +462,23 @@ export async function performDriverAction(
     );
 
     if (input.action === "DELIVERED") {
+      // Auto-draft AR invoice on POD capture if none exists yet (compresses DSO)
+      try {
+        const existingAr = await queryAs<{ c: string }>(
+          ctx.orgId,
+          `SELECT COUNT(*)::text AS c FROM public.invoices WHERE shipment_id = $1 AND direction = 'RECEIVABLE' AND state <> 'VOID'`,
+          [ctx.shipmentId],
+        );
+        if (Number(existingAr[0]?.c ?? 0) === 0) {
+          await createInvoiceFromShipment(ctx.orgId, ctx.shipmentId, {
+            direction: "RECEIVABLE",
+            state: "DRAFT",
+          });
+        }
+      } catch {
+        // Non-blocking: never fail ePOD capture if auto-drafting fails
+      }
+
       await queryAs(
         ctx.orgId,
         `INSERT INTO public.team_notifications (

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { AlertTriangle, CheckCircle2, Clock } from "lucide-react";
 import type { CutoffKind, ShipmentCutoffRecord } from "@/lib/guardrails/cutoffs";
 
-const KINDS: CutoffKind[] = ["DOC_CUTOFF", "VGM", "SI", "CUSTOMS", "AES_EEI", "CY_ERD", "GATE_IN"];
+const KINDS: CutoffKind[] = ["DOC_CUTOFF", "VGM", "SI", "ISF_10_2", "CUSTOMS", "AES_EEI", "CY_ERD", "GATE_IN"];
 
 export function CutoffsPanel({
   shipmentId,

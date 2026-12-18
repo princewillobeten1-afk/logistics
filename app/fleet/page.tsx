@@ -56,6 +56,7 @@ export default async function Fleet({
   }
 
   const working = vehicles.filter((v) => v.assigned_to).length;
+  const idleVehicles = vehicles.filter((v) => !v.assigned_to && String((v as unknown as Record<string, unknown>).status ?? "AVAILABLE").toUpperCase() !== "MAINTENANCE");
   const expiring = drivers.filter((d) => {
     const t = licenceTone(d.days_to_expiry);
     return t === "warn" || t === "crit";
@@ -414,6 +415,31 @@ export default async function Fleet({
               itemLabel="drivers"
             />
           </>
+        )}
+      </Panel>
+
+      <Panel
+        title="Individual-Asset Idle Alert"
+        hint={`${idleVehicles.length} unassigned asset(s) · ~$30/day ($10,950/yr) est. holding cost each`}
+      >
+        {idleVehicles.length === 0 ? (
+          <p style={{ fontSize: 13, color: "#10b981" }}>
+            All active fleet assets are currently assigned.
+          </p>
+        ) : (
+          <div style={{ display: "grid", gap: 8, fontSize: 13 }}>
+            <div style={{ fontSize: 12, opacity: 0.8 }}>
+              Fleet averages can hide idle units burning fixed lease/insurance costs (~$30/day).
+              Estimated idle burn: <strong>${(idleVehicles.length * 30).toLocaleString()}/day</strong>.
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {idleVehicles.slice(0, 16).map((v) => (
+                <span key={v.id} className="font-mono" style={{ fontSize: 12, padding: "4px 8px", borderRadius: 6, border: "1px solid #f59e0b", background: "rgba(245,158,11,0.08)" }}>
+                  {v.registration || v.id.slice(0, 8)} · {v.mode || "ASSET"}
+                </span>
+              ))}
+            </div>
+          </div>
         )}
       </Panel>
     </>

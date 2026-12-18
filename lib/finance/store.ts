@@ -98,6 +98,9 @@ export interface FinanceSummary {
   codPendingMinor: number;
   codCollectedMinor: number;
   codRemittedMinor: number;
+  dsoDays: number;
+  dpoDays: number;
+  cccDays: number;
 }
 
 export function computeFapVariance(
@@ -349,7 +352,7 @@ export async function createInvoice(
 export async function createInvoiceFromShipment(
   orgId: string,
   shipmentIdOrRef: string,
-  options?: { direction?: InvoiceDirection; taxPct?: number; markupPct?: number; currency?: string },
+  options?: { direction?: InvoiceDirection; taxPct?: number; markupPct?: number; currency?: string; state?: InvoiceState },
 ): Promise<InvoiceRecord> {
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(shipmentIdOrRef);
   const rows = await queryAs<Record<string, unknown>>(
@@ -401,7 +404,7 @@ export async function createInvoiceFromShipment(
     currency,
     taxMinor,
     expectedMinor: direction === "PAYABLE" ? baseMinor : null,
-    state: "ISSUED",
+    state: options?.state ?? "ISSUED",
     notes: `Auto-generated for shipment ${String(s.reference)} (${originCity} → ${destCity}).`,
     lines: [
       {
@@ -531,8 +534,20 @@ export function summarizeFinance(
   let overdueCount = 0;
   const now = Date.now();
 
+  let dsoSum = 0;
+  let dsoCount = 0;
+  let dpoSum = 0;
+  let dpoCount = 0;
+
   for (const inv of invoices) {
     if (inv.state === "VOID") continue;
+    const startMs = inv.issued_at ? new Date(inv.issued_at).getTime() : new Date(inv.created_at).getTime();
+    const endMs = inv.paid_at ? new Date(inv.paid_at).getTime() : now;
+    const ageDays = Math.max(0, (endMs - startMs) / 86400_000);
+    if (inv.state !== "DRAFT") {
+      if (inv.direction === "RECEIVABLE") { dsoSum += ageDays; dsoCount++; }
+      else { dpoSum += ageDays; dpoCount++; }
+    }
     if (inv.state === "DISPUTED") disputedCount++;
     if (
       inv.state === "OVERDUE" ||
@@ -562,6 +577,9 @@ export function summarizeFinance(
   const grossMarginPct =
     totalReceivableMinor > 0 ? Number(((grossMarginMinor / totalReceivableMinor) * 100).toFixed(1)) : 0;
 
+  const dsoDays = dsoCount > 0 ? Math.round(dsoSum / dsoCount) : 0;
+  const dpoDays = dpoCount > 0 ? Math.round(dpoSum / dpoCount) : 0;
+
   return {
     currency: primaryCurrency,
     totalReceivableMinor,
@@ -576,5 +594,8 @@ export function summarizeFinance(
     codPendingMinor,
     codCollectedMinor,
     codRemittedMinor,
+    dsoDays,
+    dpoDays,
+    cccDays: dsoDays - dpoDays,
   };
 }

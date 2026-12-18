@@ -29,6 +29,13 @@ import {
   toolVoiceConfirmBooking,
   toolWarehouseAllocate,
 } from "./graph-tools";
+export {
+  toolAuditCarrierInvoice,
+  toolFileClaimWithLiability,
+  toolGenerateInvoice,
+  toolGetFinanceSummary,
+  toolRunDeterministicGuardrailSweep,
+} from "./graph-tools";
 import { recordAgentMemory, recordSharedExecutionState } from "./memory";
 
 const SupervisorDecisionZod = z.object({

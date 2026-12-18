@@ -220,6 +220,15 @@ export function FinanceWorkspace({
           </div>
         </div>
         <div className="panel" style={{ padding: 16 }}>
+          <div style={{ fontSize: 12, opacity: 0.7 }}>Cash Conversion (CCC)</div>
+          <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4, color: summary.cccDays > 30 ? "var(--alert, #ef4444)" : "var(--ok, #10b981)" }}>
+            {summary.cccDays}d
+          </div>
+          <div style={{ fontSize: 12, opacity: 0.7, marginTop: 2 }}>
+            DSO {summary.dsoDays}d − DPO {summary.dpoDays}d
+          </div>
+        </div>
+        <div className="panel" style={{ padding: 16 }}>
           <div style={{ fontSize: 12, opacity: 0.7 }}>COD Held by Drivers</div>
           <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }}>{fmtMoney(summary.codCollectedMinor, cur)}</div>
           <div style={{ fontSize: 12, opacity: 0.7, marginTop: 2 }}>

@@ -1,5 +1,6 @@
 import { Offline } from "@/app/components";
 import { CatalogWorkspace } from "@/components/catalog/catalog-workspace";
+import { DimNmfcCalculator } from "@/components/catalog/dim-nmfc-calculator";
 import { currentUser, may } from "@/lib/auth";
 import { listProducts } from "@/lib/catalog/store";
 
@@ -21,6 +22,7 @@ export default async function CatalogPage() {
             and special handling flags (fragile, hazmat, temperature) across orders and rating.
           </p>
         </div>
+        <DimNmfcCalculator />
         <CatalogWorkspace initialProducts={products} canEdit={canEdit} />
       </>
     );

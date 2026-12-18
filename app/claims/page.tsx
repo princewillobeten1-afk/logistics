@@ -1,5 +1,6 @@
 import { Offline } from "@/app/components";
 import { ClaimsWorkspace } from "@/components/claims/claims-workspace";
+import { LiabilityCalculator } from "@/components/claims/liability-calculator";
 import { currentUser, may } from "@/lib/auth";
 import { listClaims } from "@/lib/claims/store";
 
@@ -25,6 +26,7 @@ export default async function ClaimsPage({
             from intake through carrier recovery and settlement.
           </p>
         </div>
+        <LiabilityCalculator />
         <ClaimsWorkspace initialClaims={claims} canEdit={canEdit} initialShipmentRef={ref || ""} />
       </>
     );

@@ -7,8 +7,39 @@ import {
 import { calculateShipmentPlan } from "@/lib/planning";
 import { getStoredTelegramToken, sendTelegramBotMessage } from "@/lib/channels/telegram";
 import { getTwilioVoiceConfigPublic, listVoiceAutomationRules } from "@/lib/voice-agent";
+import { createClaim, type ClaimKind } from "@/lib/claims/store";
+import { estimateCargoLiabilityCap, type LiabilityRegime } from "@/lib/claims/liability";
+import { createDriverTripToken } from "@/lib/driver/tokens";
+import { checkFmcDdBillingRule } from "@/lib/finance/accessorials";
+import {
+  createInvoiceFromShipment,
+  listCodShipments,
+  listInvoices,
+  summarizeFinance,
+  type InvoiceDirection,
+  type InvoiceState,
+} from "@/lib/finance/store";
+import { findBackhaulOpportunitiesForOrg } from "@/lib/guardrails/backhaul";
+import { classifyCutoffUrgency, createShipmentCutoff } from "@/lib/guardrails/cutoffs";
+import { runThreeWayMatchForInvoice } from "@/lib/guardrails/fap-match";
+import { evaluateCarrierRisk } from "@/lib/guardrails/fraud";
+import { checkIncotermWarnings, isCogsaSinglePackageRisk } from "@/lib/guardrails/incoterms";
+import { createPickWave, listWarehouseBins } from "@/lib/guardrails/wms-picking";
+import { listCarrierRates, matchBestCarrierRate } from "@/lib/rates/store";
 import type { CoreAgentId } from "./catalog";
 import type { GraphOrderInput, GraphStage } from "./graph-state";
+
+async function resolveScopedOrgId(): Promise<string | null> {
+  if (isUsingLocalStore()) return null;
+  try {
+    const rows = await query<{ org_id: string | null }>(
+      `SELECT nullif(current_setting('app.current_org', true), '') AS org_id`,
+    );
+    return rows[0]?.org_id ?? null;
+  } catch {
+    return null;
+  }
+}
 
 function logToolWarning(context: string, err: unknown): void {
   console.warn(
@@ -399,6 +430,54 @@ export async function toolOrderCreateAndValidate(input: {
     };
   }
 
+  // Guardrails: Incoterms 2020 & COGSA single-package itemization check
+  const incoWarnings = checkIncotermWarnings({
+    incoterm: orderInput.incoterm,
+    mode: orderInput.preferredMode ?? planEstimate.mode,
+    cargoText: orderInput.cargoDescription,
+  });
+  const cogsaRisk = isCogsaSinglePackageRisk({
+    pieces: quantity,
+    weightKg: planEstimate.weightKg,
+    cargoText: orderInput.cargoDescription,
+  });
+  const complianceNotes: string[] = incoWarnings.map((w) => w.message);
+  if (cogsaRisk) {
+    complianceNotes.push("COGSA single-package risk: itemize inner cartons on BOL to avoid $500/container liability cap.");
+  }
+  if (complianceNotes.length > 0) {
+    mutations.push(`compliance.warnings(${complianceNotes.length})`);
+  }
+
+  // Auto-create port/documentation cutoff clocks for ocean or cross-border shipments
+  const scopedOrgId = await resolveScopedOrgId();
+  const isCrossBorder = Boolean(
+    orderInput.originCountry &&
+      orderInput.destinationCountry &&
+      orderInput.originCountry.trim().toLowerCase() !== orderInput.destinationCountry.trim().toLowerCase(),
+  );
+  const isOcean = String(orderInput.preferredMode ?? planEstimate.mode).toUpperCase() === "OCEAN";
+  if (scopedOrgId && shipmentId && (isOcean || isCrossBorder || orderInput.incoterm)) {
+    const baseMs = orderInput.deadlineIso ? new Date(orderInput.deadlineIso).getTime() : Date.now() + 72 * 3600_000;
+    const docDue = new Date(Math.max(Date.now() + 12 * 3600_000, baseMs - 48 * 3600_000)).toISOString();
+    await createShipmentCutoff(scopedOrgId, {
+      shipmentId,
+      kind: "DOC_CUTOFF",
+      dueAt: docDue,
+      notes: "Auto-scheduled by Order Management Agent.",
+    }).catch(() => {});
+    mutations.push("cutoffs.create(DOC_CUTOFF)");
+    if (isOcean) {
+      await createShipmentCutoff(scopedOrgId, {
+        shipmentId,
+        kind: "ISF_10_2",
+        dueAt: new Date(Math.max(Date.now() + 8 * 3600_000, baseMs - 72 * 3600_000)).toISOString(),
+        notes: "24h pre-lading ISF 10+2 auto-scheduled by Order Management Agent.",
+      }).catch(() => {});
+      mutations.push("cutoffs.create(ISF_10_2)");
+    }
+  }
+
   await syncOrderState(orderId, orderReference, "VALIDATED");
   if (shipmentId) {
     await query(`UPDATE shipments SET state = $1, updated_at = now() WHERE id = $2`, [
@@ -410,7 +489,7 @@ export async function toolOrderCreateAndValidate(input: {
       type: "order.validated",
       fromState: "DRAFT",
       toState: "VALIDATED",
-      payload: { orderReference, customerName: custName, weightKg: planEstimate.weightKg, quantity },
+      payload: { orderReference, customerName: custName, weightKg: planEstimate.weightKg, quantity, complianceNotes },
       actor: "agent:order-management",
     });
   }
@@ -423,7 +502,9 @@ export async function toolOrderCreateAndValidate(input: {
     shipmentId,
     shipmentReference,
     stage: "VALIDATED",
-    summary: `Validated order ${orderReference} / shipment ${shipmentReference} for ${custName} (${quantity} unit(s), ${planEstimate.weightKg}kg, ${orderInput.originCity} -> ${orderInput.destinationCity}).`,
+    summary: `Validated order ${orderReference} / shipment ${shipmentReference} for ${custName} (${quantity} unit(s), ${planEstimate.weightKg}kg, ${orderInput.originCity} -> ${orderInput.destinationCity}).${
+      complianceNotes.length > 0 ? ` Compliance notes: ${complianceNotes.join(" ")}` : ""
+    }`,
     mutations,
   };
 }
@@ -591,9 +672,30 @@ export async function toolWarehouseAllocate(input: {
   });
   mutations.push("orders.state=ALLOCATED", "shipments.state=ALLOCATED");
 
+  // Guardrail: auto-build serpentine pick wave if warehouse has stocked bins
+  let waveNote = "";
+  const whOrgId = await resolveScopedOrgId();
+  if (whOrgId && reservedLines.length > 0) {
+    try {
+      const bins = await listWarehouseBins(whOrgId);
+      const stocked = bins.filter((b) => b.qty_on_hand > 0);
+      if (stocked.length > 0) {
+        const wave = await createPickWave(whOrgId, {
+          warehouseId: stocked[0].warehouse_id,
+          shipmentRefs: [input.orderReference ?? input.shipmentId.slice(0, 8)],
+          binIds: [],
+        });
+        mutations.push(`wms.pick_wave(${wave.wave_number}:${wave.saved_pct}%_saved)`);
+        waveNote = ` Generated serpentine pick wave ${wave.wave_number} (${wave.optimized_walk_m}m, ${wave.saved_pct}% walk saved).`;
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+
   return {
     stage: "ALLOCATED",
-    allocationSummary: allocPayload.rationale,
+    allocationSummary: `${allocPayload.rationale}${waveNote}`,
     exceptionSummary: null,
     mutations,
   };
@@ -752,13 +854,50 @@ export async function toolRoutePlanAndFleetAssign(input: {
     mutations.push(`plan.computed(mode=${plan.mode})`);
   }
 
+  // Guardrail: prefer contracted carrier rate card & scan backhaul opportunities
+  let resolvedEstimatedCostMinor = plan.estimatedCostMinor;
+  let backhaulNote = "";
+  let rateNote = "";
+  let topBackhaul: Record<string, unknown> | null = null;
+  const routeOrgId = await resolveScopedOrgId();
+  if (routeOrgId) {
+    try {
+      const rates = await listCarrierRates(routeOrgId);
+      const matched = matchBestCarrierRate(rates, {
+        mode: plan.mode,
+        origin: orderInput.originCity,
+        destination: orderInput.destinationCity,
+        weightKg: orderInput.weightKg,
+        distanceKm: plan.distanceKm,
+      });
+      if (matched && matched.estimatedMinor > 0 && matched.rate.currency === plan.currency) {
+        resolvedEstimatedCostMinor = matched.estimatedMinor;
+        rateNote = ` Matched contracted rate (${matched.rate.carrier_name ?? matched.rate.mode}: ${(matched.estimatedMinor / 100).toFixed(2)} ${matched.rate.currency}).`;
+        mutations.push(`rates.contract_matched(${matched.rate.id.slice(0, 8)})`);
+      }
+    } catch {
+      // Non-fatal
+    }
+    try {
+      const opportunities = await findBackhaulOpportunitiesForOrg(routeOrgId);
+      const hit = opportunities.find((o) => o.inboundId === shipmentId || o.outboundId === shipmentId) ?? opportunities[0];
+      if (hit) {
+        topBackhaul = { ...hit };
+        backhaulNote = ` Backhaul pair detected: ${hit.inboundRef} + ${hit.outboundRef} (saves ~${hit.savedEmptyKm} empty km).`;
+        mutations.push(`backhaul.suggested(+${hit.savedEmptyKm}km)`);
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+
   const planPayload = {
     lane_label: `${orderInput.originCity} -> ${orderInput.destinationCity}`,
     modes: [plan.mode],
     preferred_mode: plan.mode,
     distance_km: plan.distanceKm,
     transit_hours: plan.transitHours,
-    estimated_cost_minor: plan.estimatedCostMinor,
+    estimated_cost_minor: resolvedEstimatedCostMinor,
     currency: plan.currency,
     co2e_kg: plan.co2eKg,
     meets_deadline: plan.meetsDeadline,
@@ -766,6 +905,7 @@ export async function toolRoutePlanAndFleetAssign(input: {
     assigned_vehicle: vehicleReg,
     assigned_driver: driverName,
     projected_delivery: arrivalAt,
+    backhaul_opportunity: topBackhaul,
   };
 
   await syncOrderState(input.orderId, input.orderReference, "PLANNED");
@@ -789,7 +929,7 @@ export async function toolRoutePlanAndFleetAssign(input: {
     vehicleReg || driverName
       ? ` with ${[vehicleReg, driverName].filter(Boolean).join(" / ")}`
       : ""
-  }.`;
+  }.${rateNote}${backhaulNote}`;
 
   return {
     stage: "PLANNED",
@@ -797,7 +937,7 @@ export async function toolRoutePlanAndFleetAssign(input: {
     planSummary,
     assignedDriverName: driverName,
     assignedVehicleReg: vehicleReg,
-    estimatedCostMinor: plan.estimatedCostMinor,
+    estimatedCostMinor: resolvedEstimatedCostMinor,
     currency: plan.currency,
     mode: plan.mode,
     transitHours: plan.transitHours,
@@ -849,8 +989,15 @@ export async function toolCarrierSourceAndBook(input: {
     modes?: string[] | null;
     approved?: boolean | null;
     reliability_score?: number | string | null;
+    authority_type?: string | null;
+    authority_status?: string | null;
+    coi_expires_at?: string | null;
+    verified_email_domain?: string | null;
+    bank_change_locked_until?: string | null;
   }>(
     `SELECT c.id, c.code, c.name, c.modes, c.approved,
+            c.authority_type, c.authority_status, c.coi_expires_at,
+            c.verified_email_domain, c.bank_change_locked_until,
             COALESCE(
               (SELECT avg(COALESCE(cp.on_time_rate, cp.service_score))
                  FROM carrier_performance cp
@@ -909,7 +1056,22 @@ export async function toolCarrierSourceAndBook(input: {
   const winner = scored[0] ?? null;
   const finalAmountMinor = winner?.amountMinor ?? estimatedCostMinor;
   const carrierApproved = winner ? winner.carrier.approved !== false : true;
-  const withinAutoCap = finalAmountMinor <= autoSpendCapMinor && carrierApproved;
+  // Anti-double-brokering compliance check (only hard-block when compliance fields are explicitly populated in Postgres)
+  const winnerRisk =
+    winner && (winner.carrier.authority_status || winner.carrier.coi_expires_at || winner.carrier.bank_change_locked_until)
+      ? evaluateCarrierRisk({
+          authorityType: winner.carrier.authority_type || "MOTOR_CARRIER",
+          authorityStatus: winner.carrier.authority_status || "UNVERIFIED",
+          coiExpiresAt: winner.carrier.coi_expires_at ?? null,
+          verifiedEmailDomain: winner.carrier.verified_email_domain ?? null,
+          bankChangeLockedUntil: winner.carrier.bank_change_locked_until ?? null,
+        })
+      : null;
+  const carrierFraudBlocked = Boolean(winnerRisk?.blocked);
+  if (winnerRisk && winnerRisk.flags.length > 0) {
+    mutations.push(`fraud.risk_score(${winnerRisk.riskScore})`);
+  }
+  const withinAutoCap = finalAmountMinor <= autoSpendCapMinor && carrierApproved && !carrierFraudBlocked;
 
   // Persist quotes for auditability
   for (let i = 0; i < scored.length; i += 1) {
@@ -994,6 +1156,38 @@ export async function toolCarrierSourceAndBook(input: {
       carrierName,
       skipExternalFanout: isUsingLocalStore(),
     }).catch(() => {});
+
+    // Auto-generate zero-login Driver ePOD + Pickup OTP link (internal only; never exposed to customer)
+    let driverLinkNote = "";
+    const bookOrgId = await resolveScopedOrgId();
+    if (bookOrgId) {
+      try {
+        const tokenRes = await createDriverTripToken(bookOrgId, {
+          shipmentId,
+          requirePickupOtp: true,
+        });
+        mutations.push("driver.magic_link_created(pickup_otp)");
+        driverLinkNote = " Driver ePOD link generated with warehouse Pickup OTP.";
+        if (tokenRes.pickupOtp) {
+          await emitTeamNotification({
+            kind: "DISPATCH_READY",
+            severity: "INFO",
+            targetRoles: ["ADMIN", "DISPATCHER"],
+            shipmentId,
+            shipmentRef: shipmentReference,
+            orderRef: input.orderReference,
+            title: `Driver Link & Pickup OTP Ready: ${shipmentReference}`,
+            body: `Give Pickup OTP ${tokenRes.pickupOtp} only to the verified driver for ${carrierName}. Share /driver/${tokenRes.rawToken} with the driver for live GPS & ePOD.`,
+            actionUrl: `/shipments/${encodeURIComponent(shipmentReference)}`,
+            dedupeKey: `driver_otp:${shipmentId}:${tokenRes.record.id}`,
+            skipExternalFanout: true,
+          }).catch(() => {});
+        }
+      } catch {
+        // Non-fatal
+      }
+    }
+
     mutations.push("orders.state=BOOKED", "shipments.state=BOOKED", `carrier.book(${carrierCode}:${bookingRef})`);
 
     return {
@@ -1005,15 +1199,17 @@ export async function toolCarrierSourceAndBook(input: {
       bookedCurrency: currency,
       approvalId: null,
       approvalSummary: null,
-      summary: `Scored ${scored.length || 1} carrier(s) and auto-booked ${carrierName} (${bookingRef}) within policy spend cap.`,
+      summary: `Scored ${scored.length || 1} carrier(s) and auto-booked ${carrierName} (${bookingRef}) within policy spend cap.${driverLinkNote}`,
       mutations,
     };
   }
 
-  // Over spend cap or unapproved carrier -> create proposed_action + approval
-  const reason = !carrierApproved
-    ? `Selected carrier ${winner?.carrier.name} requires manual approval.`
-    : `Estimated freight cost (${(finalAmountMinor / 100).toLocaleString("en-US")} ${currency}) exceeds autonomous spend cap (${(autoSpendCapMinor / 100).toLocaleString("en-US")} ${currency}).`;
+  // Over spend cap, unapproved carrier, or anti-double-brokering block -> create proposed_action + approval
+  const reason = carrierFraudBlocked && winnerRisk
+    ? `Anti-double-brokering hold for ${winner?.carrier.name} (risk ${winnerRisk.riskScore}/100): ${winnerRisk.flags.map((f) => f.detail).join(" ")}`
+    : !carrierApproved
+      ? `Selected carrier ${winner?.carrier.name} requires manual approval.`
+      : `Estimated freight cost (${(finalAmountMinor / 100).toLocaleString("en-US")} ${currency}) exceeds autonomous spend cap (${(autoSpendCapMinor / 100).toLocaleString("en-US")} ${currency}).`;
 
   let approvalId: string | null = null;
   try {
@@ -1258,11 +1454,17 @@ export async function toolCustomerNotify(input: {
   const mutations: string[] = [];
   let delivered = false;
   const ch = input.sourceChannel.trim().toUpperCase();
+  const baseUrl = (process.env.APP_URL?.trim() || "https://logisops.onrender.com").replace(/\/+$/, "");
+  const trackUrl = input.shipmentReference ? `${baseUrl}/track/${encodeURIComponent(input.shipmentReference)}` : null;
+  const outboundBody =
+    trackUrl && !input.message.includes("/track/")
+      ? `${input.message}\n\nTrack live: ${trackUrl}`
+      : input.message;
 
   if (ch === "TELEGRAM" && input.externalId) {
     const token = await getStoredTelegramToken(input.orgId);
     if (token) {
-      const sent = await sendTelegramBotMessage(token, input.externalId, input.message);
+      const sent = await sendTelegramBotMessage(token, input.externalId, outboundBody);
       delivered = sent.ok;
       if (sent.ok) mutations.push(`telegram.send(${input.externalId})`);
     }
@@ -1276,7 +1478,7 @@ export async function toolCustomerNotify(input: {
         input.contactId,
         input.shipmentId,
         ch === "TELEGRAM" || ch === "WHATSAPP" || ch === "EMAIL" ? ch : "WIDGET",
-        input.message,
+        outboundBody,
         delivered ? new Date().toISOString() : null,
       ],
     ).catch(() => {});
@@ -1300,4 +1502,172 @@ export async function toolCustomerNotify(input: {
   }
 
   return { delivered, mutations };
+}
+
+
+/**
+ * Tool 8 (Finance / FAP Audit Agent):
+ * Runs a true 3-way FAP match (rate vs BOL vs POD + duplicate detection) on a carrier bill,
+ * optionally applying the FMC 30-day Demurrage & Detention billing rule (46 CFR Part 541).
+ */
+export async function toolAuditCarrierInvoice(input: {
+  orgId: string;
+  invoiceId: string;
+  lastDdChargeDateIso?: string;
+  invoiceIssuedIso?: string;
+}) {
+  const audit = await runThreeWayMatchForInvoice(input.orgId, input.invoiceId);
+  const fmc =
+    input.lastDdChargeDateIso && input.invoiceIssuedIso
+      ? checkFmcDdBillingRule({
+          lastChargeDateIso: input.lastDdChargeDateIso,
+          invoiceIssuedIso: input.invoiceIssuedIso,
+        })
+      : null;
+  return {
+    audit,
+    fmc,
+    summary: `FAP 3-way audit for invoice ${input.invoiceId}: ${audit.matchStatus}${audit.holdReason ? ` (${audit.holdReason})` : ""}${fmc ? ` · FMC: ${fmc.note}` : ""}`,
+  };
+}
+
+/**
+ * Tool 9 (Finance / Invoicing Agent):
+ * Generates a customer AR or carrier AP invoice directly from a shipment record.
+ */
+export async function toolGenerateInvoice(input: {
+  orgId: string;
+  shipmentRef: string;
+  direction?: InvoiceDirection;
+  state?: InvoiceState;
+}) {
+  const invoice = await createInvoiceFromShipment(input.orgId, input.shipmentRef, {
+    direction: input.direction ?? "RECEIVABLE",
+    state: input.state ?? "DRAFT",
+  });
+  return {
+    invoice,
+    summary: `Created ${invoice.direction} invoice ${invoice.number} (${invoice.state}) for ${input.shipmentRef}: ${(invoice.amount_minor / 100).toFixed(2)} ${invoice.currency}.`,
+  };
+}
+
+/**
+ * Tool 10 (Finance / Working Capital Agent):
+ * Returns live AR, AP, gross margin, COD ledger, DSO, DPO, and Cash Conversion Cycle (CCC).
+ */
+export async function toolGetFinanceSummary(input: { orgId: string }) {
+  const [invoices, cod] = await Promise.all([
+    listInvoices(input.orgId),
+    listCodShipments(input.orgId),
+  ]);
+  const summary = summarizeFinance(invoices, cod);
+  return {
+    summary,
+    text: `AR: ${(summary.totalReceivableMinor / 100).toFixed(2)} ${summary.currency}, AP: ${(summary.totalPayableMinor / 100).toFixed(2)}, Margin: ${summary.grossMarginPct}%, CCC: ${summary.cccDays}d (DSO ${summary.dsoDays}d − DPO ${summary.dpoDays}d), Disputed AP: ${summary.disputedCount}, COD held by drivers: ${(summary.codCollectedMinor / 100).toFixed(2)}.`,
+  };
+}
+
+/**
+ * Tool 11 (Claims & Liability Agent):
+ * Estimates the statutory cargo liability cap (Carmack/COGSA/Hague-Visby/CMR/Montreal MC99)
+ * and files a cargo claim linked to the shipment.
+ */
+export async function toolFileClaimWithLiability(input: {
+  orgId: string;
+  shipmentRef: string;
+  kind: ClaimKind;
+  regime: LiabilityRegime;
+  weightKg?: number;
+  packages?: number;
+  claimedUsd?: number;
+  description?: string;
+}) {
+  const liability = estimateCargoLiabilityCap({
+    regime: input.regime,
+    weightKg: input.weightKg,
+    packages: input.packages,
+    claimedUsd: input.claimedUsd,
+  });
+  const claim = await createClaim(input.orgId, {
+    shipmentIdOrRef: input.shipmentRef,
+    kind: input.kind,
+    amountMinor: input.claimedUsd !== undefined ? Math.round(input.claimedUsd * 100) : null,
+    currency: "USD",
+    description: `${input.description || input.kind} | Regime: ${liability.regimeName} · Est. statutory cap: $${liability.statutoryCapUsd.toLocaleString()} · Notice deadline: ${liability.noticeDeadline}`,
+  });
+  return {
+    claim,
+    liability,
+    summary: `Filed ${claim.kind} claim on ${input.shipmentRef}. Statutory cap (${liability.regimeName}): $${liability.statutoryCapUsd.toLocaleString()} (shortfall $${liability.shortfallUsd.toLocaleString()}). Notice deadline: ${liability.noticeDeadline}.`,
+  };
+}
+
+/**
+ * Tool 12 (Autonomous Guardrail Sweep):
+ * Deterministically audits pending AP carrier bills (3-way FAP match) and alerts the team
+ * on any port/documentation cutoffs within the 4-hour critical window or breached.
+ */
+export async function toolRunDeterministicGuardrailSweep(input: {
+  orgId: string;
+  scope?: string;
+}): Promise<{ auditedInvoices: number; flaggedInvoices: number; criticalCutoffs: number }> {
+  if (isUsingLocalStore()) return { auditedInvoices: 0, flaggedInvoices: 0, criticalCutoffs: 0 };
+  const scope = input.scope ?? "full";
+  let auditedInvoices = 0;
+  let flaggedInvoices = 0;
+  let criticalCutoffs = 0;
+
+  if (scope === "full" || scope === "finance") {
+    try {
+      const pending = await query<{ id: string }>(
+        `SELECT id FROM public.invoices WHERE direction = 'PAYABLE' AND match_status = 'PENDING' AND state NOT IN ('PAID','VOID') LIMIT 25`,
+      );
+      for (const row of pending) {
+        const res = await runThreeWayMatchForInvoice(input.orgId, row.id).catch(() => null);
+        if (res) {
+          auditedInvoices++;
+          if (res.matchStatus !== "MATCHED") flaggedInvoices++;
+        }
+      }
+    } catch (err) {
+      logToolWarning("sweep.fap_audit", err);
+    }
+  }
+
+  if (scope === "full" || scope === "exceptions") {
+    try {
+      const openCutoffs = await query<{ id: string; shipment_id: string; kind: string; due_at: string; reference: string }>(
+        `SELECT sc.id, sc.shipment_id, sc.kind, sc.due_at, s.reference
+           FROM public.shipment_cutoffs sc
+           JOIN public.shipments s ON s.id = sc.shipment_id
+          WHERE sc.completed_at IS NULL
+            AND sc.due_at <= now() + interval '4 hours'
+          LIMIT 25`,
+      );
+      for (const c of openCutoffs) {
+        const { urgency, hoursRemaining } = classifyCutoffUrgency(new Date(c.due_at).toISOString(), null);
+        if (urgency === "CRITICAL_4H" || urgency === "BREACHED") {
+          criticalCutoffs++;
+          await emitTeamNotification({
+            kind: "EXCEPTION_RAISED",
+            severity: urgency === "BREACHED" ? "CRITICAL" : "HIGH",
+            targetRoles: ["ADMIN", "DISPATCHER"],
+            shipmentId: c.shipment_id,
+            shipmentRef: c.reference,
+            title: `${urgency === "BREACHED" ? "Cutoff Breached" : "4h Cutoff Alert"}: ${c.reference} (${c.kind})`,
+            body:
+              urgency === "BREACHED"
+                ? `${c.kind} cutoff for ${c.reference} breached ${Math.abs(hoursRemaining)}h ago.`
+                : `${c.kind} cutoff for ${c.reference} is due in ${hoursRemaining}h.`,
+            actionUrl: `/shipments/${encodeURIComponent(c.reference)}`,
+            dedupeKey: `cutoff:${c.id}:${urgency}`,
+          }).catch(() => {});
+        }
+      }
+    } catch (err) {
+      logToolWarning("sweep.cutoffs", err);
+    }
+  }
+
+  return { auditedInvoices, flaggedInvoices, criticalCutoffs };
 }
