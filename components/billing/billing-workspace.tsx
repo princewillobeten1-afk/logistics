@@ -78,31 +78,33 @@ export function BillingWorkspace({
   );
 
   const warnings = [sub.limits.shipments.message, sub.limits.seats.message, sub.limits.aiRuns.message].filter(Boolean);
+  const statusTone = sub.status === "ACTIVE" ? "ok" : sub.status === "TRIALING" ? "accent" : "crit";
 
   return (
-    <div style={{ display: "grid", gap: 16 }}>
+    <div style={{ display: "grid", gap: 20 }}>
       {warnings.length > 0 && (
-        <div className="panel" style={{ padding: 14, borderColor: "#f59e0b", background: "rgba(245,158,11,0.08)", display: "grid", gap: 4, fontSize: 13 }}>
+        <div className="ui-alert" data-tone="warn" style={{ flexDirection: "column", alignItems: "flex-start", gap: 6 }}>
           {warnings.map((w, idx) => (
-            <div key={idx} style={{ display: "flex", alignItems: "center", gap: 6, color: "#f59e0b" }}>
-              <AlertTriangle size={14} /> {w}
+            <div key={idx} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <AlertTriangle size={15} /> {w}
             </div>
           ))}
         </div>
       )}
 
-      {error && <div className="panel" style={{ padding: 12, borderColor: "#ef4444", color: "#ef4444", fontSize: 13 }}>{error}</div>}
-      {notice && <div className="panel" style={{ padding: 12, borderColor: "#10b981", color: "#10b981", fontSize: 13 }}>{notice}</div>}
+      {error && <div className="ui-alert" data-tone="crit">{error}</div>}
+      {notice && <div className="ui-alert" data-tone="ok">{notice}</div>}
 
-      <div className="panel" style={{ padding: 18, display: "grid", gap: 14 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+      <div className="panel" style={{ padding: 22, display: "grid", gap: 18 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 14 }}>
           <div>
-            <div style={{ fontSize: 12, opacity: 0.7 }}>CURRENT WORKSPACE PLAN</div>
-            <div style={{ fontSize: 22, fontWeight: 700, display: "flex", alignItems: "center", gap: 8 }}>
-              <Sparkles size={18} style={{ color: "#10b981" }} />
-              {sub.plan_tier} · <span style={{ fontSize: 14, opacity: 0.8 }}>{sub.status}</span>
+            <div className="ui-kpi-label">Current Workspace Plan</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 6 }}>
+              <Sparkles size={20} style={{ color: "var(--accent)" }} />
+              <span style={{ fontSize: 24, fontWeight: 700, letterSpacing: "-0.03em" }}>{sub.plan_tier}</span>
+              <span className="ui-badge" data-tone={statusTone}>{sub.status}</span>
             </div>
-            <div style={{ fontSize: 12, opacity: 0.75, marginTop: 2 }}>
+            <div style={{ fontSize: 13, color: "var(--ink-muted)", marginTop: 4 }}>
               {sub.status === "TRIALING"
                 ? `14-day free trial · ${trialDaysLeft} day(s) remaining`
                 : sub.current_period_end
@@ -110,33 +112,40 @@ export function BillingWorkspace({
                   : `Provider: ${sub.provider}`}
             </div>
           </div>
-          <div style={{ display: "flex", gap: 6 }}>
-            <button type="button" className={`btn ${currencyMode === "USD" ? "btn-primary" : ""}`} onClick={() => setCurrencyMode("USD")}>
-              USD (Stripe / Global)
+          <div className="ui-tab-strip">
+            <button type="button" className="ui-tab-btn" data-active={currencyMode === "USD"} onClick={() => setCurrencyMode("USD")}>
+              USD · Stripe (Global)
             </button>
-            <button type="button" className={`btn ${currencyMode === "NGN" ? "btn-primary" : ""}`} onClick={() => setCurrencyMode("NGN")}>
-              NGN (Paystack / Africa)
+            <button type="button" className="ui-tab-btn" data-active={currencyMode === "NGN"} onClick={() => setCurrencyMode("NGN")}>
+              NGN · Paystack (Africa)
             </button>
           </div>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
+        <div className="ui-kpi-grid">
           {[
-            ["Shipments (this month)", sub.usage.shipmentsThisMonth, sub.monthly_shipment_limit, sub.limits.shipments.pct],
+            ["Shipments (month)", sub.usage.shipmentsThisMonth, sub.monthly_shipment_limit, sub.limits.shipments.pct],
             ["Active Seats", sub.usage.activeSeats, sub.seat_limit, sub.limits.seats.pct],
-            ["AI Agent Runs (month)", sub.usage.aiRunsThisMonth, sub.ai_run_limit, sub.limits.aiRuns.pct],
+            ["AI Agent Runs", sub.usage.aiRunsThisMonth, sub.ai_run_limit, sub.limits.aiRuns.pct],
           ].map(([label, used, limit, pct]) => (
-            <div key={String(label)} style={{ padding: 12, borderRadius: 6, border: "1px solid var(--border, #334155)" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
-                <span style={{ opacity: 0.75 }}>{label}</span>
-                <strong>{used} / {limit}</strong>
+            <div key={String(label)} className="ui-kpi-card" style={{ padding: 16 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, alignItems: "center" }}>
+                <span className="ui-kpi-label">{label}</span>
+                <strong style={{ fontVariantNumeric: "tabular-nums", fontSize: 13 }}>{used} / {limit}</strong>
               </div>
-              <div style={{ height: 6, borderRadius: 999, background: "var(--border, #1e293b)", marginTop: 8, overflow: "hidden" }}>
+              <div style={{ height: 7, borderRadius: 999, background: "var(--surface-alt)", marginTop: 10, overflow: "hidden", border: "1px solid var(--rule)" }}>
                 <div
                   style={{
                     height: "100%",
                     width: `${Math.min(100, Number(pct))}%`,
-                    background: Number(pct) >= 100 ? "#ef4444" : Number(pct) >= 80 ? "#f59e0b" : "#10b981",
+                    borderRadius: 999,
+                    transition: "width 320ms ease",
+                    background:
+                      Number(pct) >= 100
+                        ? "var(--crit)"
+                        : Number(pct) >= 80
+                          ? "var(--warn)"
+                          : "linear-gradient(90deg, var(--accent-solid), var(--accent))",
                   }}
                 />
               </div>
@@ -145,23 +154,28 @@ export function BillingWorkspace({
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 14 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(275px, 1fr))", gap: 16 }}>
         {plans.map((p) => {
           const isCurrent = sub.plan_tier === p.tier && sub.status === "ACTIVE";
+          const isFeatured = p.tier === "GROWTH";
           return (
-            <div key={p.tier} className="panel" style={{ padding: 20, display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 14, borderColor: p.tier === "GROWTH" ? "#10b981" : undefined }}>
+            <div key={p.tier} className="ui-pricing-card" data-featured={isFeatured}>
               <div>
-                <div style={{ fontWeight: 700, fontSize: 18 }}>{p.name}</div>
-                <div style={{ fontSize: 12, opacity: 0.75, marginTop: 2 }}>{p.tagline}</div>
-                <div style={{ fontSize: 28, fontWeight: 800, marginTop: 12 }}>
-                  {currencyMode === "USD" ? `$${p.priceUsdMonthly.toLocaleString()}` : `₦${p.priceNgnMonthly.toLocaleString()}`}
-                  <span style={{ fontSize: 13, fontWeight: 400, opacity: 0.7 }}> / mo</span>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                  <div style={{ fontWeight: 700, fontSize: 19, letterSpacing: "-0.02em" }}>{p.name}</div>
+                  {isFeatured && <span className="ui-badge" data-tone="accent">Most Popular</span>}
                 </div>
-                <div style={{ fontSize: 11, opacity: 0.7, marginTop: 2 }}>{p.onboardingNote}</div>
-                <ul style={{ listStyle: "none", padding: 0, margin: "14px 0 0", display: "grid", gap: 6, fontSize: 13 }}>
+                <div style={{ fontSize: 13, color: "var(--ink-muted)", marginTop: 4 }}>{p.tagline}</div>
+                <div style={{ fontSize: 34, fontWeight: 700, letterSpacing: "-0.03em", marginTop: 16, fontVariantNumeric: "tabular-nums" }}>
+                  {currencyMode === "USD" ? `$${p.priceUsdMonthly.toLocaleString()}` : `₦${p.priceNgnMonthly.toLocaleString()}`}
+                  <span style={{ fontSize: 14, fontWeight: 400, color: "var(--ink-muted)" }}> / mo</span>
+                </div>
+                <div style={{ fontSize: 12, color: "var(--ink-faint)", marginTop: 4 }}>{p.onboardingNote}</div>
+                <ul style={{ listStyle: "none", padding: 0, margin: "18px 0 0", display: "grid", gap: 9, fontSize: 13.5 }}>
                   {p.highlights.map((h) => (
-                    <li key={h} style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                      <CheckCircle2 size={13} style={{ color: "#10b981", flexShrink: 0 }} /> {h}
+                    <li key={h} style={{ display: "flex", alignItems: "flex-start", gap: 8, color: "var(--ink)" }}>
+                      <CheckCircle2 size={15} style={{ color: "var(--accent)", flexShrink: 0, marginTop: 3 }} />
+                      <span>{h}</span>
                     </li>
                   ))}
                 </ul>
@@ -172,14 +186,14 @@ export function BillingWorkspace({
                   className={`btn ${isCurrent ? "" : "btn-primary"}`}
                   disabled={busy || isCurrent}
                   onClick={() => startCheckout(p.tier, currencyMode === "NGN" ? "PAYSTACK" : "STRIPE")}
-                  style={{ display: "inline-flex", justifyContent: "center", alignItems: "center", gap: 6 }}
+                  style={{ width: "100%", padding: "11px 16px" }}
                 >
-                  <CreditCard size={14} />
+                  <CreditCard size={15} />
                   {isCurrent
                     ? "Current Active Plan"
                     : currencyMode === "NGN"
                       ? `Pay with Paystack (₦${p.priceNgnMonthly.toLocaleString()})`
-                      : `Subscribe with Stripe ($${p.priceUsdMonthly})`}
+                      : `Subscribe with Stripe ($${p.priceUsdMonthly.toLocaleString()})`}
                 </button>
               )}
             </div>
@@ -188,19 +202,19 @@ export function BillingWorkspace({
       </div>
 
       {canAdmin && sub.status !== "CANCELLED" && (
-        <div className="panel" style={{ padding: 18, borderColor: "rgba(239,68,68,0.35)", display: "grid", gap: 10 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+        <div className="panel" style={{ padding: 20, borderColor: "var(--crit-border)", display: "grid", gap: 12 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
             <div>
-              <div style={{ fontWeight: 600, fontSize: 14, color: "#ef4444" }}>Cancel Subscription</div>
-              <div style={{ fontSize: 12, opacity: 0.75, marginTop: 2 }}>
-                Stops recurring billing immediately. Your historical shipments, invoices, and audit logs remain safely stored, and you can reactivate any plan at any time.
+              <div style={{ fontWeight: 600, fontSize: 15, color: "var(--crit)" }}>Cancel Subscription</div>
+              <div style={{ fontSize: 13, color: "var(--ink-muted)", marginTop: 2 }}>
+                Stops recurring billing immediately. Historical shipments, invoices, and audit logs remain preserved and you can reactivate anytime.
               </div>
             </div>
             {!confirmCancel && (
               <button
                 type="button"
                 className="btn"
-                style={{ borderColor: "#ef4444", color: "#ef4444" }}
+                style={{ borderColor: "var(--crit-border)", color: "var(--crit)" }}
                 onClick={() => setConfirmCancel(true)}
               >
                 Cancel Subscription
@@ -209,7 +223,7 @@ export function BillingWorkspace({
           </div>
 
           {confirmCancel && (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", paddingTop: 8, borderTop: "1px solid var(--border, #334155)" }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", paddingTop: 12, borderTop: "1px solid var(--rule)" }}>
               <select className="input" value={cancelReason} onChange={(e) => setCancelReason(e.target.value)}>
                 <option value="Seasonal pause / no longer needed">Seasonal pause / no longer needed</option>
                 <option value="Too expensive for current volume">Too expensive for current volume</option>
@@ -234,7 +248,7 @@ export function BillingWorkspace({
         </div>
       )}
 
-      <div style={{ fontSize: 12, opacity: 0.7, textAlign: "center", paddingTop: 4 }}>
+      <div style={{ fontSize: 12, color: "var(--ink-faint)", textAlign: "center", paddingTop: 4 }}>
         <Link href="/terms">Terms of Service</Link> · <Link href="/privacy">Privacy Policy</Link> · <Link href="/refunds">Refund &amp; Cancellation Policy</Link>
       </div>
     </div>

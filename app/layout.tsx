@@ -23,6 +23,7 @@ import { MapsQuotaBanner } from "@/components/maps-quota-banner";
 import { LiveEventsBridge } from "@/components/live-events-bridge";
 import { LogisOpsHelpWidget } from "@/components/logisops-help-widget";
 import { MotionProvider } from "@/components/motion-provider";
+import { PageTransition } from "@/components/page-transition";
 import { OnboardingModal } from "@/components/onboarding-modal";
 import { currentUser, requireUser } from "@/lib/auth";
 import { getWorkspaceNavAdaptation } from "@/lib/business-config/store";
@@ -89,7 +90,7 @@ export default async function RootLayout({
       <body suppressHydrationWarning>
         <MotionProvider>
           <MapsQuotaBanner />
-          {children}
+          <PageTransition>{children}</PageTransition>
           <LogisOpsHelpWidget user={null} />
         </MotionProvider>
       </body>
@@ -166,7 +167,7 @@ export default async function RootLayout({
             <div className="main-wrap">
               <TopBar isPlatformAdmin={isPlatformAdmin} />
               <main id="main-content" tabIndex={-1} className="main">
-                {children}
+                <PageTransition>{children}</PageTransition>
               </main>
             </div>
           </div>

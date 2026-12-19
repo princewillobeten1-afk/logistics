@@ -140,19 +140,19 @@ export function DriverTripApp({
 
   return (
     <div style={{ maxWidth: 520, margin: "0 auto", padding: 16, display: "grid", gap: 14 }}>
-      <div className="panel" style={{ padding: 16, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      <div className="panel" style={{ padding: 18, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
         <div>
-          <div style={{ fontSize: 12, opacity: 0.7 }}>{trip.orgName} · Driver Trip</div>
-          <div className="font-mono" style={{ fontSize: 20, fontWeight: 800 }}>{s.reference}</div>
-          {trip.driverName && <div style={{ fontSize: 12, opacity: 0.8 }}>{trip.driverName}{trip.vehicleLabel ? ` · ${trip.vehicleLabel}` : ""}</div>}
+          <div className="ui-kpi-label">{trip.orgName} · Driver Trip</div>
+          <div className="font-mono" style={{ fontSize: 22, fontWeight: 700, marginTop: 2 }}>{s.reference}</div>
+          {trip.driverName && <div style={{ fontSize: 12.5, color: "var(--ink-muted)", marginTop: 2 }}>{trip.driverName}{trip.vehicleLabel ? ` · ${trip.vehicleLabel}` : ""}</div>}
         </div>
-        <span style={{ padding: "6px 10px", borderRadius: 999, fontSize: 12, fontWeight: 700, background: isDelivered ? "#065f46" : "#1e3a8a", color: "#fff" }}>
+        <span className="ui-badge" data-tone={isDelivered ? "ok" : "accent"} style={{ padding: "6px 12px" }}>
           {s.state.replace(/_/g, " ")}
         </span>
       </div>
 
-      {error && <div className="panel" style={{ padding: 12, borderColor: "#ef4444", color: "#ef4444", fontSize: 13 }}>{error}</div>}
-      {notice && <div className="panel" style={{ padding: 12, borderColor: "#10b981", color: "#10b981", fontSize: 13 }}>{notice}</div>}
+      {error && <div className="ui-alert" data-tone="crit">{error}</div>}
+      {notice && <div className="ui-alert" data-tone="ok">{notice}</div>}
 
       <div className="panel" style={{ padding: 16, display: "grid", gap: 10, fontSize: 13 }}>
         <div>

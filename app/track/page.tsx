@@ -26,16 +26,20 @@ export default async function Track({
       redirect(`/track/${encodeURIComponent(ref.trim())}`);
     }
     return (
-      <div style={{ maxWidth: 520, margin: "96px auto", padding: 28, textAlign: "center" }} className="panel">
-        <Compass size={32} style={{ margin: "0 auto 12px", color: "#10b981" }} />
-        <h1 style={{ fontSize: 24, marginBottom: 8 }}>Track Your Shipment</h1>
-        <p style={{ opacity: 0.75, fontSize: 14, marginBottom: 20 }}>
-          Enter your shipment tracking reference (e.g. <span className="font-mono">LG-49259</span>) to view live status and delivery updates.
-        </p>
-        <form action={lookupAction} style={{ display: "flex", gap: 8 }}>
-          <input className="input" name="ref" placeholder="Tracking reference..." required style={{ flex: 1 }} />
-          <button type="submit" className="btn btn-primary">Track</button>
-        </form>
+      <div className="ui-public-wrap" style={{ maxWidth: 540, paddingTop: 92 }}>
+        <div className="panel" style={{ padding: 34, textAlign: "center" }}>
+          <div className="ui-kpi-icon" style={{ width: 48, height: 48, borderRadius: 14, margin: "0 auto 16px" }}>
+            <Compass size={24} />
+          </div>
+          <h1 style={{ fontSize: 28, letterSpacing: "-0.03em", marginBottom: 8 }}>Track Your Shipment</h1>
+          <p style={{ color: "var(--ink-muted)", fontSize: 14.5, marginBottom: 24 }}>
+            Enter your shipment tracking reference (e.g. <span className="font-mono">LG-49259</span>) to view live milestones and delivery updates.
+          </p>
+          <form action={lookupAction} style={{ display: "flex", gap: 8 }}>
+            <input className="input" name="ref" placeholder="Tracking reference..." required style={{ flex: 1, padding: "11px 14px" }} />
+            <button type="submit" className="btn btn-primary" style={{ padding: "11px 20px" }}>Track</button>
+          </form>
+        </div>
       </div>
     );
   }

@@ -18,12 +18,15 @@ const ROUTE_META: Record<string, { group: string; label: string }> = {
   "/shipments": { group: "Operations", label: "Shipments" },
   "/planning": { group: "Operations", label: "Planning" },
   "/returns": { group: "Operations", label: "Returns & RMA" },
+  "/claims": { group: "Operations", label: "Cargo Claims" },
+  "/finance": { group: "Operations", label: "Finance & FAP" },
   "/exceptions": { group: "Operations", label: "Exceptions" },
   "/approvals": { group: "Operations", label: "Approvals" },
   "/voice-agent": { group: "Operations", label: "Voice Agent" },
   "/carriers": { group: "Network", label: "Carriers" },
   "/fleet": { group: "Network", label: "Fleet" },
   "/warehouses": { group: "Network", label: "Warehouses" },
+  "/catalog": { group: "Network", label: "Product Catalog" },
   "/customers": { group: "Customer", label: "Customers" },
   "/support": { group: "Customer", label: "Customer Support Hub" },
   "/track": { group: "Customer", label: "Customer Portal Preview" },
@@ -38,6 +41,7 @@ const ROUTE_META: Record<string, { group: string; label: string }> = {
   "/activity": { group: "System", label: "Activity" },
   "/queue": { group: "System", label: "Work queue" },
   "/profile": { group: "System", label: "Profile" },
+  "/billing": { group: "System", label: "Billing & Plan" },
   "/settings": { group: "System", label: "Settings" },
 };
 

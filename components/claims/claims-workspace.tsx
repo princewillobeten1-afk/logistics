@@ -97,32 +97,28 @@ export function ClaimsWorkspace({
   const settledCount = claims.filter((c) => c.state === "SETTLED").length;
 
   return (
-    <div style={{ display: "grid", gap: 16 }}>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
-        <div className="panel" style={{ padding: 16 }}>
-          <div style={{ fontSize: 12, opacity: 0.7 }}>Total Claims</div>
-          <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }}>{claims.length}</div>
+    <div style={{ display: "grid", gap: 18 }}>
+      <div className="ui-kpi-grid">
+        <div className="ui-kpi-card">
+          <div className="ui-kpi-label">Total Claims</div>
+          <div className="ui-kpi-value">{claims.length}</div>
         </div>
-        <div className="panel" style={{ padding: 16 }}>
-          <div style={{ fontSize: 12, opacity: 0.7 }}>Open / Under Review</div>
-          <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }}>{openCount}</div>
+        <div className="ui-kpi-card">
+          <div className="ui-kpi-label">Open / Under Review</div>
+          <div className="ui-kpi-value" style={{ color: openCount > 0 ? "var(--warn)" : "var(--ink)" }}>{openCount}</div>
         </div>
-        <div className="panel" style={{ padding: 16 }}>
-          <div style={{ fontSize: 12, opacity: 0.7 }}>Settled</div>
-          <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4, color: "var(--ok, #10b981)" }}>{settledCount}</div>
+        <div className="ui-kpi-card">
+          <div className="ui-kpi-label">Settled</div>
+          <div className="ui-kpi-value" style={{ color: "var(--ok)" }}>{settledCount}</div>
         </div>
       </div>
 
-      {error && (
-        <div className="panel" style={{ padding: 12, borderColor: "var(--alert, #ef4444)", color: "var(--alert, #ef4444)" }}>
-          {error}
-        </div>
-      )}
+      {error && <div className="ui-alert" data-tone="crit">{error}</div>}
 
       {canEdit && (
-        <div className="panel" style={{ padding: 16 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12, fontWeight: 600 }}>
-            <ShieldAlert size={16} /> File Cargo Claim
+        <div className="panel" style={{ padding: 20 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14, fontWeight: 600, fontSize: 15 }}>
+            <ShieldAlert size={16} style={{ color: "var(--accent)" }} /> File Cargo Claim
           </div>
           <form onSubmit={handleCreate} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10 }}>
             <input className="input" placeholder="Shipment ref (e.g. LG-49259)" value={shipmentRef} onChange={(e) => setShipmentRef(e.target.value)} required />

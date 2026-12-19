@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, CheckCircle2, FilePlus2, Printer, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowDownLeft, ArrowUpRight, CheckCircle2, Clock, FilePlus2, Printer, TrendingUp, Wallet } from "lucide-react";
 import type { CodRecord, FinanceSummary, InvoiceDirection, InvoiceRecord } from "@/lib/finance/store";
 
 function fmtMoney(minor: number, currency = "USD"): string {
@@ -219,64 +219,61 @@ export function FinanceWorkspace({
   const cur = summary.currency || "USD";
 
   return (
-    <div style={{ display: "grid", gap: 16 }}>
-      <div className="kpi-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12 }}>
-        <div className="panel" style={{ padding: 16 }}>
-          <div style={{ fontSize: 12, opacity: 0.7 }}>Receivable (AR)</div>
-          <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }}>{fmtMoney(summary.totalReceivableMinor, cur)}</div>
-          <div style={{ fontSize: 12, opacity: 0.7, marginTop: 2 }}>
-            Outstanding: {fmtMoney(summary.outstandingReceivableMinor, cur)}
+    <div style={{ display: "grid", gap: 18 }}>
+      <div className="ui-kpi-grid">
+        <div className="ui-kpi-card">
+          <div className="ui-kpi-head">
+            <span className="ui-kpi-label">Receivable (AR)</span>
+            <span className="ui-kpi-icon"><ArrowDownLeft size={15} /></span>
           </div>
+          <div className="ui-kpi-value">{fmtMoney(summary.totalReceivableMinor, cur)}</div>
+          <div className="ui-kpi-sub">Outstanding: {fmtMoney(summary.outstandingReceivableMinor, cur)}</div>
         </div>
-        <div className="panel" style={{ padding: 16 }}>
-          <div style={{ fontSize: 12, opacity: 0.7 }}>Payable (AP / Carriers)</div>
-          <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }}>{fmtMoney(summary.totalPayableMinor, cur)}</div>
-          <div style={{ fontSize: 12, opacity: 0.7, marginTop: 2 }}>
-            Paid: {fmtMoney(summary.paidPayableMinor, cur)}
+        <div className="ui-kpi-card">
+          <div className="ui-kpi-head">
+            <span className="ui-kpi-label">Payable (AP / Carriers)</span>
+            <span className="ui-kpi-icon"><ArrowUpRight size={15} /></span>
           </div>
+          <div className="ui-kpi-value">{fmtMoney(summary.totalPayableMinor, cur)}</div>
+          <div className="ui-kpi-sub">Paid: {fmtMoney(summary.paidPayableMinor, cur)}</div>
         </div>
-        <div className="panel" style={{ padding: 16 }}>
-          <div style={{ fontSize: 12, opacity: 0.7 }}>Gross Margin</div>
-          <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4, color: summary.grossMarginMinor >= 0 ? "var(--ok, #10b981)" : "var(--alert, #ef4444)" }}>
-            {fmtMoney(summary.grossMarginMinor, cur)} ({summary.grossMarginPct}%)
+        <div className="ui-kpi-card">
+          <div className="ui-kpi-head">
+            <span className="ui-kpi-label">Gross Margin</span>
+            <span className="ui-kpi-icon"><TrendingUp size={15} /></span>
           </div>
-          <div style={{ fontSize: 12, opacity: 0.7, marginTop: 2 }}>
-            FAP Disputed: {summary.disputedCount} · Overdue: {summary.overdueCount}
+          <div className="ui-kpi-value" style={{ color: summary.grossMarginMinor >= 0 ? "var(--ok)" : "var(--crit)" }}>
+            {fmtMoney(summary.grossMarginMinor, cur)} <span style={{ fontSize: 15 }}>({summary.grossMarginPct}%)</span>
           </div>
+          <div className="ui-kpi-sub">FAP Disputed: {summary.disputedCount} · Overdue: {summary.overdueCount}</div>
         </div>
-        <div className="panel" style={{ padding: 16 }}>
-          <div style={{ fontSize: 12, opacity: 0.7 }}>Cash Conversion (CCC)</div>
-          <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4, color: summary.cccDays > 30 ? "var(--alert, #ef4444)" : "var(--ok, #10b981)" }}>
+        <div className="ui-kpi-card">
+          <div className="ui-kpi-head">
+            <span className="ui-kpi-label">Cash Conversion (CCC)</span>
+            <span className="ui-kpi-icon"><Clock size={15} /></span>
+          </div>
+          <div className="ui-kpi-value" style={{ color: summary.cccDays > 30 ? "var(--crit)" : "var(--ok)" }}>
             {summary.cccDays}d
           </div>
-          <div style={{ fontSize: 12, opacity: 0.7, marginTop: 2 }}>
-            DSO {summary.dsoDays}d − DPO {summary.dpoDays}d
-          </div>
+          <div className="ui-kpi-sub">DSO {summary.dsoDays}d − DPO {summary.dpoDays}d</div>
         </div>
-        <div className="panel" style={{ padding: 16 }}>
-          <div style={{ fontSize: 12, opacity: 0.7 }}>COD Held by Drivers</div>
-          <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }}>{fmtMoney(summary.codCollectedMinor, cur)}</div>
-          <div style={{ fontSize: 12, opacity: 0.7, marginTop: 2 }}>
-            Pending: {fmtMoney(summary.codPendingMinor, cur)} · Remitted: {fmtMoney(summary.codRemittedMinor, cur)}
+        <div className="ui-kpi-card">
+          <div className="ui-kpi-head">
+            <span className="ui-kpi-label">COD Held by Drivers</span>
+            <span className="ui-kpi-icon"><Wallet size={15} /></span>
           </div>
+          <div className="ui-kpi-value">{fmtMoney(summary.codCollectedMinor, cur)}</div>
+          <div className="ui-kpi-sub">Pending: {fmtMoney(summary.codPendingMinor, cur)} · Remitted: {fmtMoney(summary.codRemittedMinor, cur)}</div>
         </div>
       </div>
 
-      {error && (
-        <div className="panel" style={{ padding: 12, borderColor: "var(--alert, #ef4444)", color: "var(--alert, #ef4444)" }}>
-          {error}
-        </div>
-      )}
-      {notice && (
-        <div className="panel" style={{ padding: 12, borderColor: "var(--ok, #10b981)", color: "var(--ok, #10b981)" }}>
-          {notice}
-        </div>
-      )}
+      {error && <div className="ui-alert" data-tone="crit">{error}</div>}
+      {notice && <div className="ui-alert" data-tone="ok">{notice}</div>}
 
       {canEdit && (
-        <div className="panel" style={{ padding: 16 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12, fontWeight: 600 }}>
-            <FilePlus2 size={16} /> Create Invoice or Carrier Bill (FAP)
+        <div className="panel" style={{ padding: 20 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14, fontWeight: 600, fontSize: 15 }}>
+            <FilePlus2 size={16} style={{ color: "var(--accent)" }} /> Create Invoice or Carrier Bill (FAP)
           </div>
           <form onSubmit={handleCreateManual} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
             <select value={direction} onChange={(e) => setDirection(e.target.value as InvoiceDirection)} className="input">
@@ -338,24 +335,27 @@ export function FinanceWorkspace({
         </div>
       )}
 
-      <div className="panel" style={{ padding: 16 }}>
-        <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
-          {(["ALL", "RECEIVABLE", "PAYABLE", "COD"] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              className={`btn ${tab === t ? "btn-primary" : ""}`}
-              onClick={() => setTab(t)}
-            >
-              {t === "ALL"
-                ? `All (${invoices.length})`
-                : t === "RECEIVABLE"
-                  ? "Customer AR"
-                  : t === "PAYABLE"
-                    ? "Carrier AP / FAP"
-                    : `COD Ledger (${cod.length})`}
-            </button>
-          ))}
+      <div className="panel" style={{ padding: 20 }}>
+        <div style={{ marginBottom: 16 }}>
+          <div className="ui-tab-strip">
+            {(["ALL", "RECEIVABLE", "PAYABLE", "COD"] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                className="ui-tab-btn"
+                data-active={tab === t}
+                onClick={() => setTab(t)}
+              >
+                {t === "ALL"
+                  ? `All (${invoices.length})`
+                  : t === "RECEIVABLE"
+                    ? "Customer AR"
+                    : t === "PAYABLE"
+                      ? "Carrier AP / FAP"
+                      : `COD Ledger (${cod.length})`}
+              </button>
+            ))}
+          </div>
         </div>
 
         {tab === "COD" ? (
@@ -439,25 +439,31 @@ export function FinanceWorkspace({
                         </span>
                       ) : "—"}
                     </td>
-                    <td style={{ fontSize: 12 }}>
+                    <td>
                       {inv.direction === "PAYABLE" ? (
                         <span
                           title={inv.payout_hold_reason || ""}
-                          style={{
-                            color:
-                              inv.match_status === "MATCHED" || inv.match_status === "OVERRIDE_APPROVED"
-                                ? "#10b981"
-                                : inv.match_status === "VARIANCE" || inv.match_status === "DUPLICATE"
-                                  ? "#ef4444"
-                                  : "#f59e0b",
-                            fontWeight: 600,
-                          }}
+                          className="ui-badge"
+                          data-tone={
+                            inv.match_status === "MATCHED" || inv.match_status === "OVERRIDE_APPROVED"
+                              ? "ok"
+                              : inv.match_status === "VARIANCE" || inv.match_status === "DUPLICATE"
+                                ? "crit"
+                                : "warn"
+                          }
                         >
                           {inv.match_status.replace(/_/g, " ")}
                         </span>
                       ) : "—"}
                     </td>
-                    <td>{inv.state.replace(/_/g, " ")}</td>
+                    <td>
+                      <span
+                        className="ui-badge"
+                        data-tone={inv.state === "PAID" ? "ok" : inv.state === "DISPUTED" || inv.state === "OVERDUE" ? "crit" : "neutral"}
+                      >
+                        {inv.state.replace(/_/g, " ")}
+                      </span>
+                    </td>
                     <td style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                       <Link href={`/finance/invoices/${inv.id}/print`} target="_blank" className="btn" title="Print invoice">
                         <Printer size={13} /> Print
