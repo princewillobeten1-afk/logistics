@@ -142,13 +142,6 @@ const SECTIONS: { group: string; defaultOpen: boolean; items: { href: string; la
       { href: "/analytics", label: "Analytics" },
     ],
   },
-  {
-    group: "System",
-    defaultOpen: true,
-    items: [
-      { href: "/settings", label: "Settings" },
-    ],
-  },
 ];
 
 function BrandEmblem() {
@@ -282,6 +275,26 @@ function NavLinks({
           </div>
         );
       })}
+      {!disabledSet.has("/settings") ? (
+        <div
+          className="nav-group-items"
+          style={{
+            marginTop: 8,
+            paddingTop: 10,
+            borderTop: "1px solid var(--rule)",
+          }}
+        >
+          <Link
+            href="/settings"
+            data-active={isSettingsRoute(pathname)}
+            aria-current={isSettingsRoute(pathname) ? "page" : undefined}
+            onClick={onNavigate}
+          >
+            {ICONS["/settings"]}
+            <span>Settings</span>
+          </Link>
+        </div>
+      ) : null}
     </nav>
   );
 }
