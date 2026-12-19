@@ -124,6 +124,31 @@ export function FinanceWorkspace({
     }
   }
 
+  async function generatePayLink(inv: InvoiceRecord) {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const provider = inv.currency === "NGN" ? "PAYSTACK" : "STRIPE";
+      const res = await fetch(`/api/finance/invoices/${inv.id}/payment-link`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || "Failed to generate payment link.");
+      if (data.url) {
+        await navigator.clipboard?.writeText(data.url).catch(() => {});
+      }
+      setNotice(`${data.provider} (${data.mode}) payment link ready & copied: ${data.url}`);
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to generate payment link.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function runAudit(inv: InvoiceRecord) {
     setBusy(true);
     setError(null);
@@ -437,6 +462,11 @@ export function FinanceWorkspace({
                       <Link href={`/finance/invoices/${inv.id}/print`} target="_blank" className="btn" title="Print invoice">
                         <Printer size={13} /> Print
                       </Link>
+                      {canEdit && inv.direction === "RECEIVABLE" && !["PAID", "VOID"].includes(inv.state) && (
+                        <button type="button" className="btn" disabled={busy} onClick={() => generatePayLink(inv)}>
+                          Pay Link
+                        </button>
+                      )}
                       {canEdit && inv.direction === "PAYABLE" && !["PAID", "VOID"].includes(inv.state) && (
                         <button type="button" className="btn" disabled={busy} onClick={() => runAudit(inv)}>
                           3-Way Audit

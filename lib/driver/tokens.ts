@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { queryAs, systemIdentityQuery } from "@/lib/db";
-import { saveTenantDocumentBlob } from "@/lib/documents/storage";
+import { saveTenantDocumentBlobAsync } from "@/lib/documents/storage";
 import { createInvoiceFromShipment } from "@/lib/finance/store";
 
 export function hashOpaqueToken(token: string): string {
@@ -353,7 +353,7 @@ export async function performDriverAction(
   if (input.photoDataUrl) {
     const decoded = decodeDataUrl(input.photoDataUrl);
     if (decoded) {
-      const saved = saveTenantDocumentBlob({
+      const saved = await saveTenantDocumentBlobAsync({
         orgId: ctx.orgId,
         filename: `pod-${String(ship.reference)}${decoded.ext}`,
         contentType: decoded.contentType,
@@ -361,8 +361,8 @@ export async function performDriverAction(
       });
       const docRows = await queryAs<{ id: string }>(
         ctx.orgId,
-        `INSERT INTO public.documents (org_id, shipment_id, kind, direction, filename, content_type, storage_uri, sha256)
-         VALUES ($1,$2,'POD','INBOUND',$3,$4,$5,$6) RETURNING id`,
+        `INSERT INTO public.documents (org_id, shipment_id, kind, direction, filename, content_type, storage_key, storage_uri, sha256)
+         VALUES ($1,$2,'POD','INBOUND',$3,$4,$5,$5,$6) RETURNING id`,
         [ctx.orgId, ctx.shipmentId, saved.filename, saved.contentType, saved.storageKey, saved.sha256],
       );
       photoDocId = docRows[0]?.id ?? null;
@@ -372,7 +372,7 @@ export async function performDriverAction(
   if (input.signatureDataUrl) {
     const decoded = decodeDataUrl(input.signatureDataUrl);
     if (decoded) {
-      const saved = saveTenantDocumentBlob({
+      const saved = await saveTenantDocumentBlobAsync({
         orgId: ctx.orgId,
         filename: `sig-${String(ship.reference)}${decoded.ext}`,
         contentType: decoded.contentType,
@@ -380,8 +380,8 @@ export async function performDriverAction(
       });
       const docRows = await queryAs<{ id: string }>(
         ctx.orgId,
-        `INSERT INTO public.documents (org_id, shipment_id, kind, direction, filename, content_type, storage_uri, sha256)
-         VALUES ($1,$2,'SIGNATURE','INBOUND',$3,$4,$5,$6) RETURNING id`,
+        `INSERT INTO public.documents (org_id, shipment_id, kind, direction, filename, content_type, storage_key, storage_uri, sha256)
+         VALUES ($1,$2,'SIGNATURE','INBOUND',$3,$4,$5,$5,$6) RETURNING id`,
         [ctx.orgId, ctx.shipmentId, saved.filename, saved.contentType, saved.storageKey, saved.sha256],
       );
       sigDocId = docRows[0]?.id ?? null;

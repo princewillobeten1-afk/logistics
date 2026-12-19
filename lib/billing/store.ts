@@ -1,0 +1,143 @@
+import { queryAs, systemIdentityQuery } from "@/lib/db";
+import {
+  evaluateSoftLimit,
+  PLAN_CATALOG,
+  type BillingProvider,
+  type LimitState,
+  type PlanTier,
+  type SubscriptionStatus,
+} from "./plans";
+
+export interface WorkspaceSubscriptionView {
+  org_id: string;
+  plan_tier: PlanTier;
+  status: SubscriptionStatus;
+  provider: BillingProvider;
+  billing_currency: string;
+  trial_ends_at: string;
+  current_period_end: string | null;
+  monthly_shipment_limit: number;
+  seat_limit: number;
+  ai_run_limit: number;
+  usage: {
+    shipmentsThisMonth: number;
+    activeSeats: number;
+    aiRunsThisMonth: number;
+  };
+  limits: {
+    shipments: { state: LimitState; pct: number; message: string | null };
+    seats: { state: LimitState; pct: number; message: string | null };
+    aiRuns: { state: LimitState; pct: number; message: string | null };
+  };
+}
+
+export async function getWorkspaceSubscriptionWithUsage(
+  orgId: string,
+): Promise<WorkspaceSubscriptionView> {
+  // Auto-provision 14-day free trial row if absent
+  await queryAs(
+    orgId,
+    `INSERT INTO public.workspace_subscriptions (org_id, plan_tier, status, provider, billing_currency)
+     VALUES ($1, 'STARTER', 'TRIALING', 'MANUAL', 'USD')
+     ON CONFLICT (org_id) DO NOTHING`,
+    [orgId],
+  );
+
+  const [subRows, shipRows, seatRows, aiRows] = await Promise.all([
+    queryAs<Record<string, unknown>>(
+      orgId,
+      `SELECT * FROM public.workspace_subscriptions WHERE org_id = $1 LIMIT 1`,
+      [orgId],
+    ),
+    queryAs<{ c: string }>(
+      orgId,
+      `SELECT COUNT(*)::text AS c FROM public.shipments WHERE created_at >= date_trunc('month', now())`,
+    ).catch(() => [{ c: "0" }]),
+    queryAs<{ c: string }>(
+      orgId,
+      `SELECT COUNT(*)::text AS c FROM public.users WHERE org_id = $1 AND active = true`,
+      [orgId],
+    ).catch(() => [{ c: "1" }]),
+    queryAs<{ c: string }>(
+      orgId,
+      `SELECT COUNT(*)::text AS c FROM public.agent_runs WHERE created_at >= date_trunc('month', now())`,
+    ).catch(() => [{ c: "0" }]),
+  ]);
+
+  const r = subRows[0] ?? {};
+  const planTier = (String(r.plan_tier ?? "STARTER").toUpperCase() as PlanTier);
+  const status = (String(r.status ?? "TRIALING").toUpperCase() as SubscriptionStatus);
+  const provider = (String(r.provider ?? "MANUAL").toUpperCase() as BillingProvider);
+  const trialEndsAt = r.trial_ends_at
+    ? new Date(String(r.trial_ends_at)).toISOString()
+    : new Date(Date.now() + 14 * 86400_000).toISOString();
+  const currentPeriodEnd = r.current_period_end ? new Date(String(r.current_period_end)).toISOString() : null;
+  const monthlyShipmentLimit = Number(r.monthly_shipment_limit ?? PLAN_CATALOG[planTier].monthlyShipmentLimit);
+  const seatLimit = Number(r.seat_limit ?? PLAN_CATALOG[planTier].seatLimit);
+  const aiRunLimit = Number(r.ai_run_limit ?? PLAN_CATALOG[planTier].aiRunLimit);
+
+  const shipmentsThisMonth = Number(shipRows[0]?.c ?? 0);
+  const activeSeats = Number(seatRows[0]?.c ?? 1);
+  const aiRunsThisMonth = Number(aiRows[0]?.c ?? 0);
+
+  return {
+    org_id: orgId,
+    plan_tier: planTier,
+    status,
+    provider,
+    billing_currency: String(r.billing_currency ?? "USD").trim(),
+    trial_ends_at: trialEndsAt,
+    current_period_end: currentPeriodEnd,
+    monthly_shipment_limit: monthlyShipmentLimit,
+    seat_limit: seatLimit,
+    ai_run_limit: aiRunLimit,
+    usage: { shipmentsThisMonth, activeSeats, aiRunsThisMonth },
+    limits: {
+      shipments: evaluateSoftLimit({ used: shipmentsThisMonth, limit: monthlyShipmentLimit, status, trialEndsAt }),
+      seats: evaluateSoftLimit({ used: activeSeats, limit: seatLimit, status, trialEndsAt }),
+      aiRuns: evaluateSoftLimit({ used: aiRunsThisMonth, limit: aiRunLimit, status, trialEndsAt }),
+    },
+  };
+}
+
+export async function activateSubscriptionFromWebhook(input: {
+  orgId: string;
+  planTier: PlanTier;
+  provider: BillingProvider;
+  currency: string;
+  providerCustomerId?: string | null;
+  providerSubscriptionId?: string | null;
+}): Promise<void> {
+  const def = PLAN_CATALOG[input.planTier] ?? PLAN_CATALOG.STARTER;
+  const nextPeriodEnd = new Date(Date.now() + 30 * 86400_000).toISOString();
+  await systemIdentityQuery(
+    `INSERT INTO public.workspace_subscriptions (
+       org_id, plan_tier, status, provider, billing_currency,
+       provider_customer_id, provider_subscription_id, current_period_end,
+       monthly_shipment_limit, seat_limit, ai_run_limit
+     ) VALUES ($1,$2,'ACTIVE',$3,$4,$5,$6,$7::timestamptz,$8,$9,$10)
+     ON CONFLICT (org_id) DO UPDATE SET
+       plan_tier = EXCLUDED.plan_tier,
+       status = 'ACTIVE',
+       provider = EXCLUDED.provider,
+       billing_currency = EXCLUDED.billing_currency,
+       provider_customer_id = COALESCE(EXCLUDED.provider_customer_id, public.workspace_subscriptions.provider_customer_id),
+       provider_subscription_id = COALESCE(EXCLUDED.provider_subscription_id, public.workspace_subscriptions.provider_subscription_id),
+       current_period_end = EXCLUDED.current_period_end,
+       monthly_shipment_limit = EXCLUDED.monthly_shipment_limit,
+       seat_limit = EXCLUDED.seat_limit,
+       ai_run_limit = EXCLUDED.ai_run_limit`,
+    [
+      input.orgId,
+      def.tier,
+      input.provider,
+      input.currency.toUpperCase().slice(0, 3),
+      input.providerCustomerId ?? null,
+      input.providerSubscriptionId ?? null,
+      nextPeriodEnd,
+      def.monthlyShipmentLimit,
+      def.seatLimit,
+      def.aiRunLimit,
+    ],
+  );
+}

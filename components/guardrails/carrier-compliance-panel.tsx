@@ -14,6 +14,7 @@ export function CarrierCompliancePanel({
   const [carriers, setCarriers] = useState<CarrierComplianceRecord[]>(initialCarriers);
   const [selectedId, setSelectedId] = useState(initialCarriers[0]?.id || "");
   const [mcNumber, setMcNumber] = useState("");
+  const [dotNumber, setDotNumber] = useState("");
   const [authorityType, setAuthorityType] = useState("MOTOR_CARRIER");
   const [authorityStatus, setAuthorityStatus] = useState("VERIFIED");
   const [coiExpiresAt, setCoiExpiresAt] = useState("");
@@ -26,6 +27,31 @@ export function CarrierCompliancePanel({
     const res = await fetch("/api/guardrails/carrier-compliance", { cache: "no-store" });
     const data = await res.json();
     if (data.ok) setCarriers(data.carriers);
+  }
+
+  async function verifyFmcsa() {
+    if (!selectedId || !dotNumber.trim()) {
+      setNotice("Enter a numeric USDOT number to verify via FMCSA.");
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/external/fmcsa", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ carrierId: selectedId, dotNumber: dotNumber.trim() }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setNotice(`FMCSA (${data.result.mode}): ${data.result.rawSummary}`);
+        await refresh();
+      } else {
+        setNotice(data.error || "FMCSA lookup failed.");
+      }
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function handleSave(e: React.FormEvent) {
@@ -70,6 +96,7 @@ export function CarrierCompliancePanel({
             {carriers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
           <input className="input" placeholder="MC / Reg #" value={mcNumber} onChange={(e) => setMcNumber(e.target.value)} />
+          <input className="input" placeholder="USDOT #" value={dotNumber} onChange={(e) => setDotNumber(e.target.value)} />
           <select className="input" value={authorityType} onChange={(e) => setAuthorityType(e.target.value)}>
             <option value="MOTOR_CARRIER">Motor Carrier</option>
             <option value="COURIER">Courier</option>
@@ -86,6 +113,7 @@ export function CarrierCompliancePanel({
           <input className="input" placeholder="Verified domain" value={verifiedDomain} onChange={(e) => setVerifiedDomain(e.target.value)} />
           <input className="input" maxLength={4} placeholder="Bank last 4" value={bankLast4} onChange={(e) => setBankLast4(e.target.value)} />
           <button type="submit" className="btn btn-primary" disabled={busy}>Update KYC</button>
+          <button type="button" className="btn" disabled={busy} onClick={verifyFmcsa}>Verify via FMCSA</button>
         </form>
       )}
       <div style={{ overflowX: "auto" }}>

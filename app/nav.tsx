@@ -15,6 +15,7 @@ import {
   ChevronDown,
   ClipboardList,
   Compass,
+  CreditCard,
   FileText,
   FlaskConical,
   Gauge,
@@ -74,6 +75,7 @@ const ICONS: Record<string, ReactNode> = {
   "/qa-centre": <ShieldAlert size={15} strokeWidth={1.75} aria-hidden="true" />,
   "/api-docs": <BookOpen size={15} strokeWidth={1.75} aria-hidden="true" />,
   "/profile": <User size={15} strokeWidth={1.75} aria-hidden="true" />,
+  "/billing": <CreditCard size={15} strokeWidth={1.75} aria-hidden="true" />,
   "/settings": <Settings size={15} strokeWidth={1.75} aria-hidden="true" />,
 };
 
@@ -148,6 +150,7 @@ const SECTIONS: { group: string; defaultOpen: boolean; items: { href: string; la
       { href: "/activity", label: "Activity" },
       { href: "/queue", label: "Work queue" },
       { href: "/profile", label: "Profile" },
+      { href: "/billing", label: "Billing & Plan" },
       { href: "/settings", label: "Settings" },
     ],
   },

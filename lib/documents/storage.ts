@@ -177,8 +177,34 @@ export function getS3StorageConfig(): S3StorageConfig | null {
   };
 }
 
+export interface SupabaseStorageConfig {
+  url: string;
+  serviceRoleKey: string;
+  bucket: string;
+}
+
+export function getSupabaseStorageConfig(): SupabaseStorageConfig | null {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim().replace(/\/+$/, "");
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!url || !serviceRoleKey) return null;
+  const bucket = process.env.SUPABASE_STORAGE_BUCKET?.trim() || "documents";
+  return { url, serviceRoleKey, bucket };
+}
+
+export function getStorageBackendStatus(): {
+  backend: "s3" | "supabase" | "local";
+  persistent: boolean;
+  bucket: string | null;
+} {
+  const s3 = getS3StorageConfig();
+  if (s3) return { backend: "s3", persistent: true, bucket: s3.bucket };
+  const sb = getSupabaseStorageConfig();
+  if (sb) return { backend: "supabase", persistent: true, bucket: sb.bucket };
+  return { backend: "local", persistent: false, bucket: null };
+}
+
 export function isCloudObjectStorageConfigured(): boolean {
-  return getS3StorageConfig() !== null;
+  return getS3StorageConfig() !== null || getSupabaseStorageConfig() !== null;
 }
 
 function hmacSha256(key: Buffer | string, data: string): Buffer {
@@ -306,10 +332,11 @@ export async function saveTenantDocumentBlobAsync(input: {
   contentType: string;
   byteSize: number;
   sha256: string;
-  backend: "s3" | "local";
+  backend: "s3" | "supabase" | "local";
 }> {
   const s3 = getS3StorageConfig();
-  if (!s3) {
+  const sb = !s3 ? getSupabaseStorageConfig() : null;
+  if (!s3 && !sb) {
     return { ...saveTenantDocumentBlob(input), backend: "local" };
   }
 
@@ -338,28 +365,72 @@ export async function saveTenantDocumentBlobAsync(input: {
     .replace(/[^.a-z0-9]/g, "")
     .slice(0, 8);
   const storageKey = `${safeOrg}/${randomUUID()}${ext}`;
-  const fullObjectKey = s3.prefix ? `${s3.prefix}/${storageKey}` : storageKey;
 
-  const signed = buildSignedS3Request({
-    config: s3,
-    method: "PUT",
-    objectKey: fullObjectKey,
-    body: input.bytes,
-    contentType: cleanType,
-  });
+  if (s3) {
+    const fullObjectKey = s3.prefix ? `${s3.prefix}/${storageKey}` : storageKey;
+    const signed = buildSignedS3Request({
+      config: s3,
+      method: "PUT",
+      objectKey: fullObjectKey,
+      body: input.bytes,
+      contentType: cleanType,
+    });
+    const res = await fetch(signed.url, {
+      method: "PUT",
+      headers: signed.headers,
+      body: new Uint8Array(input.bytes),
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      throw new Error(
+        `Cloud object storage upload failed (${res.status}): ${errText.slice(0, 200)}`,
+      );
+    }
+    return {
+      storageKey,
+      filename: safeName,
+      contentType: cleanType,
+      byteSize: input.bytes.length,
+      sha256: sha256Hex(input.bytes),
+      backend: "s3",
+    };
+  }
 
-  const res = await fetch(signed.url, {
-    method: "PUT",
-    headers: signed.headers,
-    body: new Uint8Array(input.bytes),
-    signal: AbortSignal.timeout(20_000),
-  });
+  // Supabase Storage fallback (private bucket, auto-created on first 404)
+  const sbCfg = sb!;
+  const uploadUrl = `${sbCfg.url}/storage/v1/object/${encodeURIComponent(sbCfg.bucket)}/${encodeS3KeyPath(storageKey)}`;
+  const doUpload = () =>
+    fetch(uploadUrl, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${sbCfg.serviceRoleKey}`,
+        apikey: sbCfg.serviceRoleKey,
+        "Content-Type": cleanType,
+        "x-upsert": "true",
+      },
+      body: new Uint8Array(input.bytes),
+      signal: AbortSignal.timeout(20_000),
+    });
 
+  let res = await doUpload();
+  if (res.status === 404 || res.status === 400) {
+    // Attempt to create the private bucket once if missing
+    await fetch(`${sbCfg.url}/storage/v1/bucket`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${sbCfg.serviceRoleKey}`,
+        apikey: sbCfg.serviceRoleKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ id: sbCfg.bucket, name: sbCfg.bucket, public: false }),
+      signal: AbortSignal.timeout(10_000),
+    }).catch(() => {});
+    res = await doUpload();
+  }
   if (!res.ok) {
     const errText = await res.text().catch(() => "");
-    throw new Error(
-      `Cloud object storage upload failed (${res.status}): ${errText.slice(0, 200)}`,
-    );
+    throw new Error(`Supabase Storage upload failed (${res.status}): ${errText.slice(0, 200)}`);
   }
 
   return {
@@ -368,7 +439,7 @@ export async function saveTenantDocumentBlobAsync(input: {
     contentType: cleanType,
     byteSize: input.bytes.length,
     sha256: sha256Hex(input.bytes),
-    backend: "s3",
+    backend: "supabase",
   };
 }
 
@@ -405,6 +476,22 @@ export async function readTenantDocumentBlobAsync(
       throw new Error(
         `Cloud object storage read failed (${res.status}): ${errText.slice(0, 200)}`,
       );
+    }
+  }
+
+  const sb = getSupabaseStorageConfig();
+  if (sb) {
+    const url = `${sb.url}/storage/v1/object/${encodeURIComponent(sb.bucket)}/${encodeS3KeyPath(normalizedKey)}`;
+    const res = await fetch(url, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${sb.serviceRoleKey}`,
+        apikey: sb.serviceRoleKey,
+      },
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (res.ok) {
+      return Buffer.from(await res.arrayBuffer());
     }
   }
 

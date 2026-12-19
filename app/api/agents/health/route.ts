@@ -11,7 +11,8 @@ import {
   getServerGeminiKey,
 } from "@/lib/agents/gemini-client";
 import { currentUser } from "@/lib/auth";
-import { runWithOrgScope } from "@/lib/db";
+import { runWithOrgScope, systemIdentityQuery } from "@/lib/db";
+import { getStorageBackendStatus } from "@/lib/documents/storage";
 import { computeLogisticsReadiness } from "@/lib/driver-dispatch";
 import {
   listDocuments,
@@ -144,10 +145,38 @@ export async function GET() {
         (a) => a.status === "DEGRADED",
       ).length;
 
+      const storage = getStorageBackendStatus();
+      const workerRows = await systemIdentityQuery<{
+        worker_id: string;
+        hostname: string | null;
+        last_seen_at: string;
+        last_sweep_at: string | null;
+      }>(
+        `SELECT worker_id, hostname, last_seen_at, last_sweep_at
+           FROM public.worker_heartbeats
+          ORDER BY last_seen_at DESC
+          LIMIT 5`,
+      ).catch(() => []);
+      const latestWorker = workerRows[0] ?? null;
+      const workerAlive = Boolean(
+        latestWorker && Date.now() - new Date(latestWorker.last_seen_at).getTime() < 120_000,
+      );
+
       return NextResponse.json(
         {
           checkedAt: new Date().toISOString(),
           geminiConfigured,
+          storage,
+          worker: {
+            alive: workerAlive,
+            activeCount: workerRows.filter(
+              (w) => Date.now() - new Date(w.last_seen_at).getTime() < 120_000,
+            ).length,
+            lastHeartbeatAt: latestWorker ? new Date(latestWorker.last_seen_at).toISOString() : null,
+            lastSweepAt: latestWorker?.last_sweep_at
+              ? new Date(latestWorker.last_sweep_at).toISOString()
+              : null,
+          },
           orchestratorModel: getActiveModelName(undefined, "orchestrator"),
           specialistModel: getActiveModelName(undefined, "shipment-management"),
           primaryModel: getActiveModelName(),

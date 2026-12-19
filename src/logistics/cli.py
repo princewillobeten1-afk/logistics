@@ -136,11 +136,91 @@ def worker() -> None:
             except NotImplementedError:
                 # Windows: KeyboardInterrupt handles it instead.
                 pass
+        async def _heartbeat_and_sweep_loop() -> None:
+            import os
+            import socket
+
+            worker_id = f"{socket.gethostname()}-{os.getpid()}"
+            hostname = socket.gethostname()
+            last_sweep = 0.0
+            while not stop.is_set():
+                now_ts = loop.time()
+                run_sweep = (now_ts - last_sweep) >= 900.0  # every 15 minutes
+                try:
+                    async with instance.db.pool.connection() as conn:
+                        await conn.execute("SET LOCAL app.system = 'on'")
+                        await conn.execute(
+                            """
+                            INSERT INTO public.worker_heartbeats
+                                (worker_id, hostname, concurrency, last_seen_at, last_sweep_at)
+                            VALUES (%s, %s, %s, now(), CASE WHEN %s THEN now() ELSE NULL END)
+                            ON CONFLICT (worker_id) DO UPDATE SET
+                                hostname = EXCLUDED.hostname,
+                                concurrency = EXCLUDED.concurrency,
+                                last_seen_at = now(),
+                                last_sweep_at = COALESCE(EXCLUDED.last_sweep_at, public.worker_heartbeats.last_sweep_at)
+                            """,
+                            (worker_id, hostname, int(os.environ.get("WORKER_CONCURRENCY", "4")), run_sweep),
+                        )
+                        if run_sweep:
+                            last_sweep = now_ts
+                            # 1. Flag pending AP bills whose billed amount exceeds expected by >5%
+                            await conn.execute(
+                                """
+                                UPDATE public.invoices
+                                   SET match_status = 'VARIANCE',
+                                       variance_minor = amount_minor - expected_minor,
+                                       payout_hold_reason = 'Autonomous 15m worker sweep: billed amount exceeds expected rate by >5%.',
+                                       state = CASE WHEN state NOT IN ('PAID','VOID') THEN 'DISPUTED' ELSE state END
+                                 WHERE direction = 'PAYABLE'
+                                   AND match_status = 'PENDING'
+                                   AND expected_minor IS NOT NULL
+                                   AND expected_minor > 0
+                                   AND (amount_minor - expected_minor) * 100 > expected_minor * 5
+                                """
+                            )
+                            # 2. Emit deduplicated 4-hour critical/breached port cutoff alerts
+                            await conn.execute(
+                                """
+                                INSERT INTO public.team_notifications
+                                    (org_id, kind, severity, target_roles, shipment_id, shipment_ref, title, body, action_url, dedupe_key)
+                                SELECT sc.org_id,
+                                       'EXCEPTION_RAISED',
+                                       CASE WHEN sc.due_at <= now() THEN 'CRITICAL' ELSE 'HIGH' END,
+                                       ARRAY['ADMIN','DISPATCHER'],
+                                       sc.shipment_id,
+                                       s.reference,
+                                       CASE WHEN sc.due_at <= now() THEN 'Cutoff Breached: ' ELSE '4h Cutoff Alert: ' END || s.reference || ' (' || sc.kind || ')',
+                                       sc.kind || ' cutoff for ' || s.reference || ' is due at ' || to_char(sc.due_at, 'YYYY-MM-DD HH24:MI UTC'),
+                                       '/shipments/' || s.reference,
+                                       'worker_cutoff:' || sc.id::text || ':' || CASE WHEN sc.due_at <= now() THEN 'BREACHED' ELSE 'CRITICAL_4H' END
+                                  FROM public.shipment_cutoffs sc
+                                  JOIN public.shipments s ON s.id = sc.shipment_id
+                                 WHERE sc.completed_at IS NULL
+                                   AND sc.due_at <= now() + interval '4 hours'
+                                ON CONFLICT (org_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING
+                                """
+                            )
+                        await conn.commit()
+                except Exception:
+                    pass
+                try:
+                    await asyncio.wait_for(stop.wait(), timeout=30.0)
+                except asyncio.TimeoutError:
+                    pass
+
+        hb_task = asyncio.create_task(_heartbeat_and_sweep_loop())
         try:
             await instance.worker().run(stop)
         except KeyboardInterrupt:
             stop.set()
         finally:
+            stop.set()
+            hb_task.cancel()
+            try:
+                await hb_task
+            except (asyncio.CancelledError, Exception):
+                pass
             if health_server is not None:
                 health_server.close()
                 await health_server.wait_closed()

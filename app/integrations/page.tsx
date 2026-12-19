@@ -1,7 +1,9 @@
 import { headers } from "next/headers";
 import Link from "next/link";
 import { BookOpen } from "lucide-react";
-import { requireUser } from "@/lib/auth";
+import { requireUser, may } from "@/lib/auth";
+import { EnterpriseAdaptersPanel } from "@/components/integrations/enterprise-adapters-panel";
+import { listWorkspaceCredentialStatuses } from "@/lib/external/vault";
 import { SYSTEM_CONNECTOR_TEMPLATES } from "@/lib/integrations/catalog";
 import {
   listOrgConnectors,
@@ -18,9 +20,10 @@ export default async function IntegrationsPage() {
     head.get("host") ?? "localhost:3000"
   }`;
 
-  const [connectors, events] = await Promise.all([
+  const [connectors, events, credentials] = await Promise.all([
     listOrgConnectors(user.orgId),
     listOrgIntegrationEvents(user.orgId, 60),
+    listWorkspaceCredentialStatuses(user.orgId),
   ]);
 
   return (
@@ -50,6 +53,13 @@ export default async function IntegrationsPage() {
         origin={origin}
         userRole={user.role}
       />
+
+      <div style={{ marginTop: 20 }}>
+        <EnterpriseAdaptersPanel
+          initialCredentials={credentials}
+          canAdmin={may(user.role, "ADMINISTER")}
+        />
+      </div>
     </>
   );
 }
