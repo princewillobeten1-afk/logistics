@@ -1,0 +1,268 @@
+import { getWorkspaceConfiguration } from "@/lib/business-config/store";
+import { SECTOR_CATALOG } from "@/lib/business-config/types";
+import { queryAs } from "@/lib/db";
+import { listDrayageContainers } from "@/lib/sectors/drayage";
+import { listInboundAsns } from "@/lib/sectors/inbound-rma";
+import { listDeliveryRoutes } from "@/lib/sectors/last-mile-routes";
+import { listLoadTenders } from "@/lib/sectors/tendering";
+import { assertVerifiedOrgId } from "@/lib/tenant-guard";
+
+export interface McpJsonRpcRequest {
+  jsonrpc?: string;
+  id?: string | number | null;
+  method?: string;
+  params?: Record<string, unknown>;
+}
+
+export interface McpToolSpec {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+export const LOGISOPS_MCP_TOOLS: McpToolSpec[] = [
+  {
+    name: "get_operating_sector",
+    description:
+      "Return the workspace's configured 9-sector logistics operating model, hybrid sectors, primary identifier convention, and benchmark KPIs.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "list_shipments",
+    description: "List recent shipments for the authenticated workspace, optionally filtered by state.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        state: { type: "string", description: "Optional shipment state filter (e.g., BOOKED, IN_TRANSIT, EXCEPTION, DELIVERED)." },
+        limit: { type: "number", description: "Max rows to return (default 20, max 50)." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_shipment_status",
+    description: "Look up full details, route, cargo, and current state for a single shipment by reference.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        reference: { type: "string", description: "Shipment reference (e.g., LG-49259)." },
+      },
+      required: ["reference"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "list_exceptions",
+    description: "List open operational exceptions (delays, customs holds, demurrage, weight variance, fraud blocks).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: { type: "number", description: "Max open exceptions to return (default 20)." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "list_load_tenders",
+    description: "List freight brokerage waterfall/broadcast carrier tenders and accepted Rate Confirmations.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        shipmentRef: { type: "string", description: "Optional shipment reference filter." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "list_drayage_lfd_alerts",
+    description: "List port/rail intermodal containers with live Last Free Day (LFD) countdowns and demurrage exposure.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "list_inbound_asns",
+    description: "List E-Commerce 3PL inbound ASNs / Warehouse Receiving Orders and any OS&D quarantine holds.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "list_delivery_routes",
+    description: "List regional last-mile multi-stop driver routes and completion progress.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+];
+
+async function executeMcpTool(
+  orgId: string,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  const verifiedOrgId = assertVerifiedOrgId(orgId, `mcp:${name}`);
+
+  switch (name) {
+    case "get_operating_sector": {
+      const bundle = await getWorkspaceConfiguration(verifiedOrgId);
+      const primary = bundle.configuration.classification.primarySector;
+      const secondary = bundle.configuration.classification.secondarySectors;
+      const def = SECTOR_CATALOG[primary];
+      return {
+        tier: bundle.configuration.classification.tier,
+        primarySector: primary,
+        label: def.label,
+        primaryIdentifierLabel: def.primaryIdentifierLabel,
+        secondarySectors: secondary,
+        benchmarkKpis: def.benchmarkKpis,
+        agentDirectives: def.agentDirectives,
+      };
+    }
+
+    case "list_shipments": {
+      const limit = Math.min(50, Math.max(1, Number(args.limit ?? 20) || 20));
+      const state = typeof args.state === "string" && args.state.trim() ? args.state.trim().toUpperCase() : null;
+      const rows = state
+        ? await queryAs(
+            verifiedOrgId,
+            `SELECT id, reference, state, customer_ref, origin, destination, cargo, deadline, updated_at
+               FROM shipments
+              WHERE upper(state) = $1
+              ORDER BY updated_at DESC
+              LIMIT $2`,
+            [state, limit],
+          )
+        : await queryAs(
+            verifiedOrgId,
+            `SELECT id, reference, state, customer_ref, origin, destination, cargo, deadline, updated_at
+               FROM shipments
+              ORDER BY updated_at DESC
+              LIMIT $1`,
+            [limit],
+          );
+      return { count: rows.length, shipments: rows };
+    }
+
+    case "get_shipment_status": {
+      const ref = typeof args.reference === "string" ? args.reference.trim() : "";
+      if (!ref) throw new Error("reference is required.");
+      const rows = await queryAs(
+        verifiedOrgId,
+        `SELECT id, reference, state, customer_ref, origin, destination, cargo, deadline, plan, booking, updated_at
+           FROM shipments
+          WHERE upper(reference) = upper($1)
+          LIMIT 1`,
+        [ref],
+      );
+      if (!rows[0]) return { found: false, reference: ref };
+      return { found: true, shipment: rows[0] };
+    }
+
+    case "list_exceptions": {
+      const limit = Math.min(50, Math.max(1, Number(args.limit ?? 20) || 20));
+      const rows = await queryAs(
+        verifiedOrgId,
+        `SELECT id, shipment_id, kind, severity, state, summary, created_at
+           FROM exceptions
+          WHERE state <> 'RESOLVED'
+          ORDER BY created_at DESC
+          LIMIT $1`,
+        [limit],
+      );
+      return { count: rows.length, exceptions: rows };
+    }
+
+    case "list_load_tenders": {
+      const ref = typeof args.shipmentRef === "string" ? args.shipmentRef : undefined;
+      const tenders = await listLoadTenders(verifiedOrgId, ref);
+      return { count: tenders.length, tenders };
+    }
+
+    case "list_drayage_lfd_alerts": {
+      const containers = await listDrayageContainers(verifiedOrgId);
+      return { count: containers.length, containers };
+    }
+
+    case "list_inbound_asns": {
+      const asns = await listInboundAsns(verifiedOrgId);
+      return { count: asns.length, asns };
+    }
+
+    case "list_delivery_routes": {
+      const routes = await listDeliveryRoutes(verifiedOrgId);
+      return { count: routes.length, routes };
+    }
+
+    default:
+      throw new Error(`Unknown MCP tool: ${name}`);
+  }
+}
+
+export async function handleMcpJsonRpc(
+  orgId: string,
+  req: McpJsonRpcRequest,
+): Promise<Record<string, unknown>> {
+  const id = req.id ?? null;
+  const method = req.method ?? "";
+
+  if (method === "initialize") {
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: {
+        protocolVersion: "2025-03-26",
+        capabilities: { tools: {} },
+        serverInfo: {
+          name: "logisops-mcp",
+          version: "1.0.0",
+        },
+      },
+    };
+  }
+
+  if (method === "tools/list") {
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: {
+        tools: LOGISOPS_MCP_TOOLS,
+      },
+    };
+  }
+
+  if (method === "tools/call") {
+    const toolName = String(req.params?.name ?? "");
+    const toolArgs =
+      req.params?.arguments && typeof req.params.arguments === "object"
+        ? (req.params.arguments as Record<string, unknown>)
+        : {};
+    try {
+      const data = await executeMcpTool(orgId, toolName, toolArgs);
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify(data, null, 2),
+            },
+          ],
+        },
+      };
+    } catch (err) {
+      return {
+        jsonrpc: "2.0",
+        id,
+        error: {
+          code: -32602,
+          message: err instanceof Error ? err.message : "Tool execution failed.",
+        },
+      };
+    }
+  }
+
+  return {
+    jsonrpc: "2.0",
+    id,
+    error: {
+      code: -32601,
+      message: `Unsupported MCP method: ${method}`,
+    },
+  };
+}

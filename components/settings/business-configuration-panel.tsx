@@ -16,9 +16,12 @@ import type { WorkspaceConfigurationBundle } from "@/lib/business-config/store";
 import {
   FEATURE_CATALOG,
   FEATURE_KEYS,
+  LOGISTICS_SECTORS,
+  SECTOR_CATALOG,
   type BusinessArchetype,
   type BusinessOperationalProfile,
   type FeatureKey,
+  type LogisticsSector,
   type TransportMode,
 } from "@/lib/business-config/types";
 
@@ -71,6 +74,44 @@ export function BusinessConfigurationPanel({ initialBundle, canEdit }: Props) {
       };
     });
   }
+
+  function selectPrimarySector(sector: LogisticsSector) {
+    const def = SECTOR_CATALOG[sector];
+    setDraftProfile((prev) => ({
+      ...prev,
+      primarySector: sector,
+      businessModel: def.defaultArchetype,
+      secondarySectors: (prev.secondarySectors ?? []).filter((s) => s !== sector),
+      operatesInternationally:
+        sector === "GLOBAL_FORWARDER_MARITIME" || sector === "INTERMODAL_DRAYAGE"
+          ? true
+          : prev.operatesInternationally,
+      requiresCustomsClearance:
+        sector === "GLOBAL_FORWARDER_MARITIME"
+          ? true
+          : prev.requiresCustomsClearance,
+      managesThirdPartyClients:
+        sector === "FREIGHT_BROKERAGE_3PL" ||
+        sector === "ECOMMERCE_FULFILLMENT_3PL" ||
+        sector === "COLD_CHAIN_WMS"
+          ? true
+          : prev.managesThirdPartyClients,
+    }));
+  }
+
+  function toggleSecondarySector(sector: LogisticsSector) {
+    setDraftProfile((prev) => {
+      if (prev.primarySector === sector) return prev;
+      const list = prev.secondarySectors ?? [];
+      const exists = list.includes(sector);
+      return {
+        ...prev,
+        secondarySectors: exists ? list.filter((s) => s !== sector) : [...list, sector],
+      };
+    });
+  }
+
+  const activeSectorDef = SECTOR_CATALOG[previewClassification.primarySector];
 
   async function saveProfileAndApprove(e: React.FormEvent) {
     e.preventDefault();
@@ -299,7 +340,81 @@ export function BusinessConfigurationPanel({ initialBundle, canEdit }: Props) {
 
         <div className="biz-form-grid">
           <label className="biz-field biz-field-wide">
-            <span className="biz-field-label">Business model</span>
+            <span className="biz-field-label">Primary Logistics Sector (9-Sector Operating Model)</span>
+            <select
+              disabled={!canEdit}
+              value={previewClassification.primarySector}
+              onChange={(e) => selectPrimarySector(e.target.value as LogisticsSector)}
+              className="biz-select"
+            >
+              {LOGISTICS_SECTORS.map((sectorKey) => {
+                const s = SECTOR_CATALOG[sectorKey];
+                return (
+                  <option key={sectorKey} value={sectorKey}>
+                    {s.segmentNumber}. {s.label} — ({s.primaryIdentifierLabel})
+                  </option>
+                );
+              })}
+            </select>
+          </label>
+
+          <div
+            className="biz-field biz-field-wide"
+            style={{
+              background: "var(--surface-alt)",
+              border: "1px solid var(--rule)",
+              borderRadius: "var(--radius-sm)",
+              padding: "0.875rem 1rem",
+              display: "grid",
+              gap: "0.5rem",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem" }}>
+              <strong style={{ fontSize: "0.875rem" }}>
+                {activeSectorDef.label}
+              </strong>
+              <span className="badge info">
+                Primary ID: {activeSectorDef.primaryIdentifierLabel}
+              </span>
+            </div>
+            <p style={{ margin: 0, fontSize: "0.8125rem", color: "var(--ink-muted)" }}>
+              {activeSectorDef.description}
+            </p>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.375rem", marginTop: "0.25rem" }}>
+              {activeSectorDef.benchmarkKpis.map((kpi) => (
+                <span key={kpi} className="badge ok" style={{ fontSize: "0.75rem" }}>
+                  {kpi}
+                </span>
+              ))}
+            </div>
+            <div style={{ marginTop: "0.25rem" }}>
+              <span className="biz-field-label" style={{ display: "block", marginBottom: "0.375rem" }}>
+                Hybrid / Secondary Sectors (optional — for multi-division operators)
+              </span>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.375rem" }}>
+                {LOGISTICS_SECTORS.filter((k) => k !== previewClassification.primarySector).map((k) => {
+                  const s = SECTOR_CATALOG[k];
+                  const active = (draftProfile.secondarySectors ?? []).includes(k);
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      disabled={!canEdit}
+                      onClick={() => toggleSecondarySector(k)}
+                      className={`btn btn-sm ${active ? "btn-primary" : "btn-ghost"}`}
+                      style={{ fontSize: "0.75rem", padding: "0.25rem 0.6rem" }}
+                    >
+                      {active ? "✓ " : "+ "}
+                      {s.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          <label className="biz-field biz-field-wide">
+            <span className="biz-field-label">Legacy / Broad Operating Archetype</span>
             <select
               disabled={!canEdit}
               value={draftProfile.businessModel}

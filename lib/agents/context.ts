@@ -45,6 +45,8 @@ import {
   shipmentCounts,
   throughput,
 } from "@/lib/queries";
+import { getWorkspaceConfiguration } from "@/lib/business-config/store";
+import { SECTOR_CATALOG } from "@/lib/business-config/types";
 import type { CoreAgentId } from "./catalog";
 import { compactContextSnapshot, getSharedMemoryForAgent } from "./memory";
 
@@ -244,13 +246,37 @@ export async function gatherOperationalContext(
   }
 
   const hasFocus = Boolean(targetShipment);
-  const sharedMemory = await getSharedMemoryForAgent({
-    agentId,
-    shipmentId: targetShipment?.id ?? null,
-  }).catch(() => null);
+  const [sharedMemory, workspaceConfigBundle] = await Promise.all([
+    getSharedMemoryForAgent({
+      agentId,
+      shipmentId: targetShipment?.id ?? null,
+    }).catch(() => null),
+    getWorkspaceConfiguration(verifiedOrgId).catch(() => null),
+  ]);
+
+  const primarySectorKey =
+    workspaceConfigBundle?.configuration.classification.primarySector ??
+    "FTL_SPECIALIZED_FLEET";
+  const secondarySectorKeys =
+    workspaceConfigBundle?.configuration.classification.secondarySectors ?? [];
+  const primarySectorDef = SECTOR_CATALOG[primarySectorKey];
+  const secondarySectorDefs = secondarySectorKeys
+    .map((k) => SECTOR_CATALOG[k])
+    .filter(Boolean);
 
   const base: Record<string, unknown> = {
     tenantWorkspaceId: verifiedOrgId,
+    operatingSector: {
+      primarySector: primarySectorDef.key,
+      label: primarySectorDef.label,
+      primaryIdentifierLabel: primarySectorDef.primaryIdentifierLabel,
+      hybridSectors: secondarySectorDefs.map((d) => d.shortLabel),
+      benchmarkKpis: primarySectorDef.benchmarkKpis,
+      agentPlaybookDirectives: [
+        ...primarySectorDef.agentDirectives,
+        ...secondarySectorDefs.flatMap((d) => d.agentDirectives),
+      ],
+    },
     overview: stats,
     shipmentCountsByState: counts,
     workQueueByState: queue,

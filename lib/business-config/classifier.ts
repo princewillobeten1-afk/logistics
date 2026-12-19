@@ -2,6 +2,8 @@ import type { WorkspaceDepartment } from "@/lib/departments";
 import {
   FEATURE_CATALOG,
   FEATURE_KEYS,
+  LOGISTICS_SECTORS,
+  SECTOR_CATALOG,
   type ApprovedOperationalConfig,
   type BusinessArchetype,
   type BusinessClassificationResult,
@@ -10,6 +12,7 @@ import {
   type FeatureEntitlementMap,
   type FeatureKey,
   type GrowthReassessment,
+  type LogisticsSector,
   type ObservedWorkspaceMetrics,
   type TransportMode,
   type WorkspaceConfigurationRecord,
@@ -23,11 +26,31 @@ const VALID_ARCHETYPES = new Set<BusinessArchetype>([
   "THIRD_PARTY_LOGISTICS",
 ]);
 
+const VALID_SECTORS = new Set<LogisticsSector>(LOGISTICS_SECTORS);
+
 const VALID_MODES = new Set<TransportMode>(["ROAD", "AIR", "SEA", "RAIL"]);
+
+export function inferSectorFromArchetype(archetype: BusinessArchetype): LogisticsSector {
+  switch (archetype) {
+    case "COURIER":
+      return "REGIONAL_LAST_MILE";
+    case "INTERNATIONAL_FREIGHT":
+      return "GLOBAL_FORWARDER_MARITIME";
+    case "THIRD_PARTY_LOGISTICS":
+      return "FREIGHT_BROKERAGE_3PL";
+    case "ENTERPRISE_NETWORK":
+      return "INTEGRATED_PARCEL_DEDICATED";
+    case "REGIONAL_LOGISTICS":
+    default:
+      return "FTL_SPECIALIZED_FLEET";
+  }
+}
 
 export function createDefaultBusinessProfile(): BusinessOperationalProfile {
   return {
     businessModel: "REGIONAL_LOGISTICS",
+    primarySector: "FTL_SPECIALIZED_FLEET",
+    secondarySectors: [],
     employeeCount: 25,
     vehicleCount: 10,
     warehouseCount: 2,
@@ -55,8 +78,32 @@ export function normalizeBusinessProfile(
   input: Partial<BusinessOperationalProfile> | null | undefined,
   fallback: BusinessOperationalProfile = createDefaultBusinessProfile(),
 ): BusinessOperationalProfile {
-  const rawModel = String(input?.businessModel ?? fallback.businessModel).toUpperCase() as BusinessArchetype;
+  const rawSector = input?.primarySector
+    ? (String(input.primarySector).toUpperCase() as LogisticsSector)
+    : null;
+  const hasExplicitSector = Boolean(rawSector && VALID_SECTORS.has(rawSector));
+
+  const rawModel = String(
+    input?.businessModel ??
+      (hasExplicitSector && rawSector
+        ? SECTOR_CATALOG[rawSector].defaultArchetype
+        : fallback.businessModel),
+  ).toUpperCase() as BusinessArchetype;
   const businessModel = VALID_ARCHETYPES.has(rawModel) ? rawModel : fallback.businessModel;
+
+  const primarySector: LogisticsSector =
+    hasExplicitSector && rawSector
+      ? rawSector
+      : input?.businessModel
+        ? inferSectorFromArchetype(businessModel)
+        : fallback.primarySector ?? inferSectorFromArchetype(businessModel);
+
+  const rawSecondary = Array.isArray(input?.secondarySectors)
+    ? input.secondarySectors
+        .map((s) => String(s).toUpperCase() as LogisticsSector)
+        .filter((s) => VALID_SECTORS.has(s) && s !== primarySector)
+    : (fallback.secondarySectors ?? []).filter((s) => s !== primarySector);
+  const secondarySectors = Array.from(new Set(rawSecondary));
 
   const rawModes = Array.isArray(input?.transportModes)
     ? input.transportModes
@@ -70,6 +117,8 @@ export function normalizeBusinessProfile(
     typeof input?.operatesInternationally === "boolean"
       ? input.operatesInternationally
       : businessModel === "INTERNATIONAL_FREIGHT" ||
+        primarySector === "GLOBAL_FORWARDER_MARITIME" ||
+        secondarySectors.includes("GLOBAL_FORWARDER_MARITIME") ||
         transportModes.includes("AIR") ||
         transportModes.includes("SEA") ||
         fallback.operatesInternationally;
@@ -77,19 +126,29 @@ export function normalizeBusinessProfile(
   const requiresCustomsClearance =
     typeof input?.requiresCustomsClearance === "boolean"
       ? input.requiresCustomsClearance
-      : operatesInternationally && businessModel === "INTERNATIONAL_FREIGHT"
+      : operatesInternationally &&
+          (businessModel === "INTERNATIONAL_FREIGHT" ||
+            primarySector === "GLOBAL_FORWARDER_MARITIME" ||
+            primarySector === "INTERMODAL_DRAYAGE")
         ? true
         : fallback.requiresCustomsClearance;
 
   const managesThirdPartyClients =
     typeof input?.managesThirdPartyClients === "boolean"
       ? input.managesThirdPartyClients
-      : businessModel === "THIRD_PARTY_LOGISTICS"
+      : businessModel === "THIRD_PARTY_LOGISTICS" ||
+          primarySector === "FREIGHT_BROKERAGE_3PL" ||
+          primarySector === "ECOMMERCE_FULFILLMENT_3PL" ||
+          primarySector === "COLD_CHAIN_WMS" ||
+          secondarySectors.includes("FREIGHT_BROKERAGE_3PL") ||
+          secondarySectors.includes("ECOMMERCE_FULFILLMENT_3PL")
         ? true
         : fallback.managesThirdPartyClients;
 
   return {
     businessModel,
+    primarySector,
+    secondarySectors,
     employeeCount: clampNonNegativeInt(input?.employeeCount, fallback.employeeCount, 250_000),
     vehicleCount: clampNonNegativeInt(input?.vehicleCount, fallback.vehicleCount, 100_000),
     warehouseCount: clampNonNegativeInt(input?.warehouseCount, fallback.warehouseCount, 5_000),
@@ -270,9 +329,36 @@ export function classifyBusinessProfile(
   const escalationThresholdMinutes =
     archetype === "COURIER" ? 30 : tier === "ENTERPRISE" ? 45 : 90;
 
+  const primarySector = profile.primarySector ?? inferSectorFromArchetype(archetype);
+  const secondarySectors = profile.secondarySectors ?? [];
+  const sectorDef = SECTOR_CATALOG[primarySector];
+  rationale.push(
+    `Operating sector: ${sectorDef.label} (Primary ID: ${sectorDef.primaryIdentifierLabel})${secondarySectors.length > 0 ? ` + ${secondarySectors.length} hybrid sector${secondarySectors.length === 1 ? "" : "s"}` : ""}.`,
+  );
+
+  // Merge sector-recommended features (without overriding SMALL-tier exclusions for Voice/Customs unless explicitly required)
+  for (const sKey of [primarySector, ...secondarySectors]) {
+    const def = SECTOR_CATALOG[sKey];
+    for (const fk of def.defaultFeatures) {
+      if (tier === "SMALL" && (fk === "AI_VOICE_COPILOT" || fk === "INTERNATIONAL_CUSTOMS") && sKey === "REGIONAL_LAST_MILE") {
+        continue;
+      }
+      if (fk === "INTERNATIONAL_CUSTOMS" && !profile.operatesInternationally && !profile.requiresCustomsClearance && sKey !== "GLOBAL_FORWARDER_MARITIME" && sKey !== "INTERMODAL_DRAYAGE") {
+        continue;
+      }
+      if (fk === "AI_VOICE_COPILOT" && tier === "SMALL" && sKey !== "FREIGHT_BROKERAGE_3PL") {
+        continue;
+      }
+      features.add(fk);
+    }
+  }
+
   return {
     tier,
     archetype,
+    primarySector,
+    secondarySectors,
+    primaryIdentifierLabel: sectorDef.primaryIdentifierLabel,
     complexityScore,
     complexityBand,
     rationale,
