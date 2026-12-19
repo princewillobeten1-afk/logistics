@@ -619,6 +619,10 @@ export function LandingPage({ isAuthenticated }: LandingPageProps) {
             <a href="#governance">Architecture</a>
             <a href="#dispatch">Dispatch</a>
             <a href="#faq">FAQ</a>
+            <Link href="/track">Track Shipment</Link>
+            <Link href="/terms">Terms</Link>
+            <Link href="/privacy">Privacy</Link>
+            <Link href="/refunds">Refunds</Link>
             <Link href="/login">Sign in</Link>
             <Link href="/signup">Create Workspace</Link>
           </div>

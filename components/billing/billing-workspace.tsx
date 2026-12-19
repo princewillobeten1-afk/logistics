@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { AlertTriangle, CheckCircle2, CreditCard, Sparkles } from "lucide-react";
 import type { PlanDefinition, PlanTier } from "@/lib/billing/plans";
 import type { WorkspaceSubscriptionView } from "@/lib/billing/store";
@@ -232,6 +233,10 @@ export function BillingWorkspace({
           )}
         </div>
       )}
+
+      <div style={{ fontSize: 12, opacity: 0.7, textAlign: "center", paddingTop: 4 }}>
+        <Link href="/terms">Terms of Service</Link> · <Link href="/privacy">Privacy Policy</Link> · <Link href="/refunds">Refund &amp; Cancellation Policy</Link>
+      </div>
     </div>
   );
 }

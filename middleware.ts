@@ -48,6 +48,9 @@ const PUBLIC_PATHS = new Set([
   "/api/widget/chat",
   "/widget.js",
   "/track",
+  "/terms",
+  "/privacy",
+  "/refunds",
 ]);
 
 // Routes that may carry ?expired to clear a stale session cookie.

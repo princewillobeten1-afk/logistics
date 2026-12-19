@@ -47,6 +47,9 @@ const PUBLIC = new Set([
   "/signup",
   "/forgot-password",
   "/reset-password",
+  "/terms",
+  "/privacy",
+  "/refunds",
 ]);
 
 const THEME_INIT_SCRIPT = `try{var s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;document.documentElement.setAttribute("data-theme",s);}}catch(e){}`;
