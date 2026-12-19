@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
+import { isSettingsRoute } from "@/components/settings/settings-subnav";
 import {
   Activity,
   AlertTriangle,
@@ -143,14 +144,8 @@ const SECTIONS: { group: string; defaultOpen: boolean; items: { href: string; la
   },
   {
     group: "System",
-    defaultOpen: false,
+    defaultOpen: true,
     items: [
-      { href: "/integrations", label: "Integrations" },
-      { href: "/api-docs", label: "API Docs" },
-      { href: "/activity", label: "Activity" },
-      { href: "/queue", label: "Work queue" },
-      { href: "/profile", label: "Profile" },
-      { href: "/billing", label: "Billing & Plan" },
       { href: "/settings", label: "Settings" },
     ],
   },
@@ -266,7 +261,9 @@ function NavLinks({
                   const active =
                     item.href === "/"
                       ? pathname === "/"
-                      : pathname.startsWith(item.href);
+                      : item.href === "/settings"
+                        ? isSettingsRoute(pathname)
+                        : pathname.startsWith(item.href);
                   return (
                     <Link
                       key={item.href}

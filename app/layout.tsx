@@ -24,6 +24,7 @@ import { LiveEventsBridge } from "@/components/live-events-bridge";
 import { LogisOpsHelpWidget } from "@/components/logisops-help-widget";
 import { MotionProvider } from "@/components/motion-provider";
 import { PageTransition } from "@/components/page-transition";
+import { SettingsSubnav } from "@/components/settings/settings-subnav";
 import { OnboardingModal } from "@/components/onboarding-modal";
 import { currentUser, requireUser } from "@/lib/auth";
 import { getWorkspaceNavAdaptation } from "@/lib/business-config/store";
@@ -167,6 +168,7 @@ export default async function RootLayout({
             <div className="main-wrap">
               <TopBar isPlatformAdmin={isPlatformAdmin} />
               <main id="main-content" tabIndex={-1} className="main">
+                <SettingsSubnav />
                 <PageTransition>{children}</PageTransition>
               </main>
             </div>

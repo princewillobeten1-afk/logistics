@@ -36,13 +36,13 @@ const ROUTE_META: Record<string, { group: string; label: string }> = {
   "/platform-admin": { group: "Platform Builder", label: "Owner Telemetry" },
   "/qa-centre": { group: "Platform Builder", label: "QA & Simulation Centre" },
   "/simulation": { group: "Platform Builder", label: "Simulation Lab" },
-  "/integrations": { group: "System", label: "Integrations" },
-  "/api-docs": { group: "System", label: "API Docs" },
-  "/activity": { group: "System", label: "Activity" },
-  "/queue": { group: "System", label: "Work queue" },
-  "/profile": { group: "System", label: "Profile" },
-  "/billing": { group: "System", label: "Billing & Plan" },
-  "/settings": { group: "System", label: "Settings" },
+  "/integrations": { group: "Settings", label: "Integrations & EDI" },
+  "/api-docs": { group: "Settings", label: "API Docs" },
+  "/activity": { group: "Settings", label: "Activity" },
+  "/queue": { group: "Settings", label: "Work Queue" },
+  "/profile": { group: "Settings", label: "Profile" },
+  "/billing": { group: "Settings", label: "Billing & Plan" },
+  "/settings": { group: "Settings", label: "Workspace" },
 };
 
 type Scheme = "light dark" | "light" | "dark";
