@@ -17,6 +17,12 @@ import {
   generateProNumber,
 } from "./forwarding-consolidation";
 import { evaluateAsnReceiving } from "./inbound-rma";
+import {
+  evaluateDeliveryGeofence,
+  haversineDistanceMeters,
+  validateAndNormalizeAddress,
+  verifyPodPhotoQuality,
+} from "./last-mile-intelligence";
 import { sequenceLastMileStops } from "./last-mile-routes";
 import { buildRateConfirmationNumber, buildTenderSequence } from "./tendering";
 
@@ -243,4 +249,97 @@ test("forwarding & LTL helpers generate PRO/MBL/HBL/AWB and screen Section 321 d
     evaluateSection321Eligibility({ declaredValueMinor: 50000, currency: "USD", isRestrictedCommodity: true }).eligible,
     false,
   );
+});
+
+test("Jitsu-grade last-mile geofence lock, POD QA, address validator, and 2-opt VRP route optimizer", async () => {
+  // 1. Strict 150m Geofence Lock
+  const inside = evaluateDeliveryGeofence({
+    driverLat: 6.5244,
+    driverLng: 3.3792,
+    destLat: 6.5249,
+    destLng: 3.3795,
+  });
+  assert.equal(inside.allowed, true);
+  assert.equal(inside.status, "INSIDE_GEOFENCE");
+
+  const blocked = evaluateDeliveryGeofence({
+    driverLat: 6.5244,
+    driverLng: 3.3792,
+    destLat: 6.535,
+    destLng: 3.39,
+  });
+  assert.equal(blocked.allowed, false);
+  assert.equal(blocked.status, "OUTSIDE_GEOFENCE_BLOCKED");
+
+  const overridden = evaluateDeliveryGeofence({
+    driverLat: 6.5244,
+    driverLng: 3.3792,
+    destLat: 6.535,
+    destLng: 3.39,
+    overrideReason: "Gate security instructed drop-off at main guardhouse",
+  });
+  assert.equal(overridden.allowed, true);
+  assert.equal(overridden.status, "OUTSIDE_GEOFENCE_OVERRIDDEN");
+
+  // 2. POD Photo QA (structural + magic byte validation; Vision disabled for deterministic unit test)
+  const badPhoto = await verifyPodPhotoQuality({
+    bytes: Buffer.from("not-an-image"),
+    contentType: "image/jpeg",
+    enableVision: false,
+  });
+  assert.equal(badPhoto.accepted, false);
+
+  const validJpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(4096, 0x11)]);
+  const okPhoto = await verifyPodPhotoQuality({
+    bytes: validJpeg,
+    contentType: "image/jpeg",
+    enableVision: false,
+  });
+  assert.equal(okPhoto.accepted, true);
+
+  // 3. Pre-Dispatch Address Validation & Normalization
+  const goodAddr = validateAndNormalizeAddress({
+    address: "742 Evergreen Terrace Avenue",
+    city: "Austin",
+    state: "tx",
+    postalCode: "78701",
+    country: "US",
+  });
+  assert.equal(goodAddr.valid, true);
+  assert.equal(goodAddr.normalized.address, "742 Evergreen Terrace Ave");
+  assert.equal(goodAddr.normalized.state, "TX");
+
+  const poBox = validateAndNormalizeAddress({
+    address: "P.O. Box 1234",
+    city: "Austin",
+    state: "TX",
+    postalCode: "78701",
+    country: "US",
+  });
+  assert.equal(poBox.valid, false);
+
+  const missingApt = validateAndNormalizeAddress({
+    address: "100 Harbor View Apartments",
+    city: "Seattle",
+    state: "WA",
+    postalCode: "98101",
+    country: "US",
+  });
+  assert.ok(missingApt.issues.some((i) => i.includes("Multi-unit")));
+
+  // 4. Coordinate-based Nearest-Neighbor + 2-Opt VRP Route Optimizer
+  const vrpStops = sequenceLastMileStops(
+    [
+      { shipmentRef: "FAR", recipientName: "D", address: "Stop D", latitude: 40.78, longitude: -73.96 },
+      { shipmentRef: "NEAR", recipientName: "A", address: "Stop A", latitude: 40.715, longitude: -74.005 },
+      { shipmentRef: "MID2", recipientName: "C", address: "Stop C", latitude: 40.755, longitude: -73.98 },
+      { shipmentRef: "MID1", recipientName: "B", address: "Stop B", latitude: 40.735, longitude: -73.995 },
+    ],
+    { lat: 40.71, lng: -74.01 },
+  );
+  assert.deepEqual(
+    vrpStops.map((s) => s.shipmentRef),
+    ["NEAR", "MID1", "MID2", "FAR"],
+  );
+  assert.ok(haversineDistanceMeters(40.71, -74.01, 40.715, -74.005) < 1000);
 });

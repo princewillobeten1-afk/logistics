@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { queryAs } from "@/lib/db";
 import { assertVerifiedOrgId } from "@/lib/tenant-guard";
+import { haversineDistanceMeters } from "./last-mile-intelligence";
 
 export interface DeliveryRouteStopInput {
   shipmentId?: string | null;
@@ -9,6 +10,8 @@ export interface DeliveryRouteStopInput {
   recipientPhone?: string | null;
   address: string;
   city?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   windowStart?: string | null;
   windowEnd?: string | null;
   codAmountMinor?: number;
@@ -48,23 +51,141 @@ export interface DeliveryRouteRecord {
   created_at: string;
 }
 
+function hasCoords(s: { latitude?: number | null; longitude?: number | null }): boolean {
+  return (
+    typeof s.latitude === "number" &&
+    Number.isFinite(s.latitude) &&
+    typeof s.longitude === "number" &&
+    Number.isFinite(s.longitude)
+  );
+}
+
+function routePathMeters<T extends { latitude?: number | null; longitude?: number | null }>(
+  ordered: T[],
+  depotLat?: number | null,
+  depotLng?: number | null,
+): number {
+  let total = 0;
+  let prevLat = typeof depotLat === "number" && Number.isFinite(depotLat) ? depotLat : null;
+  let prevLng = typeof depotLng === "number" && Number.isFinite(depotLng) ? depotLng : null;
+  for (const stop of ordered) {
+    if (!hasCoords(stop)) continue;
+    if (prevLat !== null && prevLng !== null) {
+      total += haversineDistanceMeters(prevLat, prevLng, stop.latitude as number, stop.longitude as number);
+    }
+    prevLat = stop.latitude as number;
+    prevLng = stop.longitude as number;
+  }
+  return total;
+}
+
 /**
- * Pure multi-stop sequencer: orders stops by promised time window first,
- * then clusters by city/address corridor to reduce last-mile stem/zig-zag miles.
+ * Jitsu-grade multi-stop VRP sequencer:
+ *   - Groups stops by promised delivery window bucket (earliest due first)
+ *   - Within each bucket, when lat/lon coordinates are present, runs Nearest-Neighbor
+ *     followed by 2-Opt local search to minimize last-mile stem & zig-zag distance.
+ *   - Falls back cleanly to city/address corridor clustering when coords are omitted.
  */
 export function sequenceLastMileStops<T extends DeliveryRouteStopInput>(
   stops: T[],
+  depot?: { lat?: number | null; lng?: number | null },
 ): Array<T & { stopSequence: number }> {
-  const sorted = [...stops].sort((a, b) => {
-    const wa = a.windowEnd ? new Date(a.windowEnd).getTime() : Number.MAX_SAFE_INTEGER;
-    const wb = b.windowEnd ? new Date(b.windowEnd).getTime() : Number.MAX_SAFE_INTEGER;
-    if (wa !== wb) return wa - wb;
-    const ca = (a.city ?? "").toLowerCase();
-    const cb = (b.city ?? "").toLowerCase();
-    if (ca !== cb) return ca.localeCompare(cb);
-    return a.address.toLowerCase().localeCompare(b.address.toLowerCase());
-  });
-  return sorted.map((stop, idx) => ({
+  if (stops.length <= 1) {
+    return stops.map((s, idx) => ({ ...s, stopSequence: idx + 1 }));
+  }
+
+  // Group into promised window buckets (rounded to 2-hour slots) so urgent windows are never violated
+  const bucketMap = new Map<number, T[]>();
+  for (const stop of stops) {
+    const bucketKey = stop.windowEnd
+      ? Math.floor(new Date(stop.windowEnd).getTime() / (2 * 3_600_000))
+      : Number.MAX_SAFE_INTEGER;
+    const list = bucketMap.get(bucketKey) ?? [];
+    list.push(stop);
+    bucketMap.set(bucketKey, list);
+  }
+
+  const sortedBucketKeys = Array.from(bucketMap.keys()).sort((a, b) => a - b);
+  const result: T[] = [];
+  let cursorLat = typeof depot?.lat === "number" && Number.isFinite(depot.lat) ? depot.lat : null;
+  let cursorLng = typeof depot?.lng === "number" && Number.isFinite(depot.lng) ? depot.lng : null;
+
+  for (const key of sortedBucketKeys) {
+    const bucket = bucketMap.get(key) ?? [];
+    const withCoords = bucket.filter(hasCoords);
+    const withoutCoords = bucket
+      .filter((s) => !hasCoords(s))
+      .sort((a, b) => {
+        const ca = (a.city ?? "").toLowerCase();
+        const cb = (b.city ?? "").toLowerCase();
+        if (ca !== cb) return ca.localeCompare(cb);
+        return a.address.toLowerCase().localeCompare(b.address.toLowerCase());
+      });
+
+    if (withCoords.length > 0) {
+      // 1. Nearest-Neighbor seed
+      const remaining = [...withCoords];
+      const ordered: T[] = [];
+      let curLat = cursorLat ?? (remaining[0].latitude as number);
+      let curLng = cursorLng ?? (remaining[0].longitude as number);
+
+      while (remaining.length > 0) {
+        let bestIdx = 0;
+        let bestDist = Infinity;
+        for (let i = 0; i < remaining.length; i++) {
+          const d = haversineDistanceMeters(
+            curLat,
+            curLng,
+            remaining[i].latitude as number,
+            remaining[i].longitude as number,
+          );
+          if (d < bestDist) {
+            bestDist = d;
+            bestIdx = i;
+          }
+        }
+        const [picked] = remaining.splice(bestIdx, 1);
+        ordered.push(picked);
+        curLat = picked.latitude as number;
+        curLng = picked.longitude as number;
+      }
+
+      // 2. 2-Opt local search improvement
+      if (ordered.length >= 4) {
+        let improved = true;
+        let passes = 0;
+        while (improved && passes < 20) {
+          improved = false;
+          passes++;
+          const currentCost = routePathMeters(ordered, cursorLat, cursorLng);
+          for (let i = 0; i < ordered.length - 1; i++) {
+            for (let k = i + 2; k < ordered.length; k++) {
+              const candidate = [
+                ...ordered.slice(0, i),
+                ...ordered.slice(i, k + 1).reverse(),
+                ...ordered.slice(k + 1),
+              ];
+              if (routePathMeters(candidate, cursorLat, cursorLng) + 10 < currentCost) {
+                ordered.splice(0, ordered.length, ...candidate);
+                improved = true;
+                break;
+              }
+            }
+            if (improved) break;
+          }
+        }
+      }
+
+      result.push(...ordered);
+      const last = ordered[ordered.length - 1];
+      cursorLat = last.latitude as number;
+      cursorLng = last.longitude as number;
+    }
+
+    result.push(...withoutCoords);
+  }
+
+  return result.map((stop, idx) => ({
     ...stop,
     stopSequence: idx + 1,
   }));

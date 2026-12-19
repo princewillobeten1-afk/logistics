@@ -54,6 +54,8 @@ export async function POST(
       codCollected: Boolean(body.codCollected),
       photoDataUrl: typeof body.photoDataUrl === "string" ? body.photoDataUrl : null,
       signatureDataUrl: typeof body.signatureDataUrl === "string" ? body.signatureDataUrl : null,
+      geofenceOverrideReason:
+        typeof body.geofenceOverrideReason === "string" ? body.geofenceOverrideReason : null,
     });
     const updatedTrip = await getDriverTripByToken(decodeURIComponent(token));
     return NextResponse.json({ ...result, trip: updatedTrip });

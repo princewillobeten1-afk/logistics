@@ -2,6 +2,12 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto
 import { queryAs, systemIdentityQuery } from "@/lib/db";
 import { saveTenantDocumentBlobAsync } from "@/lib/documents/storage";
 import { createInvoiceFromShipment } from "@/lib/finance/store";
+import {
+  evaluateDeliveryGeofence,
+  verifyPodPhotoQuality,
+  type GeofenceCheckResult,
+  type PodPhotoQaResult,
+} from "@/lib/sectors/last-mile-intelligence";
 
 export function hashOpaqueToken(token: string): string {
   return createHash("sha256").update(token.trim()).digest("hex");
@@ -312,14 +318,20 @@ export async function performDriverAction(
     codCollected?: boolean;
     photoDataUrl?: string | null;
     signatureDataUrl?: string | null;
+    geofenceOverrideReason?: string | null;
   },
-): Promise<{ ok: true; state: string }> {
+): Promise<{
+  ok: true;
+  state: string;
+  geofence?: GeofenceCheckResult | null;
+  podQa?: PodPhotoQaResult | null;
+}> {
   const ctx = await resolveDriverTokenRow(rawToken);
   if (!ctx) throw new Error("Invalid or expired driver link.");
 
   const shipRows = await queryAs<Record<string, unknown>>(
     ctx.orgId,
-    `SELECT id, reference, state, cod_amount_minor, cod_status, delivery_otp_required, delivery_otp_hash
+    `SELECT id, reference, state, destination, cod_amount_minor, cod_status, delivery_otp_required, delivery_otp_hash
        FROM public.shipments WHERE id = $1 LIMIT 1`,
     [ctx.shipmentId],
   );
@@ -327,6 +339,9 @@ export async function performDriverAction(
   const ship = shipRows[0];
   const currentState = String(ship.state);
   const actor = `driver:${ctx.driverName || ctx.tokenId.slice(0, 8)}`;
+
+  const lat = Number.isFinite(Number(input.latitude)) ? Number(input.latitude) : null;
+  const lng = Number.isFinite(Number(input.longitude)) ? Number(input.longitude) : null;
 
   if (input.action === "PICKED_UP" && ctx.pickupOtpRequired && !ctx.pickupVerified) {
     const valid = verifyDeliveryOtp(input.pickupOtp ?? "", ctx.pickupOtpHash);
@@ -336,23 +351,49 @@ export async function performDriverAction(
     await queryAs(
       ctx.orgId,
       `UPDATE public.driver_trip_tokens SET pickup_verified_at = now(), pickup_lat = $2, pickup_lng = $3 WHERE id = $1`,
-      [ctx.tokenId, Number.isFinite(Number(input.latitude)) ? Number(input.latitude) : null, Number.isFinite(Number(input.longitude)) ? Number(input.longitude) : null],
+      [ctx.tokenId, lat, lng],
     );
   }
 
-  if (input.action === "DELIVERED" && Boolean(ship.delivery_otp_required)) {
-    const valid = verifyDeliveryOtp(input.otp ?? "", ship.delivery_otp_hash ? String(ship.delivery_otp_hash) : null);
-    if (!valid) {
-      throw new Error("Invalid delivery OTP/PIN. Please ask the recipient for their 6-digit code.");
+  let geofenceResult: GeofenceCheckResult | null = null;
+  if (input.action === "DELIVERED") {
+    if (Boolean(ship.delivery_otp_required)) {
+      const valid = verifyDeliveryOtp(input.otp ?? "", ship.delivery_otp_hash ? String(ship.delivery_otp_hash) : null);
+      if (!valid) {
+        throw new Error("Invalid delivery OTP/PIN. Please ask the recipient for their 6-digit code.");
+      }
+    }
+
+    const dest = (ship.destination ?? {}) as Record<string, unknown>;
+    const destLat = Number(dest.lat ?? dest.latitude);
+    const destLng = Number(dest.lng ?? dest.lon ?? dest.longitude);
+    geofenceResult = evaluateDeliveryGeofence({
+      driverLat: lat,
+      driverLng: lng,
+      destLat: Number.isFinite(destLat) ? destLat : null,
+      destLng: Number.isFinite(destLng) ? destLng : null,
+      maxRadiusMeters: 150,
+      overrideReason: input.geofenceOverrideReason ?? null,
+    });
+    if (!geofenceResult.allowed) {
+      throw new Error(geofenceResult.message);
     }
   }
 
   let photoDocId: string | null = null;
   let sigDocId: string | null = null;
+  let podQaResult: PodPhotoQaResult | null = null;
 
   if (input.photoDataUrl) {
     const decoded = decodeDataUrl(input.photoDataUrl);
     if (decoded) {
+      podQaResult = await verifyPodPhotoQuality({
+        bytes: decoded.bytes,
+        contentType: decoded.contentType,
+      });
+      if (!podQaResult.accepted) {
+        throw new Error(podQaResult.reason);
+      }
       const saved = await saveTenantDocumentBlobAsync({
         orgId: ctx.orgId,
         filename: `pod-${String(ship.reference)}${decoded.ext}`,
@@ -387,9 +428,6 @@ export async function performDriverAction(
       sigDocId = docRows[0]?.id ?? null;
     }
   }
-
-  const lat = Number.isFinite(Number(input.latitude)) ? Number(input.latitude) : null;
-  const lng = Number.isFinite(Number(input.longitude)) ? Number(input.longitude) : null;
 
   // Record tracking_events GPS/milestone ping
   await queryAs(ctx.orgId, `SELECT public.ensure_tracking_partition(CURRENT_DATE)`).catch(() => {});
@@ -521,12 +559,14 @@ export async function performDriverAction(
         signature_document_id: sigDocId,
         latitude: lat,
         longitude: lng,
+        geofence: geofenceResult,
+        pod_qa: podQaResult,
       }),
       actor,
     ],
   );
 
-  return { ok: true, state: nextState };
+  return { ok: true, state: nextState, geofence: geofenceResult, podQa: podQaResult };
 }
 
 export interface PublicTrackingView {
