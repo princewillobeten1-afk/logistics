@@ -407,152 +407,7 @@ export function ControlTowerDashboard({
 
       {/* 4. 3-Column Live Control Tower Workspace */}
       <div className="ct-live-grid">
-        {/* Column 1: Shipment Tracking Cards */}
-        <section className="ct-card ct-track-col" aria-label="Shipment Tracking">
-          <div className="ct-col-head">
-            <h2>Shipment Tracking</h2>
-            <div className="ct-col-tools">
-              <button
-                type="button"
-                className="ct-icon-chip"
-                onClick={cycleFilter}
-                title={`Filter: ${filterMode === "ALL" ? "All shipments" : filterMode === "IN_TRANSIT" ? "In transit only" : "Alerts & exceptions"}`}
-                aria-label="Cycle shipment tracking filter"
-              >
-                <Filter size={14} strokeWidth={2} aria-hidden="true" />
-                {filterMode !== "ALL" ? (
-                  <span className="ct-filter-pill-text">
-                    {filterMode === "IN_TRANSIT" ? "Transit" : "Alerts"}
-                  </span>
-                ) : null}
-              </button>
-              <Link href="/shipments" className="ct-col-link">
-                All
-              </Link>
-            </div>
-          </div>
-
-          <div className="ct-track-search">
-            <Search size={14} strokeWidth={1.8} aria-hidden="true" />
-            <label htmlFor="ct-shipment-search" className="visually-hidden">
-              Filter shipments by Order ID, reference, customer, or city
-            </label>
-            <input
-              id="ct-shipment-search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Order ID, route or customer…"
-            />
-            {search ? (
-              <button
-                type="button"
-                className="ct-track-clear"
-                aria-label="Clear filter"
-                onClick={() => setSearch("")}
-              >
-                <X size={12} strokeWidth={2} aria-hidden="true" />
-              </button>
-            ) : null}
-          </div>
-
-          <div className="ct-track-list" role="listbox" aria-label="Tracked shipments">
-            {shipments.length === 0 ? (
-              <div className="ct-empty-mini">
-                <p>No shipments yet</p>
-                <button
-                  type="button"
-                  className="ct-btn-dark"
-                  onClick={() => setOrderDrawerOpen(true)}
-                >
-                  <Plus size={14} strokeWidth={2} aria-hidden="true" />
-                  <span>New Order</span>
-                </button>
-              </div>
-            ) : filteredShipments.length === 0 ? (
-              <div className="ct-empty-mini">
-                <p>No shipments match your filter.</p>
-                <button
-                  type="button"
-                  className="ct-btn-outline"
-                  onClick={() => {
-                    setSearch("");
-                    setFilterMode("ALL");
-                  }}
-                >
-                  Reset filter
-                </button>
-              </div>
-            ) : (
-              filteredShipments.slice(0, 8).map((s) => {
-                const oCity = city(s.origin);
-                const dCity = city(s.destination);
-                const oCode = hubCodeFor(s.origin, oCity);
-                const dCode = hubCodeFor(s.destination, dCity);
-                const isSelected = selected?.reference === s.reference;
-                const badgeTone =
-                  s.state === "IN_TRANSIT"
-                    ? "transit"
-                    : ["DELIVERED", "POD_VERIFIED", "CLOSED", "BOOKED"].includes(s.state)
-                      ? "arrived"
-                      : ["EXCEPTION", "AWAITING_APPROVAL", "NEEDS_INFO"].includes(s.state)
-                        ? "alert"
-                        : "pending";
-
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    role="option"
-                    aria-selected={isSelected}
-                    className={`ct-ship-card${isSelected ? " is-selected" : ""}`}
-                    onClick={() => {
-                      setSelectedRef(s.reference);
-                      setPreviewModeOverride(null);
-                    }}
-                  >
-                    <div className="ct-ship-card-top">
-                      <span className="ct-ship-ref">{s.reference}</span>
-                      <span className={`ct-ship-badge is-${badgeTone}`}>
-                        {formatStateLabel(s.state)}
-                      </span>
-                    </div>
-
-                    <div className="ct-ship-route-row">
-                      <span className="ct-code-chip">{oCode}</span>
-                      <span className="ct-route-dash" aria-hidden="true" />
-                      <span className="ct-route-mode-icon" aria-hidden="true">
-                        <ModeGlyph mode={s.primary_mode} size={12} />
-                      </span>
-                      <span className="ct-route-dash" aria-hidden="true" />
-                      <span className="ct-duration-chip">
-                        {s.transit_hours
-                          ? `${s.transit_hours} h`
-                          : s.distance_km
-                            ? `${s.distance_km} km`
-                            : "Scheduled"}
-                      </span>
-                      <span className="ct-route-dash" aria-hidden="true" />
-                      <span className="ct-code-chip">{dCode}</span>
-                    </div>
-
-                    <div className="ct-ship-card-foot">
-                      <div>
-                        <strong>{oCity}</strong>
-                        <span>{formatUtcDate(s.created_at)}</span>
-                      </div>
-                      <div className="is-right">
-                        <strong>{dCity}</strong>
-                        <span>{formatUtcDate(s.deadline)}</span>
-                      </div>
-                    </div>
-                  </button>
-                );
-              })
-            )}
-          </div>
-        </section>
-
-        {/* Column 2: Live Transit Inspector */}
+        {/* Column 1: Live Transit Inspector */}
         <section className="ct-card ct-transit-col" aria-label="Live Transit Inspector">
           <div className="ct-col-head">
             <h2>Live Transit</h2>
@@ -700,6 +555,151 @@ export function ControlTowerDashboard({
               <p>Select a shipment to inspect live transit telemetry.</p>
             </div>
           )}
+        </section>
+
+        {/* Column 2: Shipment Tracking Cards */}
+        <section className="ct-card ct-track-col" aria-label="Shipment Tracking">
+          <div className="ct-col-head">
+            <h2>Shipment Tracking</h2>
+            <div className="ct-col-tools">
+              <button
+                type="button"
+                className="ct-icon-chip"
+                onClick={cycleFilter}
+                title={`Filter: ${filterMode === "ALL" ? "All shipments" : filterMode === "IN_TRANSIT" ? "In transit only" : "Alerts & exceptions"}`}
+                aria-label="Cycle shipment tracking filter"
+              >
+                <Filter size={14} strokeWidth={2} aria-hidden="true" />
+                {filterMode !== "ALL" ? (
+                  <span className="ct-filter-pill-text">
+                    {filterMode === "IN_TRANSIT" ? "Transit" : "Alerts"}
+                  </span>
+                ) : null}
+              </button>
+              <Link href="/shipments" className="ct-col-link">
+                All
+              </Link>
+            </div>
+          </div>
+
+          <div className="ct-track-search">
+            <Search size={14} strokeWidth={1.8} aria-hidden="true" />
+            <label htmlFor="ct-shipment-search" className="visually-hidden">
+              Filter shipments by Order ID, reference, customer, or city
+            </label>
+            <input
+              id="ct-shipment-search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Order ID, route or customer…"
+            />
+            {search ? (
+              <button
+                type="button"
+                className="ct-track-clear"
+                aria-label="Clear filter"
+                onClick={() => setSearch("")}
+              >
+                <X size={12} strokeWidth={2} aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+
+          <div className="ct-track-list" role="listbox" aria-label="Tracked shipments">
+            {shipments.length === 0 ? (
+              <div className="ct-empty-mini">
+                <p>No shipments yet</p>
+                <button
+                  type="button"
+                  className="ct-btn-dark"
+                  onClick={() => setOrderDrawerOpen(true)}
+                >
+                  <Plus size={14} strokeWidth={2} aria-hidden="true" />
+                  <span>New Order</span>
+                </button>
+              </div>
+            ) : filteredShipments.length === 0 ? (
+              <div className="ct-empty-mini">
+                <p>No shipments match your filter.</p>
+                <button
+                  type="button"
+                  className="ct-btn-outline"
+                  onClick={() => {
+                    setSearch("");
+                    setFilterMode("ALL");
+                  }}
+                >
+                  Reset filter
+                </button>
+              </div>
+            ) : (
+              filteredShipments.slice(0, 8).map((s) => {
+                const oCity = city(s.origin);
+                const dCity = city(s.destination);
+                const oCode = hubCodeFor(s.origin, oCity);
+                const dCode = hubCodeFor(s.destination, dCity);
+                const isSelected = selected?.reference === s.reference;
+                const badgeTone =
+                  s.state === "IN_TRANSIT"
+                    ? "transit"
+                    : ["DELIVERED", "POD_VERIFIED", "CLOSED", "BOOKED"].includes(s.state)
+                      ? "arrived"
+                      : ["EXCEPTION", "AWAITING_APPROVAL", "NEEDS_INFO"].includes(s.state)
+                        ? "alert"
+                        : "pending";
+
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    className={`ct-ship-card${isSelected ? " is-selected" : ""}`}
+                    onClick={() => {
+                      setSelectedRef(s.reference);
+                      setPreviewModeOverride(null);
+                    }}
+                  >
+                    <div className="ct-ship-card-top">
+                      <span className="ct-ship-ref">{s.reference}</span>
+                      <span className={`ct-ship-badge is-${badgeTone}`}>
+                        {formatStateLabel(s.state)}
+                      </span>
+                    </div>
+
+                    <div className="ct-ship-route-row">
+                      <span className="ct-code-chip">{oCode}</span>
+                      <span className="ct-route-dash" aria-hidden="true" />
+                      <span className="ct-route-mode-icon" aria-hidden="true">
+                        <ModeGlyph mode={s.primary_mode} size={12} />
+                      </span>
+                      <span className="ct-route-dash" aria-hidden="true" />
+                      <span className="ct-duration-chip">
+                        {s.transit_hours
+                          ? `${s.transit_hours} h`
+                          : s.distance_km
+                            ? `${s.distance_km} km`
+                            : "Scheduled"}
+                      </span>
+                      <span className="ct-route-dash" aria-hidden="true" />
+                      <span className="ct-code-chip">{dCode}</span>
+                    </div>
+
+                    <div className="ct-ship-card-foot">
+                      <div>
+                        <strong>{oCity}</strong>
+                        <span>{formatUtcDate(s.created_at)}</span>
+                      </div>
+                      <div className="is-right">
+                        <strong>{dCity}</strong>
+                        <span>{formatUtcDate(s.deadline)}</span>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
         </section>
 
         {/* Column 3: Live Corridor Vector Map */}
