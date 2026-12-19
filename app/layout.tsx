@@ -73,7 +73,6 @@ export default async function RootLayout({
       </head>
       <body suppressHydrationWarning>
         <MotionProvider>
-          <LiveEventsBridge />
           <MapsQuotaBanner />
           {children}
           <LogisOpsHelpWidget user={null} />
