@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { evaluateSoftLimit } from "./billing/plans";
+import { evaluateSoftLimit, PLAN_CATALOG, TRIAL_LIMITS } from "./billing/plans";
 import { verifyPaystackSignature, verifyStripeSignature } from "./billing/providers";
 import { mapFmcsaPayload } from "./external/fmcsa";
 import { generateEdiX12, parseEdiX12, type EdiTransactionSet } from "./external/edi-x12";
@@ -22,6 +22,9 @@ describe("Tier-1 Enterprise Scale & External Adapters", () => {
     assert.equal(evaluateSoftLimit({ used: 210, limit: 250, status: "ACTIVE" }).state, "SOFT_WARN_80");
     assert.equal(evaluateSoftLimit({ used: 260, limit: 250, status: "ACTIVE" }).state, "SOFT_EXCEEDED");
     assert.equal(evaluateSoftLimit({ used: 10, limit: 250, status: "TRIALING", trialEndsAt: past }).state, "HARD_LOCKED");
+    assert.equal(TRIAL_LIMITS.aiRunLimit, 200);
+    assert.equal(PLAN_CATALOG.ENTERPRISE.priceUsdMonthly, 1499);
+    assert.equal(PLAN_CATALOG.ENTERPRISE.aiRunLimit, 25000);
   });
 
   it("verifies Paystack HMAC-SHA512 & Stripe HMAC-SHA256 webhook signatures", () => {

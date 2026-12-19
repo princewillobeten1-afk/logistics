@@ -2,6 +2,7 @@ import { queryAs, systemIdentityQuery } from "@/lib/db";
 import {
   evaluateSoftLimit,
   PLAN_CATALOG,
+  TRIAL_LIMITS,
   type BillingProvider,
   type LimitState,
   type PlanTier,
@@ -34,13 +35,15 @@ export interface WorkspaceSubscriptionView {
 export async function getWorkspaceSubscriptionWithUsage(
   orgId: string,
 ): Promise<WorkspaceSubscriptionView> {
-  // Auto-provision 14-day free trial row if absent
+  // Auto-provision 14-day free trial row with safe trial caps (50 shipments / 3 seats / 200 AI runs)
   await queryAs(
     orgId,
-    `INSERT INTO public.workspace_subscriptions (org_id, plan_tier, status, provider, billing_currency)
-     VALUES ($1, 'STARTER', 'TRIALING', 'MANUAL', 'USD')
+    `INSERT INTO public.workspace_subscriptions (
+       org_id, plan_tier, status, provider, billing_currency,
+       monthly_shipment_limit, seat_limit, ai_run_limit
+     ) VALUES ($1, 'STARTER', 'TRIALING', 'MANUAL', 'USD', $2, $3, $4)
      ON CONFLICT (org_id) DO NOTHING`,
-    [orgId],
+    [orgId, TRIAL_LIMITS.monthlyShipmentLimit, TRIAL_LIMITS.seatLimit, TRIAL_LIMITS.aiRunLimit],
   );
 
   const [subRows, shipRows, seatRows, aiRows] = await Promise.all([
@@ -72,9 +75,16 @@ export async function getWorkspaceSubscriptionWithUsage(
     ? new Date(String(r.trial_ends_at)).toISOString()
     : new Date(Date.now() + 14 * 86400_000).toISOString();
   const currentPeriodEnd = r.current_period_end ? new Date(String(r.current_period_end)).toISOString() : null;
-  const monthlyShipmentLimit = Number(r.monthly_shipment_limit ?? PLAN_CATALOG[planTier].monthlyShipmentLimit);
-  const seatLimit = Number(r.seat_limit ?? PLAN_CATALOG[planTier].seatLimit);
-  const aiRunLimit = Number(r.ai_run_limit ?? PLAN_CATALOG[planTier].aiRunLimit);
+  const isTrial = status === "TRIALING";
+  const monthlyShipmentLimit = isTrial
+    ? Math.min(Number(r.monthly_shipment_limit ?? TRIAL_LIMITS.monthlyShipmentLimit), TRIAL_LIMITS.monthlyShipmentLimit)
+    : Number(r.monthly_shipment_limit ?? PLAN_CATALOG[planTier].monthlyShipmentLimit);
+  const seatLimit = isTrial
+    ? Math.min(Number(r.seat_limit ?? TRIAL_LIMITS.seatLimit), TRIAL_LIMITS.seatLimit)
+    : Number(r.seat_limit ?? PLAN_CATALOG[planTier].seatLimit);
+  const aiRunLimit = isTrial
+    ? Math.min(Number(r.ai_run_limit ?? TRIAL_LIMITS.aiRunLimit), TRIAL_LIMITS.aiRunLimit)
+    : Number(r.ai_run_limit ?? PLAN_CATALOG[planTier].aiRunLimit);
 
   const shipmentsThisMonth = Number(shipRows[0]?.c ?? 0);
   const activeSeats = Number(seatRows[0]?.c ?? 1);

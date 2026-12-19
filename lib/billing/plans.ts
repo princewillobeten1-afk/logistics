@@ -9,11 +9,18 @@ export interface PlanDefinition {
   tagline: string;
   priceUsdMonthly: number;
   priceNgnMonthly: number;
+  onboardingNote: string;
   monthlyShipmentLimit: number;
   seatLimit: number;
   aiRunLimit: number;
   highlights: string[];
 }
+
+export const TRIAL_LIMITS = {
+  monthlyShipmentLimit: 50,
+  seatLimit: 3,
+  aiRunLimit: 200,
+} as const;
 
 export const PLAN_CATALOG: Record<PlanTier, PlanDefinition> = {
   STARTER: {
@@ -21,12 +28,13 @@ export const PLAN_CATALOG: Record<PlanTier, PlanDefinition> = {
     name: "Starter",
     tagline: "For growing couriers, brokers, and regional fleets",
     priceUsdMonthly: 99,
-    priceNgnMonthly: 149_000,
-    monthlyShipmentLimit: 250,
+    priceNgnMonthly: 120_000,
+    onboardingNote: "Self-serve setup ($0)",
+    monthlyShipmentLimit: 300,
     seatLimit: 5,
     aiRunLimit: 1_000,
     highlights: [
-      "Up to 250 shipments / month",
+      "Up to 300 shipments / month",
       "5 team seats · 1,000 AI agent runs",
       "Printable 4×6 labels, eBOL, Driver ePOD & Public Tracking",
       "Invoicing, COD Ledger & 3-Way FAP Audit",
@@ -37,13 +45,14 @@ export const PLAN_CATALOG: Record<PlanTier, PlanDefinition> = {
     name: "Growth",
     tagline: "For multi-branch 3PLs, forwarders, and mid-market operators",
     priceUsdMonthly: 299,
-    priceNgnMonthly: 449_000,
-    monthlyShipmentLimit: 2_500,
-    seatLimit: 25,
-    aiRunLimit: 10_000,
+    priceNgnMonthly: 360_000,
+    onboardingNote: "$500 guided setup (waived on annual)",
+    monthlyShipmentLimit: 2_000,
+    seatLimit: 20,
+    aiRunLimit: 5_000,
     highlights: [
-      "Up to 2,500 shipments / month",
-      "25 team seats · 10,000 AI agent runs",
+      "Up to 2,000 shipments / month",
+      "20 team seats · 5,000 AI agent runs",
       "WMS Bins & Wave Picking, Backhaul Matcher & Cutoff Clocks",
       "Anti-Double-Brokering KYC, FMCSA & Live Carrier Aggregators",
     ],
@@ -52,14 +61,15 @@ export const PLAN_CATALOG: Record<PlanTier, PlanDefinition> = {
     tier: "ENTERPRISE",
     name: "Enterprise",
     tagline: "For high-volume national & global supply chain networks",
-    priceUsdMonthly: 899,
-    priceNgnMonthly: 1_350_000,
-    monthlyShipmentLimit: 50_000,
-    seatLimit: 250,
-    aiRunLimit: 100_000,
+    priceUsdMonthly: 1_499,
+    priceNgnMonthly: 1_800_000,
+    onboardingNote: "Starting at $1,499/mo · $2,500+ ERP/EDI onboarding",
+    monthlyShipmentLimit: 15_000,
+    seatLimit: 100,
+    aiRunLimit: 25_000,
     highlights: [
-      "Up to 50,000 shipments / month (custom SLA available)",
-      "250 seats · 100,000 AI agent runs",
+      "Up to 15,000 shipments / month (custom overage & SLA)",
+      "100 seats · 25,000 AI agent runs (BYO-LLM option above)",
       "ASC X12 EDI (204/214/210/856/940/945) & ELD Telematics",
       "Dedicated 24/7 worker priority & custom ERP connectors",
     ],

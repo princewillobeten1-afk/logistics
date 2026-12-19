@@ -129,9 +129,10 @@ export function BillingWorkspace({
                 <div style={{ fontWeight: 700, fontSize: 18 }}>{p.name}</div>
                 <div style={{ fontSize: 12, opacity: 0.75, marginTop: 2 }}>{p.tagline}</div>
                 <div style={{ fontSize: 28, fontWeight: 800, marginTop: 12 }}>
-                  {currencyMode === "USD" ? `$${p.priceUsdMonthly}` : `₦${p.priceNgnMonthly.toLocaleString()}`}
+                  {currencyMode === "USD" ? `$${p.priceUsdMonthly.toLocaleString()}` : `₦${p.priceNgnMonthly.toLocaleString()}`}
                   <span style={{ fontSize: 13, fontWeight: 400, opacity: 0.7 }}> / mo</span>
                 </div>
+                <div style={{ fontSize: 11, opacity: 0.7, marginTop: 2 }}>{p.onboardingNote}</div>
                 <ul style={{ listStyle: "none", padding: 0, margin: "14px 0 0", display: "grid", gap: 6, fontSize: 13 }}>
                   {p.highlights.map((h) => (
                     <li key={h} style={{ display: "flex", alignItems: "center", gap: 6 }}>
