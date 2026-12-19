@@ -1,5 +1,20 @@
 import type { Metadata, Viewport } from "next";
+import { Geist, Geist_Mono } from "next/font/google";
 import { headers } from "next/headers";
+
+const geistSans = Geist({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-geist-sans",
+  display: "swap",
+});
+
+const geistMono = Geist_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-geist-mono",
+  display: "swap",
+});
 import "./globals.css";
 import { NavShell } from "@/app/nav";
 import { AccountBar } from "@/app/account-bar";
@@ -62,7 +77,7 @@ export default async function RootLayout({
   children: React.ReactNode;
 }) {
   const pathname = (await headers()).get("x-pathname") ?? "";
-  const fontVars = "font-sans";
+  const fontVars = `${geistSans.variable} ${geistMono.variable} font-sans`;
 
   const renderPublicShell = () => (
     <html lang="en" className={fontVars} suppressHydrationWarning>

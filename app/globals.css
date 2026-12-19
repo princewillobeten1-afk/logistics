@@ -47,12 +47,28 @@
   --ct-arc-ink: #0f172a;
   --ct-vehicle-ink: #0f172a;
 
-  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
-  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-display: "Manrope", "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: var(--font-geist-mono), "Geist Mono", ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --font-sans: var(--font-geist-sans), "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: var(--font-geist-sans), "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: var(--font-mono);
   --sans: var(--font-sans);
   --display: var(--font-display);
+
+  /* Geist Type Scale */
+  --text-base: 16px;
+  --leading-base: 24px;
+  --text-h1: 36px;
+  --leading-h1: 42px;
+  --text-h2: 28px;
+  --leading-h2: 34px;
+  --text-h3: 20px;
+  --leading-h3: 28px;
+  --text-sm: 14px;
+  --leading-sm: 20px;
+  --text-caption: 12px;
+  --leading-caption: 16px;
+  --tracking-body: 0px;
+  --tracking-heading: -0.5px;
 
   --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
   --shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 6px 16px -8px rgba(15, 23, 42, 0.08);
@@ -213,12 +229,24 @@ body {
   background: var(--ground);
   color: var(--ink);
   font-family: var(--sans);
-  font-size: 0.875rem;
-  line-height: 1.5;
+  font-size: var(--text-base);
+  line-height: var(--leading-base);
+  font-weight: 400;
+  letter-spacing: var(--tracking-body);
   text-align: start;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
+
+h1, h2, h3 {
+  font-family: var(--display);
+  letter-spacing: var(--tracking-heading);
+}
+h1 { font-size: var(--text-h1); line-height: var(--leading-h1); font-weight: 700; }
+h2 { font-size: var(--text-h2); line-height: var(--leading-h2); font-weight: 600; }
+h3 { font-size: var(--text-h3); line-height: var(--leading-h3); font-weight: 600; }
+small, .text-small { font-size: var(--text-sm); line-height: var(--leading-sm); }
+.text-caption { font-size: var(--text-caption); line-height: var(--leading-caption); }
 
 .brand-mark-logo {
   width: 2.35rem;
