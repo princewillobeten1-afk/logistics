@@ -74,7 +74,14 @@ export default async function VoiceAgentPage({
         active: boolean;
       }>(
         user.orgId,
-        `SELECT id, code, name, city, country, active FROM warehouses LIMIT 30`,
+        `SELECT w.id, w.code, w.name,
+                COALESCE(l.city, '') AS city,
+                COALESCE(l.country, '') AS country,
+                w.active
+           FROM warehouses w
+           LEFT JOIN locations l ON l.id = w.location_id
+          ORDER BY w.code
+          LIMIT 30`,
         [],
       ),
       isAdmin ? getWorkspaceSecurityProfile(user.orgId).catch(() => null) : Promise.resolve(null),

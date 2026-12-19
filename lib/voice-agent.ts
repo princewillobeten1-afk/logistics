@@ -1560,9 +1560,13 @@ export async function buildCallEntityContext(
       handles_reefer: boolean;
     }>(
       orgId,
-      `SELECT code, name, city, country, dispatch_lead_hours, handles_hazmat, handles_reefer
-         FROM warehouses
-        WHERE upper(code) = upper($1)
+      `SELECT w.code, w.name,
+              COALESCE(l.city, '') AS city,
+              COALESCE(l.country, '') AS country,
+              w.dispatch_lead_hours, w.handles_hazmat, w.handles_reefer
+         FROM warehouses w
+         LEFT JOIN locations l ON l.id = w.location_id
+        WHERE upper(w.code) = upper($1)
         LIMIT 1`,
       [call.warehouseCode],
     );
@@ -1915,7 +1919,14 @@ export async function scanOperationsAndTriggerCalls(
         active: boolean;
       }>(
         verifiedOrgId,
-        `SELECT code, name, city, country, active FROM warehouses LIMIT 25`,
+        `SELECT w.code, w.name,
+                COALESCE(l.city, '') AS city,
+                COALESCE(l.country, '') AS country,
+                w.active
+           FROM warehouses w
+           LEFT JOIN locations l ON l.id = w.location_id
+          ORDER BY w.code
+          LIMIT 25`,
         [],
       ),
       queryAs<{
