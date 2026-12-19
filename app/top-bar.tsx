@@ -13,6 +13,7 @@ const ROUTE_META: Record<string, { group: string; label: string }> = {
   "/": { group: "Operations", label: "Overview" },
   "/intelligence": { group: "Operations", label: "Business Intelligence" },
   "/tactics": { group: "Operations", label: "Logistics tactics" },
+  "/sectors": { group: "Operations", label: "Sector Ops" },
   "/map": { group: "Operations", label: "Shipments map" },
   "/orders": { group: "Operations", label: "Orders" },
   "/shipments": { group: "Operations", label: "Shipments" },
