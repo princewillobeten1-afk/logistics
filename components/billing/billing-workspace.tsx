@@ -104,9 +104,9 @@ export function BillingWorkspace({
               <span style={{ fontSize: 24, fontWeight: 700, letterSpacing: "-0.03em" }}>{sub.plan_tier}</span>
               <span className="ui-badge" data-tone={statusTone}>{sub.status}</span>
             </div>
-            <div style={{ fontSize: 13, color: "var(--ink-muted)", marginTop: 4 }}>
+            <div style={{ fontSize: 13, color: "var(--ink-muted)", marginTop: 4 }} suppressHydrationWarning>
               {sub.status === "TRIALING"
-                ? `14-day free trial · ${trialDaysLeft} day(s) remaining`
+                ? `14-day free trial · ${Math.min(14, trialDaysLeft)} day(s) remaining`
                 : sub.current_period_end
                   ? `Provider: ${sub.provider} · Renews ${new Date(sub.current_period_end).toLocaleDateString()}`
                   : `Provider: ${sub.provider}`}

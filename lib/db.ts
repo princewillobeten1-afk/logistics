@@ -4629,7 +4629,7 @@ if (hasDatabaseUrl) {
         max: (() => {
           const parsed = Number.parseInt(process.env.PG_POOL_MAX ?? "", 10);
           if (Number.isFinite(parsed) && parsed > 0) return Math.min(100, parsed);
-          if (/pooler\.supabase\.com/i.test(connStr)) return 6;
+          if (/pooler\.supabase\.com/i.test(connStr)) return 4;
           return process.env.VERCEL ? 10 : 25;
         })(),
         idleTimeoutMillis: 30_000,

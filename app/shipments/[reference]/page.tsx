@@ -327,7 +327,7 @@ export default async function ShipmentDetail({
           </dl>
         </Panel>
 
-        <Panel title="Plan" hint={plan ? `${plan.legs} leg(s)` : undefined}>
+        <Panel title="Plan" hint={plan ? `${plan.legs ?? legs.length} leg(s)` : undefined}>
           {!plan ? (
             <Empty
               message="Not planned yet"
