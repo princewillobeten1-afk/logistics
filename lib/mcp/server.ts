@@ -1,7 +1,10 @@
 import { getWorkspaceConfiguration } from "@/lib/business-config/store";
 import { SECTOR_CATALOG } from "@/lib/business-config/types";
 import { queryAs } from "@/lib/db";
+import { listColdStorageLots, listTemperatureReadings } from "@/lib/sectors/cold-chain";
 import { listDrayageContainers } from "@/lib/sectors/drayage";
+import { listFleetMaintenanceLogs } from "@/lib/sectors/fleet-compliance";
+import { listCrossDockManifests } from "@/lib/sectors/forwarding-consolidation";
 import { listInboundAsns } from "@/lib/sectors/inbound-rma";
 import { listDeliveryRoutes } from "@/lib/sectors/last-mile-routes";
 import { listLoadTenders } from "@/lib/sectors/tendering";
@@ -87,6 +90,38 @@ export const LOGISOPS_MCP_TOOLS: McpToolSpec[] = [
     name: "list_delivery_routes",
     description: "List regional last-mile multi-stop driver routes and completion progress.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "list_cold_storage_lots",
+    description: "List temperature-controlled cold-chain lots ordered by FEFO expiration with accrued pallet-day charges.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "list_temperature_readings",
+    description: "List recent IoT temperature and humidity sensor readings including any thermal excursions.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: { type: "number", description: "Max readings to return (default 25)." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "list_cross_dock_manifests",
+    description: "List LTL hub-and-spoke cross-dock terminal manifests and consolidated PRO numbers.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "list_fleet_maintenance_logs",
+    description: "List FTL/Tank/Flatbed Daily DVIR, PM Service A/B/C/D, DOT inspection, and Tank Wash logs.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        unitLabel: { type: "string", description: "Optional tractor/trailer unit filter." },
+      },
+      additionalProperties: false,
+    },
   },
 ];
 
@@ -186,6 +221,28 @@ async function executeMcpTool(
     case "list_delivery_routes": {
       const routes = await listDeliveryRoutes(verifiedOrgId);
       return { count: routes.length, routes };
+    }
+
+    case "list_cold_storage_lots": {
+      const lots = await listColdStorageLots(verifiedOrgId);
+      return { count: lots.length, lots };
+    }
+
+    case "list_temperature_readings": {
+      const limit = Math.min(100, Math.max(1, Number(args.limit ?? 25) || 25));
+      const readings = await listTemperatureReadings(verifiedOrgId, limit);
+      return { count: readings.length, readings };
+    }
+
+    case "list_cross_dock_manifests": {
+      const manifests = await listCrossDockManifests(verifiedOrgId);
+      return { count: manifests.length, manifests };
+    }
+
+    case "list_fleet_maintenance_logs": {
+      const unitLabel = typeof args.unitLabel === "string" ? args.unitLabel : undefined;
+      const logs = await listFleetMaintenanceLogs(verifiedOrgId, unitLabel);
+      return { count: logs.length, logs };
     }
 
     default:

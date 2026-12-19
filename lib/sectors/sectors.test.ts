@@ -3,7 +3,19 @@ import assert from "node:assert/strict";
 import { classifyBusinessProfile } from "@/lib/business-config/classifier";
 import { LOGISTICS_SECTORS, SECTOR_CATALOG } from "@/lib/business-config/types";
 import { handleMcpJsonRpc, LOGISOPS_MCP_TOOLS } from "@/lib/mcp/server";
+import {
+  computePalletDayCharge,
+  evaluateTemperatureExcursion,
+  orderLotsByFefo,
+  validateTemperatureZonePutaway,
+} from "./cold-chain";
 import { evaluateLfdStatus } from "./drayage";
+import { evaluateHosDispatchGuardrail } from "./fleet-compliance";
+import {
+  evaluateSection321Eligibility,
+  generateMasterHouseNumbers,
+  generateProNumber,
+} from "./forwarding-consolidation";
 import { evaluateAsnReceiving } from "./inbound-rma";
 import { sequenceLastMileStops } from "./last-mile-routes";
 import { buildRateConfirmationNumber, buildTenderSequence } from "./tendering";
@@ -144,7 +156,7 @@ test("last-mile multi-stop sequencer prioritizes promised delivery windows then 
   );
 });
 
-test("LogisOps MCP server responds to initialize and tools/list with all 8 logistics tools", async () => {
+test("LogisOps MCP server responds to initialize and tools/list with all 12 logistics tools", async () => {
   const initRes = await handleMcpJsonRpc("00000000-0000-0000-0000-000000000001", {
     jsonrpc: "2.0",
     id: 1,
@@ -159,5 +171,76 @@ test("LogisOps MCP server responds to initialize and tools/list with all 8 logis
   });
   const tools = (listRes.result as { tools: unknown[] }).tools;
   assert.equal(tools.length, LOGISOPS_MCP_TOOLS.length);
-  assert.equal(tools.length, 8);
+  assert.equal(tools.length, 12);
+});
+
+test("cold-chain engine enforces zone putaway lock, thermal excursion alerts, FEFO, and pallet-day billing", () => {
+  assert.equal(validateTemperatureZonePutaway("FROZEN", "FROZEN").allowed, true);
+  assert.equal(validateTemperatureZonePutaway("FROZEN", "CHILLED").allowed, false);
+
+  const okRead = evaluateTemperatureExcursion("FROZEN", -18.5);
+  assert.equal(okRead.excursion, false);
+  const badRead = evaluateTemperatureExcursion("FROZEN", -8.0);
+  assert.equal(badRead.excursion, true);
+  assert.equal(badRead.severity, "CRITICAL");
+
+  const billing = computePalletDayCharge(
+    { pallet_count: 10, pallet_day_rate_minor: 400, admitted_at: "2026-12-10T00:00:00Z" },
+    new Date("2026-12-19T00:00:00Z"),
+  );
+  assert.equal(billing.daysHeld, 9);
+  assert.equal(billing.palletDays, 90);
+  assert.equal(billing.totalChargeMinor, 36000);
+
+  const fefo = orderLotsByFefo([
+    { id: "late", expires_at: "2027-03-01T00:00:00Z", admitted_at: "2026-12-01T00:00:00Z" },
+    { id: "soon", expires_at: "2027-01-10T00:00:00Z", admitted_at: "2026-12-15T00:00:00Z" },
+  ]);
+  assert.equal(fefo[0].id, "soon");
+});
+
+test("FTL/Tank/Flatbed HOS guardrail enforces 11h/14h limits, DVIR OOS lock, hazmat, and tank wash", () => {
+  const blocked = evaluateHosDispatchGuardrail({
+    driveRemainingHours: 4,
+    windowRemainingHours: 5,
+    estimatedTransitHours: 6,
+    hasOutOfServiceDvir: true,
+    requiresHazmat: true,
+    hazmatCertified: false,
+    requiresTankWash: true,
+    tankWashCertifiedAt: null,
+  });
+  assert.equal(blocked.eligible, false);
+  assert.equal(blocked.blockingReasons.length, 5);
+
+  const cleared = evaluateHosDispatchGuardrail({
+    driveRemainingHours: 9,
+    windowRemainingHours: 11,
+    estimatedTransitHours: 6,
+    hasOutOfServiceDvir: false,
+    requiresHazmat: true,
+    hazmatCertified: true,
+    requiresTankWash: true,
+    tankWashCertifiedAt: new Date("2026-12-19T10:00:00Z").toISOString(),
+    now: new Date("2026-12-19T12:00:00Z"),
+  });
+  assert.equal(cleared.eligible, true);
+  assert.equal(cleared.blockingReasons.length, 0);
+});
+
+test("forwarding & LTL helpers generate PRO/MBL/HBL/AWB and screen Section 321 de minimis", () => {
+  assert.match(generateProNumber("ODFL"), /^ODFL-\d{9}$/);
+  const sea = generateMasterHouseNumbers("SEA", "MATS");
+  assert.match(sea.masterNumber, /^MBL-MATS-/);
+  assert.match(sea.houseNumber, /^HBL-MATS-/);
+  const air = generateMasterHouseNumbers("AIR", "ATLA");
+  assert.match(air.masterNumber, /^MAWB-ATLA-/);
+  assert.match(air.houseNumber, /^HAWB-ATLA-/);
+
+  assert.equal(evaluateSection321Eligibility({ declaredValueMinor: 65000, currency: "USD" }).eligible, true);
+  assert.equal(evaluateSection321Eligibility({ declaredValueMinor: 95000, currency: "USD" }).eligible, false);
+  assert.equal(
+    evaluateSection321Eligibility({ declaredValueMinor: 50000, currency: "USD", isRestrictedCommodity: true }).eligible,
+    false,
+  );
 });
