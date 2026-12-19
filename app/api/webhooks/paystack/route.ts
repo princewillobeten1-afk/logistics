@@ -53,5 +53,12 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  if (payload.event === "subscription.disable" && payload.data?.reference) {
+    await systemIdentityQuery(
+      `UPDATE public.workspace_subscriptions SET status = 'CANCELLED' WHERE provider = 'PAYSTACK' AND provider_subscription_id = $1`,
+      [payload.data.reference],
+    );
+  }
+
   return NextResponse.json({ ok: true });
 }

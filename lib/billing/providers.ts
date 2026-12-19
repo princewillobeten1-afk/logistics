@@ -138,3 +138,60 @@ export async function createStripeCheckout(input: {
   }
   return { checkoutUrl: data.url, sessionId: data.id, mode: "LIVE" };
 }
+
+export async function cancelProviderSubscription(input: {
+  provider: "PAYSTACK" | "STRIPE" | "MANUAL";
+  providerSubscriptionId?: string | null;
+}): Promise<{ providerCancelled: boolean; mode: "LIVE" | "SANDBOX"; note: string }> {
+  const subId = input.providerSubscriptionId?.trim();
+  if (input.provider === "STRIPE") {
+    const key = process.env.STRIPE_SECRET_KEY?.trim();
+    if (!key || !subId || !subId.startsWith("sub_")) {
+      return {
+        providerCancelled: false,
+        mode: "SANDBOX",
+        note: "Cancelled locally in LogisOps (no live Stripe recurring sub_ ID attached).",
+      };
+    }
+    const res = await fetch(`https://api.stripe.com/v1/subscriptions/${encodeURIComponent(subId)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok && res.status !== 404) {
+      const data = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+      throw new Error(data.error?.message || `Stripe cancellation failed (${res.status})`);
+    }
+    return { providerCancelled: true, mode: "LIVE", note: "Stripe recurring subscription cancelled." };
+  }
+
+  if (input.provider === "PAYSTACK") {
+    const key = process.env.PAYSTACK_SECRET_KEY?.trim();
+    if (!key || !subId || !subId.startsWith("SUB_")) {
+      return {
+        providerCancelled: false,
+        mode: "SANDBOX",
+        note: "Cancelled locally in LogisOps (no recurring Paystack SUB_ code to disable).",
+      };
+    }
+    // Fetch email_token for subscription disable
+    const getRes = await fetch(`https://api.paystack.co/subscription/${encodeURIComponent(subId)}`, {
+      headers: { Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(12_000),
+    });
+    const getData = (await getRes.json().catch(() => ({}))) as { data?: { email_token?: string } };
+    const emailToken = getData.data?.email_token;
+    if (emailToken) {
+      await fetch("https://api.paystack.co/subscription/disable", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ code: subId, token: emailToken }),
+        signal: AbortSignal.timeout(12_000),
+      });
+      return { providerCancelled: true, mode: "LIVE", note: "Paystack recurring subscription disabled." };
+    }
+    return { providerCancelled: false, mode: "LIVE", note: "Cancelled locally in LogisOps." };
+  }
+
+  return { providerCancelled: false, mode: "SANDBOX", note: "Trial / manual plan cancelled." };
+}

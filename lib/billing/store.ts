@@ -1,4 +1,5 @@
 import { queryAs, systemIdentityQuery } from "@/lib/db";
+import { cancelProviderSubscription } from "./providers";
 import {
   evaluateSoftLimit,
   PLAN_CATALOG,
@@ -108,6 +109,53 @@ export async function getWorkspaceSubscriptionWithUsage(
       aiRuns: evaluateSoftLimit({ used: aiRunsThisMonth, limit: aiRunLimit, status, trialEndsAt }),
     },
   };
+}
+
+export async function cancelWorkspaceSubscription(
+  orgId: string,
+  input?: { reason?: string | null },
+): Promise<{ subscription: WorkspaceSubscriptionView; note: string }> {
+  const rows = await queryAs<{
+    provider: string;
+    provider_subscription_id: string | null;
+    status: string;
+  }>(
+    orgId,
+    `SELECT provider, provider_subscription_id, status FROM public.workspace_subscriptions WHERE org_id = $1 LIMIT 1`,
+    [orgId],
+  );
+  const current = rows[0];
+  if (current?.status === "CANCELLED") {
+    return {
+      subscription: await getWorkspaceSubscriptionWithUsage(orgId),
+      note: "Subscription is already cancelled.",
+    };
+  }
+
+  const provider = (String(current?.provider ?? "MANUAL").toUpperCase() as BillingProvider);
+  const provResult = await cancelProviderSubscription({
+    provider,
+    providerSubscriptionId: current?.provider_subscription_id ?? null,
+  });
+
+  await queryAs(
+    orgId,
+    `UPDATE public.workspace_subscriptions SET status = 'CANCELLED' WHERE org_id = $1`,
+    [orgId],
+  );
+
+  // Best-effort audit entry if audit_logs exists
+  if (input?.reason) {
+    await queryAs(
+      orgId,
+      `INSERT INTO public.audit_logs (org_id, action, entity_type, detail)
+       VALUES ($1, 'billing.subscription_cancelled', 'workspace_subscription', $2)`,
+      [orgId, input.reason.slice(0, 300)],
+    ).catch(() => {});
+  }
+
+  const subscription = await getWorkspaceSubscriptionWithUsage(orgId);
+  return { subscription, note: provResult.note };
 }
 
 export async function activateSubscriptionFromWebhook(input: {

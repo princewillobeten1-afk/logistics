@@ -19,6 +19,30 @@ export function BillingWorkspace({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [cancelReason, setCancelReason] = useState("Seasonal pause / no longer needed");
+
+  async function handleCancelSubscription() {
+    setBusy(true);
+    setNotice(null);
+    setError(null);
+    try {
+      const res = await fetch("/api/billing/cancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: cancelReason }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || "Cancellation failed.");
+      if (data.subscription) setSub(data.subscription);
+      setConfirmCancel(false);
+      setNotice(data.note || "Subscription cancelled. You can reactivate any plan above at any time.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Cancellation failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function startCheckout(planTier: PlanTier, provider: "STRIPE" | "PAYSTACK") {
     setBusy(true);
@@ -161,6 +185,53 @@ export function BillingWorkspace({
           );
         })}
       </div>
+
+      {canAdmin && sub.status !== "CANCELLED" && (
+        <div className="panel" style={{ padding: 18, borderColor: "rgba(239,68,68,0.35)", display: "grid", gap: 10 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+            <div>
+              <div style={{ fontWeight: 600, fontSize: 14, color: "#ef4444" }}>Cancel Subscription</div>
+              <div style={{ fontSize: 12, opacity: 0.75, marginTop: 2 }}>
+                Stops recurring billing immediately. Your historical shipments, invoices, and audit logs remain safely stored, and you can reactivate any plan at any time.
+              </div>
+            </div>
+            {!confirmCancel && (
+              <button
+                type="button"
+                className="btn"
+                style={{ borderColor: "#ef4444", color: "#ef4444" }}
+                onClick={() => setConfirmCancel(true)}
+              >
+                Cancel Subscription
+              </button>
+            )}
+          </div>
+
+          {confirmCancel && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", paddingTop: 8, borderTop: "1px solid var(--border, #334155)" }}>
+              <select className="input" value={cancelReason} onChange={(e) => setCancelReason(e.target.value)}>
+                <option value="Seasonal pause / no longer needed">Seasonal pause / no longer needed</option>
+                <option value="Too expensive for current volume">Too expensive for current volume</option>
+                <option value="Missing required integration or feature">Missing required integration or feature</option>
+                <option value="Switching to another provider">Switching to another provider</option>
+                <option value="Other">Other</option>
+              </select>
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                style={{ background: "#dc2626", color: "#fff", borderColor: "#dc2626" }}
+                onClick={handleCancelSubscription}
+              >
+                {busy ? "Cancelling..." : "Confirm Cancellation"}
+              </button>
+              <button type="button" className="btn" disabled={busy} onClick={() => setConfirmCancel(false)}>
+                Keep Plan
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

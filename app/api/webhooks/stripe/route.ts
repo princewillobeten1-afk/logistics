@@ -56,5 +56,12 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  if (event.type === "customer.subscription.deleted" && event.data?.object?.id) {
+    await systemIdentityQuery(
+      `UPDATE public.workspace_subscriptions SET status = 'CANCELLED' WHERE provider = 'STRIPE' AND provider_subscription_id = $1`,
+      [event.data.object.id],
+    );
+  }
+
   return NextResponse.json({ ok: true });
 }
