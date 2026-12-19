@@ -5,7 +5,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { isSettingsRoute } from "@/components/settings/settings-subnav";
+import {
+  isCustomerRoute,
+  isRecordsRoute,
+  isSettingsRoute,
+} from "@/components/settings/settings-subnav";
 import {
   Activity,
   AlertTriangle,
@@ -122,24 +126,6 @@ const SECTIONS: { group: string; defaultOpen: boolean; items: { href: string; la
       { href: "/fleet", label: "Fleet" },
       { href: "/warehouses", label: "Warehouses" },
       { href: "/catalog", label: "Product Catalog" },
-    ],
-  },
-  {
-    group: "Customer",
-    defaultOpen: false,
-    items: [
-      { href: "/customers", label: "Customers" },
-      { href: "/support", label: "Customer Support Hub" },
-      { href: "/track", label: "Customer Portal Preview" },
-    ],
-  },
-  {
-    group: "Records",
-    defaultOpen: false,
-    items: [
-      { href: "/communications", label: "Communications" },
-      { href: "/documents", label: "Documents" },
-      { href: "/analytics", label: "Analytics" },
     ],
   },
 ];
@@ -275,15 +261,37 @@ function NavLinks({
           </div>
         );
       })}
-      {!disabledSet.has("/settings") ? (
-        <div
-          className="nav-group-items"
-          style={{
-            marginTop: 8,
-            paddingTop: 10,
-            borderTop: "1px solid var(--rule)",
-          }}
-        >
+      <div
+        className="nav-group-items"
+        style={{
+          marginTop: 8,
+          paddingTop: 10,
+          borderTop: "1px solid var(--rule)",
+        }}
+      >
+        {!disabledSet.has("/customers") ? (
+          <Link
+            href="/customers"
+            data-active={isCustomerRoute(pathname)}
+            aria-current={isCustomerRoute(pathname) ? "page" : undefined}
+            onClick={onNavigate}
+          >
+            {ICONS["/customers"]}
+            <span>Customers</span>
+          </Link>
+        ) : null}
+        {!disabledSet.has("/documents") ? (
+          <Link
+            href="/communications"
+            data-active={isRecordsRoute(pathname)}
+            aria-current={isRecordsRoute(pathname) ? "page" : undefined}
+            onClick={onNavigate}
+          >
+            {ICONS["/documents"]}
+            <span>Records</span>
+          </Link>
+        ) : null}
+        {!disabledSet.has("/settings") ? (
           <Link
             href="/settings"
             data-active={isSettingsRoute(pathname)}
@@ -293,8 +301,8 @@ function NavLinks({
             {ICONS["/settings"]}
             <span>Settings</span>
           </Link>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
     </nav>
   );
 }

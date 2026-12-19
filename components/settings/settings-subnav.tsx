@@ -4,12 +4,18 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Activity,
+  BarChart3,
   BookOpen,
+  Compass,
   CreditCard,
+  FileText,
   Layers,
+  Mail,
+  MessageSquare,
   Plug,
   Settings,
   User,
+  Users,
 } from "lucide-react";
 
 export const SETTINGS_TABS = [
@@ -22,21 +28,51 @@ export const SETTINGS_TABS = [
   { href: "/queue", label: "Work Queue", icon: Layers },
 ] as const;
 
+export const CUSTOMER_TABS = [
+  { href: "/customers", label: "Customers", icon: Users },
+  { href: "/support", label: "Support Hub", icon: MessageSquare },
+  { href: "/track", label: "Portal Preview", icon: Compass },
+] as const;
+
+export const RECORDS_TABS = [
+  { href: "/communications", label: "Communications", icon: Mail },
+  { href: "/documents", label: "Documents", icon: FileText },
+  { href: "/analytics", label: "Analytics", icon: BarChart3 },
+] as const;
+
 export const SETTINGS_PATHS = new Set<string>(SETTINGS_TABS.map((t) => t.href));
 
+function matchesTabs(pathname: string, tabs: readonly { href: string }[]): boolean {
+  return tabs.some((t) => pathname === t.href || pathname.startsWith(`${t.href}/`));
+}
+
 export function isSettingsRoute(pathname: string): boolean {
-  return SETTINGS_TABS.some(
-    (t) => pathname === t.href || pathname.startsWith(`${t.href}/`),
-  );
+  return matchesTabs(pathname, SETTINGS_TABS);
+}
+
+export function isCustomerRoute(pathname: string): boolean {
+  return matchesTabs(pathname, CUSTOMER_TABS);
+}
+
+export function isRecordsRoute(pathname: string): boolean {
+  return matchesTabs(pathname, RECORDS_TABS);
 }
 
 export function SettingsSubnav() {
   const pathname = usePathname();
-  if (!isSettingsRoute(pathname)) return null;
+  const group = isSettingsRoute(pathname)
+    ? { label: "Settings sections", tabs: SETTINGS_TABS }
+    : isCustomerRoute(pathname)
+      ? { label: "Customer sections", tabs: CUSTOMER_TABS }
+      : isRecordsRoute(pathname)
+        ? { label: "Records sections", tabs: RECORDS_TABS }
+        : null;
+
+  if (!group) return null;
 
   return (
     <nav
-      aria-label="Settings sections"
+      aria-label={group.label}
       style={{
         marginBottom: 20,
         paddingBottom: 14,
@@ -44,7 +80,7 @@ export function SettingsSubnav() {
       }}
     >
       <div className="ui-tab-strip" style={{ display: "inline-flex", maxWidth: "100%", overflowX: "auto" }}>
-        {SETTINGS_TABS.map(({ href, label, icon: Icon }) => {
+        {group.tabs.map(({ href, label, icon: Icon }) => {
           const active = pathname === href || pathname.startsWith(`${href}/`);
           return (
             <Link
