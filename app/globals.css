@@ -24669,3 +24669,127 @@ textarea.input:focus {
 .content-shell {
   padding-bottom: 4.5rem !important;
 }
+
+
+/* ==========================================================================
+   Enterprise Visual System — Flexport / ShipBob Dark-Rail + Light-Canvas
+   ========================================================================== */
+:root[data-theme="light"] {
+  --bg: #f8fafc;
+  --surface: #ffffff;
+  --surface-alt: #f1f5f9;
+  --rule: #e2e8f0;
+  --rule-strong: #cbd5e1;
+  --ink: #0f172a;
+  --ink-muted: #475569;
+}
+
+/* Crisp dark navy sidebar even in light mode (Flexport / ShipBob pattern) */
+:root[data-theme="light"] .rail,
+:root[data-theme="light"] .mobile-drawer {
+  background: #0b1120 !important;
+  border-right: 1px solid #1e293b !important;
+  color: #e2e8f0 !important;
+}
+
+:root[data-theme="light"] .rail .brand-text span,
+:root[data-theme="light"] .rail .nav-group-btn,
+:root[data-theme="light"] .rail .nav-group-items a,
+:root[data-theme="light"] .mobile-drawer .nav-group-items a {
+  color: #94a3b8 !important;
+}
+
+:root[data-theme="light"] .rail .brand-text strong {
+  color: #f8fafc !important;
+}
+
+:root[data-theme="light"] .rail .nav-group-items a:hover,
+:root[data-theme="light"] .mobile-drawer .nav-group-items a:hover {
+  background: rgba(255, 255, 255, 0.06) !important;
+  color: #f8fafc !important;
+}
+
+:root[data-theme="light"] .rail .nav-group-items a[data-active="true"],
+:root[data-theme="light"] .mobile-drawer .nav-group-items a[data-active="true"] {
+  background: rgba(16, 185, 129, 0.14) !important;
+  color: #34d399 !important;
+  border-color: rgba(16, 185, 129, 0.28) !important;
+}
+
+/* Lifted dark-mode card elevation for high readability when Dark Mode is chosen */
+:root[data-theme="dark"] {
+  --bg: #070b12;
+  --surface: #111827;
+  --surface-alt: #182234;
+  --rule: rgba(148, 163, 184, 0.16);
+  --rule-strong: rgba(148, 163, 184, 0.28);
+}
+
+/* Crisp white text on primary CTAs for high contrast */
+.btn-primary,
+.ct-btn-dark {
+  color: #ffffff !important;
+}
+
+/* Tabular numerals across every KPI, table metric, and currency figure */
+.ui-kpi-value,
+.ct-kpi-value,
+.ct-kpi-card strong,
+table td,
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Compact KPI strip on Overview so Live Transit & Shipment Tracking sit above the fold */
+.ct-kpi-strip {
+  gap: 0.75rem !important;
+}
+
+.ct-kpi-card {
+  padding: 0.875rem 1rem !important;
+}
+
+.ct-attention-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #dc2626;
+  background: rgba(220, 38, 38, 0.1);
+}
+
+.ct-clear-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #059669;
+  background: rgba(5, 150, 105, 0.1);
+}
+
+/* Top-bar AI Copilot button (Samsara Assistant / ShipBob Bobby style) */
+.copilot-top-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  height: 32px;
+  padding: 0 0.75rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--rule));
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  color: var(--accent);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.copilot-top-btn:hover {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface));
+  border-color: var(--accent);
+}

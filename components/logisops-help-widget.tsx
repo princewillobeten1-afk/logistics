@@ -170,6 +170,12 @@ export function LogisOpsHelpWidget({
   }, [turns, sending, open, view]);
 
   useEffect(() => {
+    const onOpen = () => setOpen(true);
+    window.addEventListener("logisops:open-copilot", onOpen);
+    return () => window.removeEventListener("logisops:open-copilot", onOpen);
+  }, []);
+
+  useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
@@ -388,7 +394,7 @@ export function LogisOpsHelpWidget({
 
   return (
     <>
-      {!open ? (
+      {!open && !user ? (
         <button
           type="button"
           className="help-launcher"
@@ -434,8 +440,8 @@ export function LogisOpsHelpWidget({
                   />
                 </span>
                 <div>
-                  <strong>LogisOps Help</strong>
-                  <span>Platform support assistant</span>
+                  <strong>LogisOps AI Copilot</strong>
+                  <span>Operations &amp; support assistant</span>
                 </div>
               </div>
               <div className="help-drawer-head-actions">

@@ -206,7 +206,7 @@ function NavLinks({
     return { ...section, items };
   });
   const sectionsToRender = isPlatformAdmin
-    ? [PLATFORM_BUILDER_SECTION, ...baseSections]
+    ? [...baseSections, PLATFORM_BUILDER_SECTION]
     : baseSections;
 
   const [expanded, setExpanded] = useState<Record<string, boolean>>(() => {

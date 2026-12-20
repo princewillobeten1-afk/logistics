@@ -169,6 +169,16 @@ export function ControlTowerDashboard({
   const [selectedRef, setSelectedRef] = useState<string>(defaultRef);
   const [previewModeOverride, setPreviewModeOverride] = useState<TransportMode | null>(null);
 
+  const delayedCount = useMemo(
+    () =>
+      shipments.filter((s) => s.state === "EXCEPTION" || s.state === "NEEDS_INFO").length,
+    [shipments],
+  );
+  const pendingApprovalsCount = useMemo(
+    () => shipments.filter((s) => s.state === "AWAITING_APPROVAL").length,
+    [shipments],
+  );
+
   const firstName = useMemo(() => {
     const clean = operatorName.trim();
     if (!clean) return "Operator";
@@ -297,9 +307,18 @@ export function ControlTowerDashboard({
       <div className="ct-hero-row">
         <div className="ct-greeting">
           <h1>Operations Overview</h1>
-          <p>
-            Control Tower &middot; Signed in as{" "}
-            <span className="ct-greeting-name">{firstName}</span>
+          <p className="ct-action-summary">
+            Hello, <span className="ct-greeting-name">{firstName}</span>
+            {" · "}
+            {delayedCount > 0 || pendingApprovalsCount > 0 ? (
+              <span className="ct-attention-pill">
+                {delayedCount > 0 ? `${delayedCount} delayed / exception` : ""}
+                {delayedCount > 0 && pendingApprovalsCount > 0 ? " · " : ""}
+                {pendingApprovalsCount > 0 ? `${pendingApprovalsCount} approval${pendingApprovalsCount === 1 ? "" : "s"} waiting` : ""}
+              </span>
+            ) : (
+              <span className="ct-clear-pill">All active shipments on schedule</span>
+            )}
           </p>
         </div>
 

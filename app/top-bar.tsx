@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { HelpCircle, Monitor, Moon, Search, Sun } from "lucide-react";
+import { HelpCircle, Moon, Search, Sparkles, Sun } from "lucide-react";
 import { CommandPalette } from "@/components/command-palette";
 import { LiveVoiceWidget } from "@/components/live-voice-widget";
 import { NotificationBell } from "@/components/notification-bell";
@@ -191,8 +191,19 @@ export function TopBar({ isPlatformAdmin = false }: { isPlatformAdmin?: boolean 
             aria-keyshortcuts="Meta+K Control+K /"
           >
             <Search size={14} strokeWidth={1.85} aria-hidden="true" />
-            <span className="cmd-trigger-text">Jump to module or shipment ref…</span>
+            <span className="cmd-trigger-text">Search or ask…</span>
             <kbd className="cmd-trigger-kbd">⌘K</kbd>
+          </button>
+
+          <button
+            type="button"
+            className="copilot-top-btn"
+            onClick={() => window.dispatchEvent(new CustomEvent("logisops:open-copilot"))}
+            aria-label="Open LogisOps AI Copilot"
+            title="Ask LogisOps AI Copilot"
+          >
+            <Sparkles size={14} strokeWidth={1.9} aria-hidden="true" />
+            <span>Ask AI</span>
           </button>
 
           <LiveVoiceWidget />
@@ -209,35 +220,19 @@ export function TopBar({ isPlatformAdmin = false }: { isPlatformAdmin?: boolean 
             <HelpCircle size={15} strokeWidth={1.85} aria-hidden="true" />
           </button>
 
-          <div className="theme-switch" role="group" aria-label="Color theme">
-            <button
-              type="button"
-              aria-pressed={scheme === "light dark"}
-              onClick={() => selectScheme("light dark")}
-              title="Match system theme"
-            >
-              <Monitor size={13} strokeWidth={1.75} aria-hidden="true" />
-              <span>Auto</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={scheme === "light"}
-              onClick={() => selectScheme("light")}
-              title="Light theme"
-            >
-              <Sun size={13} strokeWidth={1.75} aria-hidden="true" />
-              <span>Light</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={scheme === "dark"}
-              onClick={() => selectScheme("dark")}
-              title="Dark theme"
-            >
-              <Moon size={13} strokeWidth={1.75} aria-hidden="true" />
-              <span>Dark</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            className="tour-trigger"
+            onClick={() => selectScheme(scheme === "dark" ? "light" : "dark")}
+            aria-label={scheme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            title={scheme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+          >
+            {scheme === "dark" ? (
+              <Sun size={15} strokeWidth={1.85} aria-hidden="true" />
+            ) : (
+              <Moon size={15} strokeWidth={1.85} aria-hidden="true" />
+            )}
+          </button>
         </div>
       </header>
 
