@@ -407,42 +407,62 @@ export function SectorOpsWorkspace({
   }
 
   return (
-    <div style={{ display: "grid", gap: "1.25rem" }}>
-      <div className="page-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "0.75rem" }}>
-        <div>
+    <div className="sec-workspace">
+      <div className="sec-header">
+        <div className="sec-header-main">
           <h1>Sector Operations</h1>
-          <p className="lead">
-            Active sector: <strong>{primarySector.label}</strong> · Primary ID:{" "}
-            <code>{primarySector.primaryIdentifierLabel}</code>
-            {secondarySectors.length > 0 ? ` · Hybrid: ${secondarySectors.join(", ")}` : ""}
-          </p>
+          <div className="sec-meta-pills">
+            <span className="sec-meta-pill">
+              <span className="sec-meta-label">Sector</span>
+              <strong>{primarySector.label}</strong>
+            </span>
+            <span className="sec-meta-pill">
+              <span className="sec-meta-label">Primary ID</span>
+              <code>{primarySector.primaryIdentifierLabel}</code>
+            </span>
+            {secondarySectors.length > 0 ? (
+              <span className="sec-meta-pill">
+                <span className="sec-meta-label">Hybrid</span>
+                <strong>{secondarySectors.join(", ")}</strong>
+              </span>
+            ) : null}
+          </div>
         </div>
-        <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+        <div className="sec-header-actions">
           <Link href="/settings" className="btn btn-ghost btn-sm">
             Change Sector
           </Link>
           <a href="/api/mcp" target="_blank" rel="noreferrer" className="btn btn-ghost btn-sm">
-            MCP Endpoint (12 tools)
+            MCP Endpoint (15 tools)
           </a>
         </div>
       </div>
 
       {/* Segmented Pill Tab Bar */}
-      <nav className="settings-subnav" aria-label="Sector Operations modules">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            className={`settings-subnav-tab${tab === t.id ? " is-active" : ""}`}
-            onClick={() => {
-              setTab(t.id);
-              setNotice(null);
-            }}
-          >
-            {t.icon}
-            <span>{t.label}</span>
-          </button>
-        ))}
+      <nav className="sec-tab-nav" aria-label="Sector Operations modules">
+        <div className="ui-tab-strip" style={{ display: "inline-flex", maxWidth: "100%", overflowX: "auto" }}>
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className="ui-tab-btn"
+              data-active={tab === t.id}
+              onClick={() => {
+                setTab(t.id);
+                setNotice(null);
+              }}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {t.icon}
+              <span>{t.label}</span>
+            </button>
+          ))}
+        </div>
       </nav>
 
       {notice ? (
@@ -453,68 +473,85 @@ export function SectorOpsWorkspace({
 
       {/* TAB 1: Brokerage Waterfall Tendering */}
       {tab === "tendering" ? (
-        <div className="grid-2">
-          <form onSubmit={createTender} className="panel" style={{ display: "grid", gap: "0.75rem" }}>
-            <h2 style={{ margin: 0, fontSize: "1rem" }}>Launch Carrier Load Tender</h2>
-            <label className="field">
-              <span>Shipment Ref</span>
-              <input value={tenderRef} onChange={(e) => setTenderRef(e.target.value)} required />
-            </label>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
-              <label className="field">
-                <span>Mode</span>
-                <select value={tenderMode} onChange={(e) => setTenderMode(e.target.value as "WATERFALL" | "BROADCAST")}>
-                  <option value="WATERFALL">Waterfall Cascade</option>
-                  <option value="BROADCAST">Broadcast</option>
-                </select>
-              </label>
-              <label className="field">
-                <span>Offer Rate (USD)</span>
-                <input type="number" value={tenderRate} onChange={(e) => setTenderRate(e.target.value)} />
-              </label>
+        <div className="sec-grid-2">
+          <form onSubmit={createTender} className="sec-card">
+            <div className="sec-card-head">
+              <h2>Launch Carrier Load Tender</h2>
+              <p>Cascade offers sequentially across ranked carriers or broadcast simultaneously.</p>
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
-              <label className="field">
-                <span>Primary Carrier</span>
-                <input value={carrier1} onChange={(e) => setCarrier1(e.target.value)} />
+            <div className="sec-form-body">
+              <label className="sec-field">
+                <span>Shipment Reference</span>
+                <input value={tenderRef} onChange={(e) => setTenderRef(e.target.value)} required />
               </label>
-              <label className="field">
-                <span>Backup Carrier</span>
-                <input value={carrier2} onChange={(e) => setCarrier2(e.target.value)} />
-              </label>
+              <div className="sec-row-2">
+                <label className="sec-field">
+                  <span>Tender Mode</span>
+                  <select value={tenderMode} onChange={(e) => setTenderMode(e.target.value as "WATERFALL" | "BROADCAST")}>
+                    <option value="WATERFALL">Waterfall Cascade</option>
+                    <option value="BROADCAST">Broadcast</option>
+                  </select>
+                </label>
+                <label className="sec-field">
+                  <span>Offer Rate (USD)</span>
+                  <input type="number" value={tenderRate} onChange={(e) => setTenderRate(e.target.value)} />
+                </label>
+              </div>
+              <div className="sec-row-2">
+                <label className="sec-field">
+                  <span>Primary Carrier</span>
+                  <input value={carrier1} onChange={(e) => setCarrier1(e.target.value)} />
+                </label>
+                <label className="sec-field">
+                  <span>Backup Carrier</span>
+                  <input value={carrier2} onChange={(e) => setCarrier2(e.target.value)} />
+                </label>
+              </div>
+              <button type="submit" disabled={!canOperate || busy} className="btn btn-primary sec-submit">
+                Launch Tender Cascade
+              </button>
             </div>
-            <button type="submit" disabled={!canOperate || busy} className="btn btn-primary">
-              Launch Tender Cascade
-            </button>
           </form>
 
-          <div className="panel" style={{ display: "grid", gap: "0.75rem" }}>
-            <h2 style={{ margin: 0, fontSize: "1rem" }}>Active Tenders ({tenders.length})</h2>
+          <div className="sec-card">
+            <div className="sec-card-head">
+              <div className="sec-card-title-row">
+                <h2>Active Tenders</h2>
+                <span className="badge info">{tenders.length}</span>
+              </div>
+              <p>Accept to generate a Rate Confirmation or decline to auto-cascade to backup.</p>
+            </div>
             {tenders.length === 0 ? (
-              <p className="muted">No tenders yet. Launch a waterfall or broadcast tender to test auto-cascade and Rate Confirmation generation.</p>
+              <div className="sec-empty">
+                <ArrowRightLeft size={20} strokeWidth={1.6} aria-hidden="true" />
+                <strong>No active tenders yet</strong>
+                <p>Launch a waterfall or broadcast tender to test auto-cascade and Rate Confirmation generation.</p>
+              </div>
             ) : (
-              tenders.slice(0, 8).map((t) => (
-                <div key={t.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0.625rem 0.75rem", border: "1px solid var(--rule)", borderRadius: "var(--radius-sm)", gap: "0.5rem" }}>
-                  <div>
-                    <strong>{t.shipment_ref}</strong> · #{t.rank_order} {t.carrier_name}
-                    <div style={{ fontSize: "0.75rem", color: "var(--ink-muted)" }}>
-                      {t.tender_mode} · ${(t.offered_amount_minor / 100).toFixed(2)} {t.currency}
-                      {t.rate_con_number ? ` · ${t.rate_con_number}` : ""}
+              <div className="sec-list">
+                {tenders.slice(0, 8).map((t) => (
+                  <div key={t.id} className="sec-item">
+                    <div className="sec-item-main">
+                      <strong>{t.shipment_ref} · #{t.rank_order} {t.carrier_name}</strong>
+                      <span>
+                        {t.tender_mode} · ${(t.offered_amount_minor / 100).toFixed(2)} {t.currency}
+                        {t.rate_con_number ? ` · ${t.rate_con_number}` : ""}
+                      </span>
+                    </div>
+                    <div className="sec-item-actions">
+                      <span className={`badge ${t.status === "ACCEPTED" ? "ok" : t.status === "DECLINED" ? "bad" : "info"}`}>
+                        {t.status}
+                      </span>
+                      {t.status === "OFFERED" && canOperate ? (
+                        <>
+                          <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => respondTender(t.id, "ACCEPT")}>Accept</button>
+                          <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={() => respondTender(t.id, "DECLINE")}>Decline</button>
+                        </>
+                      ) : null}
                     </div>
                   </div>
-                  <div style={{ display: "flex", gap: "0.35rem", alignItems: "center" }}>
-                    <span className={`badge ${t.status === "ACCEPTED" ? "ok" : t.status === "DECLINED" ? "bad" : "info"}`}>
-                      {t.status}
-                    </span>
-                    {t.status === "OFFERED" && canOperate ? (
-                      <>
-                        <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => respondTender(t.id, "ACCEPT")}>Accept</button>
-                        <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={() => respondTender(t.id, "DECLINE")}>Decline</button>
-                      </>
-                    ) : null}
-                  </div>
-                </div>
-              ))
+                ))}
+              </div>
             )}
           </div>
         </div>
@@ -522,54 +559,69 @@ export function SectorOpsWorkspace({
 
       {/* TAB 2: Drayage & LFD */}
       {tab === "drayage" ? (
-        <div className="grid-2">
-          <form onSubmit={registerContainer} className="panel" style={{ display: "grid", gap: "0.75rem" }}>
-            <h2 style={{ margin: 0, fontSize: "1rem" }}>Register Port / Rail Container</h2>
-            <label className="field">
-              <span>ISO Container #</span>
-              <input value={contNum} onChange={(e) => setContNum(e.target.value)} required />
-            </label>
-            <label className="field">
-              <span>Port Terminal / Rail Ramp</span>
-              <input value={portTerm} onChange={(e) => setPortTerm(e.target.value)} required />
-            </label>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
-              <label className="field">
-                <span>Chassis Pool</span>
-                <select value={chassisPool} onChange={(e) => setChassisPool(e.target.value as "TRAC" | "DCLI" | "OWNED")}>
-                  <option value="TRAC">TRAC Intermodal</option>
-                  <option value="DCLI">DCLI Pool</option>
-                  <option value="OWNED">Owned Chassis</option>
-                </select>
-              </label>
-              <label className="field">
-                <span>Hours Until LFD</span>
-                <input type="number" value={lfdHours} onChange={(e) => setLfdHours(e.target.value)} />
-              </label>
+        <div className="sec-grid-2">
+          <form onSubmit={registerContainer} className="sec-card">
+            <div className="sec-card-head">
+              <h2>Register Port / Rail Container</h2>
+              <p>Track ISO containers, chassis pool assignments, and Last Free Day (LFD) clocks.</p>
             </div>
-            <button type="submit" disabled={!canOperate || busy} className="btn btn-primary">
-              Track Container &amp; LFD Clock
-            </button>
+            <div className="sec-form-body">
+              <label className="sec-field">
+                <span>ISO Container #</span>
+                <input value={contNum} onChange={(e) => setContNum(e.target.value)} required />
+              </label>
+              <label className="sec-field">
+                <span>Port Terminal / Rail Ramp</span>
+                <input value={portTerm} onChange={(e) => setPortTerm(e.target.value)} required />
+              </label>
+              <div className="sec-row-2">
+                <label className="sec-field">
+                  <span>Chassis Pool</span>
+                  <select value={chassisPool} onChange={(e) => setChassisPool(e.target.value as "TRAC" | "DCLI" | "OWNED")}>
+                    <option value="TRAC">TRAC Intermodal</option>
+                    <option value="DCLI">DCLI Pool</option>
+                    <option value="OWNED">Owned Chassis</option>
+                  </select>
+                </label>
+                <label className="sec-field">
+                  <span>Hours Until LFD</span>
+                  <input type="number" value={lfdHours} onChange={(e) => setLfdHours(e.target.value)} />
+                </label>
+              </div>
+              <button type="submit" disabled={!canOperate || busy} className="btn btn-primary sec-submit">
+                Track Container &amp; LFD Clock
+              </button>
+            </div>
           </form>
 
-          <div className="panel" style={{ display: "grid", gap: "0.75rem" }}>
-            <h2 style={{ margin: 0, fontSize: "1rem" }}>Active Containers ({containers.length})</h2>
+          <div className="sec-card">
+            <div className="sec-card-head">
+              <div className="sec-card-title-row">
+                <h2>Active Containers</h2>
+                <span className="badge info">{containers.length}</span>
+              </div>
+              <p>Live LFD countdowns and demurrage exposure alerts across marine &amp; rail ramps.</p>
+            </div>
             {containers.length === 0 ? (
-              <p className="muted">No containers tracked yet. Register one to monitor Last Free Day countdowns and demurrage exposure.</p>
+              <div className="sec-empty">
+                <Anchor size={20} strokeWidth={1.6} aria-hidden="true" />
+                <strong>No containers tracked yet</strong>
+                <p>Register a container to monitor Last Free Day countdowns and prevent demurrage fees.</p>
+              </div>
             ) : (
-              containers.slice(0, 8).map((c) => (
-                <div key={c.id} style={{ padding: "0.625rem 0.75rem", border: "1px solid var(--rule)", borderRadius: "var(--radius-sm)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
-                  <div>
-                    <strong>{c.container_number}</strong> ({c.container_size}) · {c.chassis_pool}
-                    <div style={{ fontSize: "0.75rem", color: "var(--ink-muted)" }}>
-                      {c.port_terminal} · {c.lfdAlert.recommendedAction}
+              <div className="sec-list">
+                {containers.slice(0, 8).map((c) => (
+                  <div key={c.id} className="sec-item">
+                    <div className="sec-item-main">
+                      <strong>{c.container_number} ({c.container_size}) · {c.chassis_pool}</strong>
+                      <span>{c.port_terminal} · {c.lfdAlert.recommendedAction}</span>
                     </div>
+                    <span className={`badge ${c.lfdAlert.severity === "DEMURRAGE_ACCRUING" ? "bad" : c.lfdAlert.severity === "WARNING_24H" ? "warn" : "ok"}`}>
+                      {c.lfdAlert.severity === "OK" ? c.status : `${c.lfdAlert.hoursUntilLfd}h LFD`}
+                    </span>
                   </div>
-                  <span className={`badge ${c.lfdAlert.severity === "DEMURRAGE_ACCRUING" ? "bad" : c.lfdAlert.severity === "WARNING_24H" ? "warn" : "ok"}`}>
-                    {c.lfdAlert.severity === "OK" ? c.status : `${c.lfdAlert.hoursUntilLfd}h LFD`}
-                  </span>
-                </div>
-              ))
+                ))}
+              </div>
             )}
           </div>
         </div>
@@ -577,46 +629,61 @@ export function SectorOpsWorkspace({
 
       {/* TAB 3: Inbound ASN & OS&D */}
       {tab === "asn" ? (
-        <div className="grid-2">
-          <form onSubmit={createAsn} className="panel" style={{ display: "grid", gap: "0.75rem" }}>
-            <h2 style={{ margin: 0, fontSize: "1rem" }}>Schedule Inbound ASN / WRO (EDI 943)</h2>
-            <label className="field">
-              <span>Supplier / Merchant</span>
-              <input value={asnSupplier} onChange={(e) => setAsnSupplier(e.target.value)} required />
-            </label>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
-              <label className="field">
-                <span>SKU</span>
-                <input value={asnSku} onChange={(e) => setAsnSku(e.target.value)} required />
-              </label>
-              <label className="field">
-                <span>Expected Units</span>
-                <input type="number" value={asnQty} onChange={(e) => setAsnQty(e.target.value)} required />
-              </label>
+        <div className="sec-grid-2">
+          <form onSubmit={createAsn} className="sec-card">
+            <div className="sec-card-head">
+              <h2>Schedule Inbound ASN / WRO</h2>
+              <p>Pre-advise incoming supplier inventory (EDI 943) with OS&amp;D quarantine rules.</p>
             </div>
-            <button type="submit" disabled={!canOperate || busy} className="btn btn-primary">
-              Create Inbound ASN
-            </button>
+            <div className="sec-form-body">
+              <label className="sec-field">
+                <span>Supplier / Merchant</span>
+                <input value={asnSupplier} onChange={(e) => setAsnSupplier(e.target.value)} required />
+              </label>
+              <div className="sec-row-2">
+                <label className="sec-field">
+                  <span>SKU</span>
+                  <input value={asnSku} onChange={(e) => setAsnSku(e.target.value)} required />
+                </label>
+                <label className="sec-field">
+                  <span>Expected Units</span>
+                  <input type="number" value={asnQty} onChange={(e) => setAsnQty(e.target.value)} required />
+                </label>
+              </div>
+              <button type="submit" disabled={!canOperate || busy} className="btn btn-primary sec-submit">
+                Create Inbound ASN
+              </button>
+            </div>
           </form>
 
-          <div className="panel" style={{ display: "grid", gap: "0.75rem" }}>
-            <h2 style={{ margin: 0, fontSize: "1rem" }}>Inbound ASNs ({asns.length})</h2>
+          <div className="sec-card">
+            <div className="sec-card-head">
+              <div className="sec-card-title-row">
+                <h2>Inbound ASNs</h2>
+                <span className="badge info">{asns.length}</span>
+              </div>
+              <p>Track expected supplier receipts and over/short/damaged (OS&amp;D) holds.</p>
+            </div>
             {asns.length === 0 ? (
-              <p className="muted">No inbound ASNs yet.</p>
+              <div className="sec-empty">
+                <PackageCheck size={20} strokeWidth={1.6} aria-hidden="true" />
+                <strong>No inbound ASNs scheduled</strong>
+                <p>Create an ASN / Warehouse Receiving Order to track inbound dock receipts.</p>
+              </div>
             ) : (
-              asns.slice(0, 8).map((a) => (
-                <div key={a.id} style={{ padding: "0.625rem 0.75rem", border: "1px solid var(--rule)", borderRadius: "var(--radius-sm)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <div>
-                    <strong>{a.asn_number}</strong> · {a.supplier_name}
-                    <div style={{ fontSize: "0.75rem", color: "var(--ink-muted)" }}>
-                      {a.osd_notes ?? `${Array.isArray(a.lines) ? a.lines.length : 0} SKU line(s)`}
+              <div className="sec-list">
+                {asns.slice(0, 8).map((a) => (
+                  <div key={a.id} className="sec-item">
+                    <div className="sec-item-main">
+                      <strong>{a.asn_number} · {a.supplier_name}</strong>
+                      <span>{a.osd_notes ?? `${Array.isArray(a.lines) ? a.lines.length : 0} SKU line(s)`}</span>
                     </div>
+                    <span className={`badge ${a.status === "OSD_QUARANTINE" ? "bad" : a.status === "RECEIVED" ? "ok" : "info"}`}>
+                      {a.status}
+                    </span>
                   </div>
-                  <span className={`badge ${a.status === "OSD_QUARANTINE" ? "bad" : a.status === "RECEIVED" ? "ok" : "info"}`}>
-                    {a.status}
-                  </span>
-                </div>
-              ))
+                ))}
+              </div>
             )}
           </div>
         </div>
@@ -624,186 +691,252 @@ export function SectorOpsWorkspace({
 
       {/* TAB 4: Last-Mile VRP & Address Validator */}
       {tab === "lastmile" ? (
-        <div className="grid-2">
-          <form onSubmit={verifyAddress} className="panel" style={{ display: "grid", gap: "0.75rem" }}>
-            <h2 style={{ margin: 0, fontSize: "1rem" }}>Pre-Dispatch Address Validator</h2>
-            <label className="field">
-              <span>Street Address</span>
-              <input value={addrLine} onChange={(e) => setAddrLine(e.target.value)} required />
-            </label>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 70px 100px", gap: "0.5rem" }}>
-              <label className="field">
-                <span>City</span>
-                <input value={addrCity} onChange={(e) => setAddrCity(e.target.value)} />
-              </label>
-              <label className="field">
-                <span>State</span>
-                <input value={addrState} onChange={(e) => setAddrState(e.target.value)} />
-              </label>
-              <label className="field">
-                <span>ZIP</span>
-                <input value={addrZip} onChange={(e) => setAddrZip(e.target.value)} />
-              </label>
+        <div className="sec-grid-2">
+          <form onSubmit={verifyAddress} className="sec-card">
+            <div className="sec-card-head">
+              <h2>Pre-Dispatch Address Validator</h2>
+              <p>Catch PO Boxes, missing apartment numbers, and invalid ZIPs before printing labels.</p>
             </div>
-            <button type="submit" disabled={busy} className="btn btn-primary">
-              Validate &amp; Normalize Address
-            </button>
-            {addrResult ? (
-              <div style={{ padding: "0.75rem", border: "1px solid var(--rule)", borderRadius: "var(--radius-sm)", fontSize: "0.8125rem" }}>
-                <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <strong>Score: {addrResult.deliverabilityScore}/100</strong>
-                  <span className={`badge ${addrResult.valid ? "ok" : "bad"}`}>{addrResult.valid ? "DELIVERABLE" : "FIX REQUIRED"}</span>
-                </div>
-                <div style={{ marginTop: "0.35rem", color: "var(--ink-muted)" }}>
-                  Normalized: {addrResult.normalized.address}, {addrResult.normalized.city}, {addrResult.normalized.state} {addrResult.normalized.postalCode}
-                </div>
-                {addrResult.issues.map((i) => (
-                  <div key={i} style={{ color: "var(--bad)", marginTop: "0.25rem" }}>• {i}</div>
-                ))}
+            <div className="sec-form-body">
+              <label className="sec-field">
+                <span>Street Address</span>
+                <input value={addrLine} onChange={(e) => setAddrLine(e.target.value)} required />
+              </label>
+              <div className="sec-row-3">
+                <label className="sec-field">
+                  <span>City</span>
+                  <input value={addrCity} onChange={(e) => setAddrCity(e.target.value)} />
+                </label>
+                <label className="sec-field">
+                  <span>State</span>
+                  <input value={addrState} onChange={(e) => setAddrState(e.target.value)} />
+                </label>
+                <label className="sec-field">
+                  <span>ZIP</span>
+                  <input value={addrZip} onChange={(e) => setAddrZip(e.target.value)} />
+                </label>
               </div>
-            ) : null}
+              <button type="submit" disabled={busy} className="btn btn-primary sec-submit">
+                Validate &amp; Normalize Address
+              </button>
+              {addrResult ? (
+                <div className="sec-result-box">
+                  <div className="sec-card-title-row">
+                    <strong>Deliverability Score: {addrResult.deliverabilityScore}/100</strong>
+                    <span className={`badge ${addrResult.valid ? "ok" : "bad"}`}>
+                      {addrResult.valid ? "DELIVERABLE" : "FIX REQUIRED"}
+                    </span>
+                  </div>
+                  <p>
+                    Normalized: {addrResult.normalized.address}, {addrResult.normalized.city},{" "}
+                    {addrResult.normalized.state} {addrResult.normalized.postalCode}
+                  </p>
+                  {addrResult.issues.map((i) => (
+                    <div key={i} className="sec-result-issue">• {i}</div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
           </form>
 
-          <div className="panel" style={{ display: "grid", gap: "0.75rem" }}>
-            <h2 style={{ margin: 0, fontSize: "1rem" }}>Multi-Stop VRP Routes ({routes.length})</h2>
-            <form onSubmit={buildSampleRoute} style={{ display: "flex", gap: "0.5rem" }}>
-              <input value={routeDriver} onChange={(e) => setRouteDriver(e.target.value)} placeholder="Driver name" style={{ flex: 1 }} />
+          <div className="sec-card">
+            <div className="sec-card-head">
+              <div className="sec-card-title-row">
+                <h2>Multi-Stop VRP Routes</h2>
+                <span className="badge info">{routes.length}</span>
+              </div>
+              <p>Sequence last-mile driver stops using Nearest-Neighbor + 2-Opt optimization.</p>
+            </div>
+            <form onSubmit={buildSampleRoute} className="sec-inline-form">
+              <input value={routeDriver} onChange={(e) => setRouteDriver(e.target.value)} placeholder="Driver name" />
               <button type="submit" disabled={!canOperate || busy} className="btn btn-primary btn-sm">
                 Build 3-Stop VRP Route
               </button>
             </form>
-            {routes.slice(0, 6).map((r) => (
-              <div key={r.id} style={{ padding: "0.625rem 0.75rem", border: "1px solid var(--rule)", borderRadius: "var(--radius-sm)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <div>
-                  <strong>{r.route_code}</strong> · {r.driver_name}
-                  <div style={{ fontSize: "0.75rem", color: "var(--ink-muted)" }}>
-                    {r.completed_stops}/{r.total_stops} stops · {r.planned_date}
-                  </div>
-                </div>
-                <span className={`badge ${r.status === "COMPLETED" ? "ok" : "info"}`}>{r.status}</span>
+            {routes.length === 0 ? (
+              <div className="sec-empty">
+                <MapPin size={20} strokeWidth={1.6} aria-hidden="true" />
+                <strong>No multi-stop routes yet</strong>
+                <p>Enter a driver name and build a sequenced last-mile delivery batch.</p>
               </div>
-            ))}
+            ) : (
+              <div className="sec-list">
+                {routes.slice(0, 6).map((r) => (
+                  <div key={r.id} className="sec-item">
+                    <div className="sec-item-main">
+                      <strong>{r.route_code} · {r.driver_name}</strong>
+                      <span>{r.completed_stops}/{r.total_stops} stops · {r.planned_date}</span>
+                    </div>
+                    <span className={`badge ${r.status === "COMPLETED" ? "ok" : "info"}`}>{r.status}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       ) : null}
 
       {/* TAB 5: Cold Chain & IoT */}
       {tab === "coldchain" ? (
-        <div className="grid-2">
-          <form onSubmit={createColdLot} className="panel" style={{ display: "grid", gap: "0.75rem" }}>
-            <h2 style={{ margin: 0, fontSize: "1rem" }}>Cold Chain FEFO Lot &amp; IoT Sensor</h2>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
-              <label className="field">
-                <span>SKU</span>
-                <input value={coldSku} onChange={(e) => setColdSku(e.target.value)} />
-              </label>
-              <label className="field">
-                <span>Lot #</span>
-                <input value={coldLotNum} onChange={(e) => setColdLotNum(e.target.value)} />
-              </label>
+        <div className="sec-grid-2">
+          <form onSubmit={createColdLot} className="sec-card">
+            <div className="sec-card-head">
+              <h2>Cold Chain FEFO Lot &amp; IoT Sensor</h2>
+              <p>Enforce temperature-zone putaway locks, FEFO expiration, and live excursion alerts.</p>
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
-              <label className="field">
-                <span>Temp Zone</span>
-                <select value={coldZone} onChange={(e) => setColdZone(e.target.value as "FROZEN" | "CHILLED" | "AMBIENT")}>
-                  <option value="FROZEN">FROZEN (-25°C to -15°C)</option>
-                  <option value="CHILLED">CHILLED (0°C to 5°C)</option>
-                  <option value="AMBIENT">AMBIENT (15°C to 25°C)</option>
-                </select>
-              </label>
-              <label className="field">
-                <span>Test Sensor (°C)</span>
-                <input type="number" step="0.1" value={sensorTemp} onChange={(e) => setSensorTemp(e.target.value)} />
-              </label>
-            </div>
-            <div style={{ display: "flex", gap: "0.5rem" }}>
-              <button type="submit" disabled={!canOperate || busy} className="btn btn-primary">Admit FEFO Lot</button>
-              <button type="button" disabled={!canOperate || busy} className="btn btn-ghost" onClick={logTempReading}>Log IoT Reading</button>
+            <div className="sec-form-body">
+              <div className="sec-row-2">
+                <label className="sec-field">
+                  <span>SKU</span>
+                  <input value={coldSku} onChange={(e) => setColdSku(e.target.value)} />
+                </label>
+                <label className="sec-field">
+                  <span>Lot #</span>
+                  <input value={coldLotNum} onChange={(e) => setColdLotNum(e.target.value)} />
+                </label>
+              </div>
+              <div className="sec-row-2">
+                <label className="sec-field">
+                  <span>Temp Zone</span>
+                  <select value={coldZone} onChange={(e) => setColdZone(e.target.value as "FROZEN" | "CHILLED" | "AMBIENT")}>
+                    <option value="FROZEN">FROZEN (-25°C to -15°C)</option>
+                    <option value="CHILLED">CHILLED (0°C to 5°C)</option>
+                    <option value="AMBIENT">AMBIENT (15°C to 25°C)</option>
+                  </select>
+                </label>
+                <label className="sec-field">
+                  <span>Test Sensor (°C)</span>
+                  <input type="number" step="0.1" value={sensorTemp} onChange={(e) => setSensorTemp(e.target.value)} />
+                </label>
+              </div>
+              <div className="sec-row-2">
+                <button type="submit" disabled={!canOperate || busy} className="btn btn-primary sec-submit">Admit FEFO Lot</button>
+                <button type="button" disabled={!canOperate || busy} className="btn btn-ghost sec-submit" onClick={logTempReading}>Log IoT Reading</button>
+              </div>
             </div>
           </form>
 
-          <div className="panel" style={{ display: "grid", gap: "0.75rem" }}>
-            <h2 style={{ margin: 0, fontSize: "1rem" }}>FEFO Lots ({coldLots.length}) &amp; Readings ({tempReadings.length})</h2>
-            {coldLots.slice(0, 5).map((l) => (
-              <div key={l.id} style={{ padding: "0.625rem 0.75rem", border: "1px solid var(--rule)", borderRadius: "var(--radius-sm)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <div>
-                  <strong>{l.lpn_code}</strong> · {l.sku} ({l.temp_zone})
-                  <div style={{ fontSize: "0.75rem", color: "var(--ink-muted)" }}>
-                    {l.accruedBilling.palletDays} pallet-days · ${(l.accruedBilling.totalChargeMinor / 100).toFixed(2)} accrued
+          <div className="sec-card">
+            <div className="sec-card-head">
+              <div className="sec-card-title-row">
+                <h2>FEFO Lots &amp; IoT Telemetry</h2>
+                <span className="badge info">{coldLots.length} lots · {tempReadings.length} reads</span>
+              </div>
+              <p>Sorted by earliest expiry with accrued pallet-day storage billing.</p>
+            </div>
+            {coldLots.length === 0 && tempReadings.length === 0 ? (
+              <div className="sec-empty">
+                <Snowflake size={20} strokeWidth={1.6} aria-hidden="true" />
+                <strong>No cold-chain lots or sensor reads yet</strong>
+                <p>Admit a temperature-controlled lot or log a test IoT sensor reading.</p>
+              </div>
+            ) : (
+              <div className="sec-list">
+                {coldLots.slice(0, 5).map((l) => (
+                  <div key={l.id} className="sec-item">
+                    <div className="sec-item-main">
+                      <strong>{l.lpn_code} · {l.sku} ({l.temp_zone})</strong>
+                      <span>{l.accruedBilling.palletDays} pallet-days · ${(l.accruedBilling.totalChargeMinor / 100).toFixed(2)} accrued</span>
+                    </div>
+                    <span className="badge info">{l.status}</span>
                   </div>
-                </div>
-                <span className="badge info">{l.status}</span>
+                ))}
+                {tempReadings.slice(0, 3).map((tr) => (
+                  <div key={tr.id} className="sec-item">
+                    <div className="sec-item-main">
+                      <strong>{tr.sensor_id} ({tr.temp_zone})</strong>
+                      <span>Measured {tr.temperature_c}°C</span>
+                    </div>
+                    <span className={`badge ${tr.excursion ? "bad" : "ok"}`}>
+                      {tr.excursion ? "EXCURSION" : "OK"}
+                    </span>
+                  </div>
+                ))}
               </div>
-            ))}
-            {tempReadings.slice(0, 3).map((tr) => (
-              <div key={tr.id} style={{ fontSize: "0.75rem", display: "flex", justifyContent: "space-between", color: tr.excursion ? "var(--bad)" : "var(--ink-muted)" }}>
-                <span>{tr.sensor_id} ({tr.temp_zone}): {tr.temperature_c}°C</span>
-                <strong>{tr.excursion ? "EXCURSION" : "OK"}</strong>
-              </div>
-            ))}
+            )}
           </div>
         </div>
       ) : null}
 
       {/* TAB 6: FTL HOS/DVIR & LTL Cross-Dock */}
       {tab === "compliance" ? (
-        <div className="grid-2">
-          <form onSubmit={runHosCheck} className="panel" style={{ display: "grid", gap: "0.75rem" }}>
-            <h2 style={{ margin: 0, fontSize: "1rem" }}>FMCSA HOS Dispatch Pre-Check</h2>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.5rem" }}>
-              <label className="field">
-                <span>11h Drive Left</span>
-                <input type="number" step="0.5" value={hosDrive} onChange={(e) => setHosDrive(e.target.value)} />
-              </label>
-              <label className="field">
-                <span>14h Window Left</span>
-                <input type="number" step="0.5" value={hosWindow} onChange={(e) => setHosWindow(e.target.value)} />
-              </label>
-              <label className="field">
-                <span>Leg Hours</span>
-                <input type="number" step="0.5" value={hosTransit} onChange={(e) => setHosTransit(e.target.value)} />
-              </label>
+        <div className="sec-grid-2">
+          <form onSubmit={runHosCheck} className="sec-card">
+            <div className="sec-card-head">
+              <h2>FMCSA HOS Dispatch Pre-Check</h2>
+              <p>Validate 11-hour driving &amp; 14-hour duty windows before assigning a driver.</p>
             </div>
-            <button type="submit" disabled={busy} className="btn btn-primary">
-              <ClipboardCheck size={14} /> Check Dispatch Eligibility
-            </button>
-            {hosResult ? (
-              <div style={{ padding: "0.75rem", border: "1px solid var(--rule)", borderRadius: "var(--radius-sm)", fontSize: "0.8125rem" }}>
-                <span className={`badge ${hosResult.eligible ? "ok" : "bad"}`}>
-                  {hosResult.eligible ? "ELIGIBLE FOR DISPATCH" : "DISPATCH BLOCKED"}
-                </span>
-                {hosResult.blockingReasons.map((r) => (
-                  <div key={r} style={{ color: "var(--bad)", marginTop: "0.3rem" }}>• {r}</div>
-                ))}
+            <div className="sec-form-body">
+              <div className="sec-row-3">
+                <label className="sec-field">
+                  <span>11h Drive Left</span>
+                  <input type="number" step="0.5" value={hosDrive} onChange={(e) => setHosDrive(e.target.value)} />
+                </label>
+                <label className="sec-field">
+                  <span>14h Window Left</span>
+                  <input type="number" step="0.5" value={hosWindow} onChange={(e) => setHosWindow(e.target.value)} />
+                </label>
+                <label className="sec-field">
+                  <span>Leg Hours</span>
+                  <input type="number" step="0.5" value={hosTransit} onChange={(e) => setHosTransit(e.target.value)} />
+                </label>
               </div>
-            ) : null}
+              <button type="submit" disabled={busy} className="btn btn-primary sec-submit">
+                <ClipboardCheck size={14} /> Check Dispatch Eligibility
+              </button>
+              {hosResult ? (
+                <div className="sec-result-box">
+                  <span className={`badge ${hosResult.eligible ? "ok" : "bad"}`}>
+                    {hosResult.eligible ? "ELIGIBLE FOR DISPATCH" : "DISPATCH BLOCKED"}
+                  </span>
+                  {hosResult.blockingReasons.map((r) => (
+                    <div key={r} className="sec-result-issue">• {r}</div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
           </form>
 
-          <form onSubmit={createManifest} className="panel" style={{ display: "grid", gap: "0.75rem" }}>
-            <h2 style={{ margin: 0, fontSize: "1rem" }}>LTL Cross-Dock Manifests ({manifests.length})</h2>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
-              <label className="field">
-                <span>Terminal Code</span>
-                <input value={xdockTerm} onChange={(e) => setXdockTerm(e.target.value)} />
-              </label>
-              <label className="field">
-                <span>Inbound Trailer</span>
-                <input value={xdockIn} onChange={(e) => setXdockIn(e.target.value)} />
-              </label>
-            </div>
-            <label className="field">
-              <span>PRO Numbers (comma-separated)</span>
-              <input value={xdockPros} onChange={(e) => setXdockPros(e.target.value)} />
-            </label>
-            <button type="submit" disabled={!canOperate || busy} className="btn btn-primary">
-              Create Cross-Dock Manifest
-            </button>
-            {manifests.slice(0, 4).map((m) => (
-              <div key={m.id} style={{ fontSize: "0.8125rem", display: "flex", justifyContent: "space-between", paddingTop: "0.25rem", borderTop: "1px solid var(--rule)" }}>
-                <span><strong>{m.manifest_number}</strong> ({m.terminal_code}) · {m.inbound_trailer}</span>
-                <span className="badge info"><CheckCircle2 size={11} /> {m.status}</span>
+          <form onSubmit={createManifest} className="sec-card">
+            <div className="sec-card-head">
+              <div className="sec-card-title-row">
+                <h2>LTL Cross-Dock Manifests</h2>
+                <span className="badge info">{manifests.length}</span>
               </div>
-            ))}
+              <p>Consolidate inbound PRO numbers across hub-and-spoke terminal dock doors.</p>
+            </div>
+            <div className="sec-form-body">
+              <div className="sec-row-2">
+                <label className="sec-field">
+                  <span>Terminal Code</span>
+                  <input value={xdockTerm} onChange={(e) => setXdockTerm(e.target.value)} />
+                </label>
+                <label className="sec-field">
+                  <span>Inbound Trailer</span>
+                  <input value={xdockIn} onChange={(e) => setXdockIn(e.target.value)} />
+                </label>
+              </div>
+              <label className="sec-field">
+                <span>PRO Numbers (comma-separated)</span>
+                <input value={xdockPros} onChange={(e) => setXdockPros(e.target.value)} />
+              </label>
+              <button type="submit" disabled={!canOperate || busy} className="btn btn-primary sec-submit">
+                Create Cross-Dock Manifest
+              </button>
+              {manifests.length > 0 ? (
+                <div className="sec-list">
+                  {manifests.slice(0, 4).map((m) => (
+                    <div key={m.id} className="sec-item">
+                      <div className="sec-item-main">
+                        <strong>{m.manifest_number} ({m.terminal_code})</strong>
+                        <span>Inbound {m.inbound_trailer}</span>
+                      </div>
+                      <span className="badge info"><CheckCircle2 size={11} /> {m.status}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
           </form>
         </div>
       ) : null}

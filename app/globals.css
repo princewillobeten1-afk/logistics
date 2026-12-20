@@ -24370,3 +24370,294 @@ textarea.input:focus {
 .panel:last-child {
   margin-bottom: 0 !important;
 }
+
+
+/* ==========================================================================
+   Sector Operations Workspace (/sectors) — Clean Card, Form & Tab Typography
+   ========================================================================== */
+.sec-workspace {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.sec-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.sec-header-main {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.sec-header-main h1 {
+  margin: 0;
+}
+
+.sec-meta-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.sec-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  font-size: 0.8125rem;
+  line-height: 1.3;
+  color: var(--ink);
+}
+
+.sec-meta-label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+}
+
+.sec-meta-pill code {
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.sec-header-actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.sec-tab-nav {
+  padding-bottom: 0.875rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.sec-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .sec-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.sec-card {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-md, 14px);
+  padding: 1.375rem 1.5rem;
+  display: grid;
+  gap: 1.125rem;
+  box-shadow: var(--shadow-sm, 0 1px 2px rgba(15, 23, 42, 0.04));
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.sec-card-head {
+  display: grid;
+  gap: 0.25rem;
+  padding-bottom: 0.875rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.sec-card-head h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+
+.sec-card-head p {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+
+.sec-card-title-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.sec-form-body {
+  display: grid;
+  gap: 0.9375rem;
+  min-width: 0;
+}
+
+.sec-row-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.875rem;
+}
+
+.sec-row-3 {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 0.7fr) minmax(0, 0.9fr);
+  gap: 0.75rem;
+}
+
+@media (max-width: 600px) {
+  .sec-row-2,
+  .sec-row-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.sec-field {
+  display: grid;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.sec-field > span {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  letter-spacing: 0.01em;
+}
+
+.sec-field input,
+.sec-field select,
+.sec-inline-form input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  height: 38px;
+  padding: 0 0.75rem;
+  font-size: 0.875rem;
+  color: var(--ink);
+  background: var(--surface-alt, var(--bg));
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  outline: none;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.sec-field input:focus,
+.sec-field select:focus,
+.sec-inline-form input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.sec-submit {
+  width: 100%;
+  justify-content: center;
+  height: 40px;
+  margin-top: 0.25rem;
+  font-weight: 600;
+}
+
+.sec-inline-form {
+  display: flex;
+  gap: 0.625rem;
+  align-items: center;
+}
+
+.sec-inline-form input {
+  flex: 1;
+}
+
+.sec-empty {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 0.375rem;
+  padding: 2rem 1.25rem;
+  border: 1px dashed var(--rule-strong, var(--rule));
+  border-radius: 10px;
+  background: var(--surface-alt, transparent);
+  color: var(--ink-muted);
+}
+
+.sec-empty strong {
+  font-size: 0.875rem;
+  color: var(--ink);
+}
+
+.sec-empty p {
+  margin: 0;
+  max-width: 34ch;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.sec-list {
+  display: grid;
+  gap: 0.625rem;
+}
+
+.sec-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--surface-alt, transparent);
+}
+
+.sec-item-main {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.sec-item-main strong {
+  font-size: 0.875rem;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.sec-item-main span {
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--ink-muted);
+}
+
+.sec-item-actions {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.sec-result-box {
+  display: grid;
+  gap: 0.375rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--surface-alt, transparent);
+  font-size: 0.8125rem;
+}
+
+.sec-result-box p {
+  margin: 0;
+  color: var(--ink-muted);
+  line-height: 1.45;
+}
+
+.sec-result-issue {
+  color: var(--bad);
+  font-size: 0.8125rem;
+}
