@@ -128,6 +128,7 @@ const SECTIONS: { group: string; defaultOpen: boolean; items: { href: string; la
       { href: "/planning", label: "Planning" },
       { href: "/exceptions", label: "Exceptions & Claims" },
       { href: "/finance", label: "Finance & FAP" },
+      { href: "/voice-agent", label: "Voice Agent" },
       { href: "/intelligence", label: "Analytics & BI" },
     ],
   },
