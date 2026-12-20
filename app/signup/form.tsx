@@ -2,6 +2,11 @@
 
 import { useState, type FormEvent } from "react";
 import { GoogleSignInButton } from "@/components/google-sign-in-button";
+import {
+  LOGISTICS_SECTORS,
+  SECTOR_CATALOG,
+  type LogisticsSector,
+} from "@/lib/business-config/types";
 import { markOnboardingPendingAfterAuth } from "@/lib/onboarding";
 
 const MIN_PASSWORD_LENGTH = 10;
@@ -9,6 +14,8 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function SignUpForm() {
   const [companyName, setCompanyName] = useState("");
+  const [primarySector, setPrimarySector] = useState<LogisticsSector>("FREIGHT_BROKERAGE_3PL");
+  const [secondarySectors, setSecondarySectors] = useState<LogisticsSector[]>([]);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -20,6 +27,20 @@ export function SignUpForm() {
 
   const mismatch = confirm.length > 0 && password !== confirm;
   const tooShort = password.length > 0 && password.length < MIN_PASSWORD_LENGTH;
+
+  function handlePrimarySectorChange(next: LogisticsSector) {
+    setPrimarySector(next);
+    setSecondarySectors((prev) => prev.filter((s) => s !== next));
+  }
+
+  function toggleSecondarySector(sector: LogisticsSector) {
+    if (sector === primarySector) return;
+    setSecondarySectors((prev) => {
+      if (prev.includes(sector)) return prev.filter((s) => s !== sector);
+      if (prev.length >= 2) return prev;
+      return [...prev, sector];
+    });
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -71,6 +92,8 @@ export function SignUpForm() {
         },
         body: JSON.stringify({
           companyName: trimmedCompany,
+          primarySector,
+          secondarySectors,
           name: trimmedName,
           email: trimmedEmail,
           password,
@@ -149,6 +172,66 @@ export function SignUpForm() {
             value={companyName}
             onChange={(e) => setCompanyName(e.target.value)}
           />
+        </div>
+
+        <div className="auth-field">
+          <label htmlFor="signup-sector">Primary logistics sector</label>
+          <select
+            id="signup-sector"
+            name="primarySector"
+            value={primarySector}
+            onChange={(e) => handlePrimarySectorChange(e.target.value as LogisticsSector)}
+            style={{
+              width: "100%",
+              height: "40px",
+              padding: "0 0.75rem",
+              borderRadius: "8px",
+              border: "1px solid var(--rule)",
+              background: "var(--surface)",
+              color: "var(--ink)",
+              fontSize: "0.875rem",
+            }}
+          >
+            {LOGISTICS_SECTORS.map((key) => {
+              const s = SECTOR_CATALOG[key];
+              return (
+                <option key={key} value={key}>
+                  {s.label}
+                </option>
+              );
+            })}
+          </select>
+          <span className="text-faint" style={{ fontSize: "0.75rem", marginTop: "0.25rem", display: "block" }}>
+            Your sidebar &amp; AI agents will tailor strictly to this sector. Optional: add up to 2 hybrid sectors below.
+          </span>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem", marginTop: "0.4rem" }}>
+            {LOGISTICS_SECTORS.filter((k) => k !== primarySector).map((k) => {
+              const active = secondarySectors.includes(k);
+              const disabled = !active && secondarySectors.length >= 2;
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => toggleSecondarySector(k)}
+                  style={{
+                    fontSize: "0.72rem",
+                    padding: "0.22rem 0.55rem",
+                    borderRadius: "999px",
+                    border: active ? "1px solid var(--accent)" : "1px solid var(--rule)",
+                    background: active ? "color-mix(in srgb, var(--accent) 14%, transparent)" : "var(--surface)",
+                    color: active ? "var(--accent)" : "var(--ink-muted)",
+                    cursor: disabled ? "not-allowed" : "pointer",
+                    opacity: disabled ? 0.5 : 1,
+                    fontWeight: active ? 600 : 500,
+                  }}
+                >
+                  {active ? "✓ " : "+ "}
+                  {SECTOR_CATALOG[k].shortLabel}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="auth-field">

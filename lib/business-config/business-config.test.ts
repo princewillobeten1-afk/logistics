@@ -337,3 +337,28 @@ test("persisted workspace configuration isolates tenants, adapts nav, and preser
   assert.ok(r3.retryAfterSec >= 1);
   assert.equal(rB.allowed, true, "Tenant B rate bucket must be isolated from Tenant A");
 });
+
+import { resolveTenantSectorModules } from "./types";
+
+test("resolveTenantSectorModules scopes sidebar items strictly to chosen primary + hybrid sectors", () => {
+  const coldChainOnly = resolveTenantSectorModules("COLD_CHAIN_WMS");
+  assert.deepEqual(
+    coldChainOnly.map((m) => m.tab),
+    ["coldchain"],
+  );
+  assert.equal(coldChainOnly[0].label, "Cold Chain & IoT");
+
+  const brokerageOnly = resolveTenantSectorModules("FREIGHT_BROKERAGE_3PL");
+  assert.deepEqual(
+    brokerageOnly.map((m) => m.tab),
+    ["tendering"],
+  );
+
+  const hybridBrokerDrayage = resolveTenantSectorModules("FREIGHT_BROKERAGE_3PL", [
+    "INTERMODAL_DRAYAGE",
+  ]);
+  assert.deepEqual(
+    hybridBrokerDrayage.map((m) => m.tab),
+    ["tendering", "drayage"],
+  );
+});

@@ -13,6 +13,7 @@ import {
 import {
   FEATURE_CATALOG,
   FEATURE_KEYS,
+  resolveTenantSectorModules,
   type ApprovedOperationalConfig,
   type BusinessOperationalProfile,
   type FeatureEntitlementMap,
@@ -20,6 +21,7 @@ import {
   type GrowthHistoryEntry,
   type GrowthReassessment,
   type ObservedWorkspaceMetrics,
+  type SectorNavItem,
   type WorkspaceConfigurationRecord,
 } from "./types";
 
@@ -421,6 +423,7 @@ export async function saveWorkspaceConfiguration(
 export async function getWorkspaceNavAdaptation(orgId: string): Promise<{
   disabledHrefs: string[];
   tierLabel: string | null;
+  sectorNavItems: SectorNavItem[];
 }> {
   try {
     const rows = await queryAs<RawConfigRow>(
@@ -433,7 +436,11 @@ export async function getWorkspaceNavAdaptation(orgId: string): Promise<{
       [],
     );
     if (!rows[0]) {
-      return { disabledHrefs: [], tierLabel: null };
+      return {
+        disabledHrefs: [],
+        tierLabel: null,
+        sectorNavItems: resolveTenantSectorModules("FTL_SPECIALIZED_FLEET", []),
+      };
     }
     const config = hydrateConfigRow(orgId, rows[0]);
     const disabled = new Set<string>();
@@ -446,11 +453,20 @@ export async function getWorkspaceNavAdaptation(orgId: string): Promise<{
         }
       }
     }
+    const sectorNavItems = resolveTenantSectorModules(
+      config.classification.primarySector,
+      config.classification.secondarySectors,
+    );
     return {
       disabledHrefs: Array.from(disabled),
       tierLabel: `${config.classification.tier} · ${config.classification.archetype.replace(/_/g, " ")}`,
+      sectorNavItems,
     };
   } catch {
-    return { disabledHrefs: [], tierLabel: null };
+    return {
+      disabledHrefs: [],
+      tierLabel: null,
+      sectorNavItems: resolveTenantSectorModules("FTL_SPECIALIZED_FLEET", []),
+    };
   }
 }

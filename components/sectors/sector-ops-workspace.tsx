@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Anchor,
   ArrowRightLeft,
@@ -12,6 +12,7 @@ import {
   Snowflake,
   Truck,
 } from "lucide-react";
+import type { SectorModuleTab, SectorNavItem } from "@/lib/business-config/types";
 import type { ColdStorageLotRecord, TemperatureReadingRecord } from "@/lib/sectors/cold-chain";
 import type { DrayageContainerRecord, LfdAlertAssessment } from "@/lib/sectors/drayage";
 import type { FleetMaintenanceLogRecord, HosDispatchCheckResult } from "@/lib/sectors/fleet-compliance";
@@ -21,10 +22,12 @@ import type { AddressValidationResult } from "@/lib/sectors/last-mile-intelligen
 import type { DeliveryRouteRecord } from "@/lib/sectors/last-mile-routes";
 import type { LoadTenderRecord } from "@/lib/sectors/tendering";
 
-type TabId = "tendering" | "drayage" | "asn" | "lastmile" | "coldchain" | "compliance";
+type TabId = SectorModuleTab;
 
 interface Props {
   canOperate: boolean;
+  allowedModules: SectorNavItem[];
+  initialTab: TabId;
   primarySector: {
     key: string;
     label: string;
@@ -59,13 +62,22 @@ const TABS: Array<{ id: TabId; label: string; icon: React.ReactNode }> = [
 
 export function SectorOpsWorkspace({
   canOperate,
+  allowedModules,
+  initialTab,
   primarySector,
   secondarySectors,
   initialData,
 }: Props) {
-  const [tab, setTab] = useState<TabId>("tendering");
+  const [tab, setTab] = useState<TabId>(initialTab);
   const [notice, setNotice] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
+
+  const visibleTabs = TABS.filter((t) => allowedModules.some((m) => m.tab === t.id));
+  const singleModule = allowedModules.length === 1 ? allowedModules[0] : null;
 
   const [tenders, setTenders] = useState(initialData.tenders);
   const [containers, setContainers] = useState(initialData.containers);
@@ -410,7 +422,7 @@ export function SectorOpsWorkspace({
     <div className="sec-workspace">
       <div className="sec-header">
         <div className="sec-header-main">
-          <h1>Sector Operations</h1>
+          <h1>{singleModule ? singleModule.label : "Sector Operations"}</h1>
           <div className="sec-meta-pills">
             <span className="sec-meta-pill">
               <span className="sec-meta-label">Sector</span>
@@ -430,7 +442,7 @@ export function SectorOpsWorkspace({
         </div>
         <div className="sec-header-actions">
           <Link href="/settings" className="btn btn-ghost btn-sm">
-            Change Sector
+            Manage Sectors
           </Link>
           <a href="/api/mcp" target="_blank" rel="noreferrer" className="btn btn-ghost btn-sm">
             MCP Endpoint (15 tools)
@@ -438,32 +450,37 @@ export function SectorOpsWorkspace({
         </div>
       </div>
 
-      {/* Segmented Pill Tab Bar */}
-      <nav className="sec-tab-nav" aria-label="Sector Operations modules">
-        <div className="ui-tab-strip" style={{ display: "inline-flex", maxWidth: "100%", overflowX: "auto" }}>
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              className="ui-tab-btn"
-              data-active={tab === t.id}
-              onClick={() => {
-                setTab(t.id);
-                setNotice(null);
-              }}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 6,
-                whiteSpace: "nowrap",
-              }}
-            >
-              {t.icon}
-              <span>{t.label}</span>
-            </button>
-          ))}
-        </div>
-      </nav>
+      {/* Show segmented pill tab bar ONLY when the workspace operates 2+ hybrid sector modules */}
+      {visibleTabs.length > 1 ? (
+        <nav className="sec-tab-nav" aria-label="Workspace sector modules">
+          <div className="ui-tab-strip" style={{ display: "inline-flex", maxWidth: "100%", overflowX: "auto" }}>
+            {visibleTabs.map((t) => {
+              const mod = allowedModules.find((m) => m.tab === t.id);
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  className="ui-tab-btn"
+                  data-active={tab === t.id}
+                  onClick={() => {
+                    setTab(t.id);
+                    setNotice(null);
+                  }}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {t.icon}
+                  <span>{mod?.label ?? t.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      ) : null}
 
       {notice ? (
         <div className={`alert ${notice.tone === "ok" ? "alert-ok" : "alert-err"}`}>

@@ -23,6 +23,74 @@ export const LOGISTICS_SECTORS = [
 
 export type LogisticsSector = (typeof LOGISTICS_SECTORS)[number];
 
+export type SectorModuleTab =
+  | "tendering"
+  | "drayage"
+  | "asn"
+  | "lastmile"
+  | "coldchain"
+  | "compliance";
+
+export interface SectorNavItem {
+  tab: SectorModuleTab;
+  href: string;
+  label: string;
+}
+
+export const SECTOR_MODULE_MAP: Record<LogisticsSector, SectorNavItem[]> = {
+  INTEGRATED_PARCEL_DEDICATED: [
+    { tab: "lastmile", href: "/sectors?tab=lastmile", label: "Last-Mile VRP & QA" },
+    { tab: "compliance", href: "/sectors?tab=compliance", label: "FTL HOS & LTL Dock" },
+  ],
+  FREIGHT_BROKERAGE_3PL: [
+    { tab: "tendering", href: "/sectors?tab=tendering", label: "Load Tendering" },
+  ],
+  LTL_CARRIER: [
+    { tab: "compliance", href: "/sectors?tab=compliance", label: "LTL Cross-Dock & HOS" },
+  ],
+  FTL_SPECIALIZED_FLEET: [
+    { tab: "compliance", href: "/sectors?tab=compliance", label: "FTL HOS & Compliance" },
+  ],
+  INTERMODAL_DRAYAGE: [
+    { tab: "drayage", href: "/sectors?tab=drayage", label: "Drayage & LFD" },
+  ],
+  COLD_CHAIN_WMS: [
+    { tab: "coldchain", href: "/sectors?tab=coldchain", label: "Cold Chain & IoT" },
+  ],
+  ECOMMERCE_FULFILLMENT_3PL: [
+    { tab: "asn", href: "/sectors?tab=asn", label: "Inbound ASN & OS&D" },
+  ],
+  REGIONAL_LAST_MILE: [
+    { tab: "lastmile", href: "/sectors?tab=lastmile", label: "Last-Mile VRP & QA" },
+  ],
+  GLOBAL_FORWARDER_MARITIME: [
+    { tab: "drayage", href: "/sectors?tab=drayage", label: "Drayage & LFD" },
+    { tab: "tendering", href: "/sectors?tab=tendering", label: "Load Tendering" },
+  ],
+};
+
+/**
+ * Returns the deduplicated list of sector-specific sidebar/module items
+ * strictly belonging to a workspace's chosen primary + secondary sectors.
+ */
+export function resolveTenantSectorModules(
+  primarySector: LogisticsSector,
+  secondarySectors: LogisticsSector[] = [],
+): SectorNavItem[] {
+  const seen = new Set<SectorModuleTab>();
+  const items: SectorNavItem[] = [];
+  for (const sector of [primarySector, ...secondarySectors]) {
+    const entries = SECTOR_MODULE_MAP[sector] ?? [];
+    for (const item of entries) {
+      if (!seen.has(item.tab)) {
+        seen.add(item.tab);
+        items.push(item);
+      }
+    }
+  }
+  return items;
+}
+
 export interface SectorDefinition {
   key: LogisticsSector;
   segmentNumber: number;

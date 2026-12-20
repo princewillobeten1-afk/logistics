@@ -155,6 +155,7 @@ export default async function RootLayout({
               orgName={user.orgName}
               tierLabel={navAdaptation.tierLabel}
               disabledHrefs={navAdaptation.disabledHrefs}
+              sectorNavItems={navAdaptation.sectorNavItems}
               isPlatformAdmin={isPlatformAdmin}
               account={
                 <AccountBar

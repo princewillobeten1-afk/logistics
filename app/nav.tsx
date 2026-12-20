@@ -10,9 +10,12 @@ import {
   isRecordsRoute,
   isSettingsRoute,
 } from "@/components/settings/settings-subnav";
+import type { SectorModuleTab, SectorNavItem } from "@/lib/business-config/types";
 import {
   Activity,
   AlertTriangle,
+  Anchor,
+  ArrowRightLeft,
   BarChart3,
   BookOpen,
   Boxes,
@@ -28,9 +31,11 @@ import {
   LayoutGrid,
   Mail,
   Map,
+  MapPin,
   Menu,
   MessageSquare,
   Package,
+  PackageCheck,
   PhoneCall,
   Plug,
   Receipt,
@@ -41,12 +46,22 @@ import {
   ShieldCheck,
   Ship,
   SlidersHorizontal,
+  Snowflake,
   Truck,
   User,
   Users,
   Warehouse,
   X,
 } from "lucide-react";
+
+const SECTOR_TAB_ICONS: Record<SectorModuleTab, ReactNode> = {
+  tendering: <ArrowRightLeft size={15} strokeWidth={1.75} aria-hidden="true" />,
+  drayage: <Anchor size={15} strokeWidth={1.75} aria-hidden="true" />,
+  asn: <PackageCheck size={15} strokeWidth={1.75} aria-hidden="true" />,
+  lastmile: <MapPin size={15} strokeWidth={1.75} aria-hidden="true" />,
+  coldchain: <Snowflake size={15} strokeWidth={1.75} aria-hidden="true" />,
+  compliance: <Truck size={15} strokeWidth={1.75} aria-hidden="true" />,
+};
 
 const ICONS: Record<string, ReactNode> = {
   "/": <LayoutGrid size={15} strokeWidth={1.75} aria-hidden="true" />,
@@ -107,7 +122,6 @@ const SECTIONS: { group: string; defaultOpen: boolean; items: { href: string; la
       { href: "/", label: "Overview" },
       { href: "/intelligence", label: "Business Intelligence" },
       { href: "/tactics", label: "Logistics tactics" },
-      { href: "/sectors", label: "Sector Ops" },
       { href: "/map", label: "Shipments map" },
       { href: "/orders", label: "Orders" },
       { href: "/shipments", label: "Shipments" },
@@ -155,6 +169,9 @@ function activeGroupFor(pathname: string): string | null {
   ) {
     return "Platform Builder";
   }
+  if (pathname.startsWith("/sectors")) {
+    return "Operations";
+  }
   for (const section of SECTIONS) {
     if (
       section.items.some((item) =>
@@ -170,17 +187,31 @@ function activeGroupFor(pathname: string): string | null {
 function NavLinks({
   pathname,
   disabledSet,
+  sectorNavItems,
   isPlatformAdmin,
   onNavigate,
 }: {
   pathname: string;
   disabledSet: Set<string>;
+  sectorNavItems: SectorNavItem[];
   isPlatformAdmin?: boolean;
   onNavigate?: () => void;
 }) {
+  const baseSections = SECTIONS.map((section) => {
+    if (section.group !== "Operations" || sectorNavItems.length === 0) return section;
+    const insertIdx = section.items.findIndex((i) => i.href === "/tactics");
+    const sectorLinks = sectorNavItems.map((s) => ({
+      href: s.href,
+      label: s.label,
+      sectorTab: s.tab,
+    }));
+    const items = [...section.items];
+    items.splice(insertIdx >= 0 ? insertIdx + 1 : 3, 0, ...sectorLinks);
+    return { ...section, items };
+  });
   const sectionsToRender = isPlatformAdmin
-    ? [PLATFORM_BUILDER_SECTION, ...SECTIONS]
-    : SECTIONS;
+    ? [PLATFORM_BUILDER_SECTION, ...baseSections]
+    : baseSections;
 
   const [expanded, setExpanded] = useState<Record<string, boolean>>(() => {
     const initial: Record<string, boolean> = {};
@@ -239,12 +270,15 @@ function NavLinks({
             {isOpen ? (
               <div id={groupId} className="nav-group-items">
                 {visibleItems.map((item) => {
+                  const sectorTab = (item as { sectorTab?: SectorModuleTab }).sectorTab;
                   const active =
                     item.href === "/"
                       ? pathname === "/"
-                      : item.href === "/settings"
-                        ? isSettingsRoute(pathname)
-                        : pathname.startsWith(item.href);
+                      : sectorTab
+                        ? pathname === "/sectors"
+                        : item.href === "/settings"
+                          ? isSettingsRoute(pathname)
+                          : pathname.startsWith(item.href);
                   return (
                     <Link
                       key={item.href}
@@ -253,7 +287,7 @@ function NavLinks({
                       aria-current={active ? "page" : undefined}
                       onClick={onNavigate}
                     >
-                      {ICONS[item.href]}
+                      {sectorTab ? SECTOR_TAB_ICONS[sectorTab] : ICONS[item.href]}
                       <span>{item.label}</span>
                     </Link>
                   );
@@ -313,12 +347,14 @@ export function NavShell({
   orgName,
   tierLabel,
   disabledHrefs = [],
+  sectorNavItems = [],
   isPlatformAdmin = false,
   account,
 }: {
   orgName?: string;
   tierLabel?: string | null;
   disabledHrefs?: string[];
+  sectorNavItems?: SectorNavItem[];
   isPlatformAdmin?: boolean;
   account: ReactNode;
 }) {
@@ -357,7 +393,12 @@ export function NavShell({
             </div>
           </div>
         </div>
-        <NavLinks pathname={pathname} disabledSet={disabledSet} isPlatformAdmin={isPlatformAdmin} />
+        <NavLinks
+          pathname={pathname}
+          disabledSet={disabledSet}
+          sectorNavItems={sectorNavItems}
+          isPlatformAdmin={isPlatformAdmin}
+        />
         {account}
       </aside>
 
@@ -423,6 +464,7 @@ export function NavShell({
               <NavLinks
                 pathname={pathname}
                 disabledSet={disabledSet}
+                sectorNavItems={sectorNavItems}
                 isPlatformAdmin={isPlatformAdmin}
                 onNavigate={() => setOpen(false)}
               />
