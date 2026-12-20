@@ -30,7 +30,7 @@ export default async function Exceptions({
     return (
       <>
         <div className="page-head">
-          <h1>Exception control centre</h1>
+          <h1>Exception Control Center</h1>
         </div>
         <Offline error={error instanceof Error ? error.message : String(error)} />
       </>
@@ -63,10 +63,10 @@ export default async function Exceptions({
   return (
     <>
       <div className="page-head">
-        <h1>Exception control centre</h1>
+        <h1>Exception Control Center</h1>
         <p>
-          Detection is deterministic — ETA drift, SLA breach, allocation
-          shortfall. A reasoning agent wakes only once something here fires.
+          Active shipment delays, SLA breaches, customs holds, and allocation
+          alerts requiring review or resolution.
         </p>
       </div>
 

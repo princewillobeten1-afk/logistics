@@ -184,25 +184,35 @@ export function SignUpForm() {
             style={{
               width: "100%",
               height: "40px",
-              padding: "0 0.75rem",
+              padding: "0 2rem 0 0.75rem",
               borderRadius: "8px",
               border: "1px solid var(--rule)",
               background: "var(--surface)",
               color: "var(--ink)",
-              fontSize: "0.875rem",
+              fontSize: "0.8125rem",
+              textOverflow: "ellipsis",
             }}
           >
             {LOGISTICS_SECTORS.map((key) => {
               const s = SECTOR_CATALOG[key];
               return (
                 <option key={key} value={key}>
-                  {s.label}
+                  {s.shortLabel} — {s.label}
                 </option>
               );
             })}
           </select>
-          <span className="text-faint" style={{ fontSize: "0.75rem", marginTop: "0.25rem", display: "block" }}>
-            Your sidebar &amp; AI agents will tailor strictly to this sector. Optional: add up to 2 hybrid sectors below.
+          <span
+            style={{
+              fontSize: "0.75rem",
+              fontWeight: 400,
+              color: "var(--ink-muted)",
+              marginTop: "0.25rem",
+              display: "block",
+              lineHeight: 1.4,
+            }}
+          >
+            Tailors your sidebar and workflows to your business. Optional: select up to 2 hybrid divisions below.
           </span>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem", marginTop: "0.4rem" }}>
             {LOGISTICS_SECTORS.filter((k) => k !== primarySector).map((k) => {

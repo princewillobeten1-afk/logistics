@@ -68,20 +68,7 @@ export default async function SignUpPage() {
 
         <div className="auth-card">
           <div className="auth-brand">
-            <div className="lp-auth-brand-row">
-              <div className="lp-auth-logo-lock">
-                <span className="lp-brand-mark lp-brand-mark-sm">
-                  <Image
-                    src="/assets/aistudio/CF109B98-EA50-453C-9C0A-55C737153CD4_355067db.png"
-                    alt="LogisOps logo"
-                    width={34}
-                    height={28}
-                    className="lp-brand-mark-img"
-                    referrerPolicy="no-referrer"
-                  />
-                </span>
-                <span>LogisOps</span>
-              </div>
+            <div className="lp-auth-brand-row" style={{ justifyContent: "flex-end" }}>
               <Link href="/" className="auth-link">
                 ← Back to overview
               </Link>

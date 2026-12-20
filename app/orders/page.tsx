@@ -221,8 +221,8 @@ export default async function Orders({
       >
         {intake.length === 0 ? (
           <Empty
-            message="Nothing awaiting validation"
-            hint="Requests land in DRAFT and leave it as soon as the worker picks them up."
+            message="No orders pending validation"
+            hint="New orders appear here briefly while route planning and carrier allocation complete."
           />
         ) : (
           <div className="scroller" tabIndex={0} role="region" aria-label="Shipments awaiting validation">

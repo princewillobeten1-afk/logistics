@@ -88,33 +88,33 @@ export function SectorOpsWorkspace({
   const [fleetLogs, setFleetLogs] = useState(initialData.fleetLogs);
   const [manifests, setManifests] = useState(initialData.crossDockManifests);
 
-  // Form states
-  const [tenderRef, setTenderRef] = useState("LG-50100");
+  // Form states (clean empty inputs with placeholders — no hardcoded demo values)
+  const [tenderRef, setTenderRef] = useState("");
   const [tenderMode, setTenderMode] = useState<"WATERFALL" | "BROADCAST">("WATERFALL");
-  const [carrier1, setCarrier1] = useState("CHROB");
-  const [carrier2, setCarrier2] = useState("RXO");
-  const [tenderRate, setTenderRate] = useState("1850");
+  const [carrier1, setCarrier1] = useState("");
+  const [carrier2, setCarrier2] = useState("");
+  const [tenderRate, setTenderRate] = useState("");
 
-  const [contNum, setContNum] = useState("MSCU4829104");
-  const [portTerm, setPortTerm] = useState("Port of Long Beach — Pier T");
+  const [contNum, setContNum] = useState("");
+  const [portTerm, setPortTerm] = useState("");
   const [chassisPool, setChassisPool] = useState<"TRAC" | "DCLI" | "OWNED">("TRAC");
-  const [lfdHours, setLfdHours] = useState("18");
+  const [lfdHours, setLfdHours] = useState("24");
 
-  const [asnSupplier, setAsnSupplier] = useState("Apex Manufacturing Co.");
-  const [asnSku, setAsnSku] = useState("SKU-401");
-  const [asnQty, setAsnQty] = useState("100");
+  const [asnSupplier, setAsnSupplier] = useState("");
+  const [asnSku, setAsnSku] = useState("");
+  const [asnQty, setAsnQty] = useState("");
 
-  const [addrLine, setAddrLine] = useState("742 Evergreen Terrace Avenue");
-  const [addrCity, setAddrCity] = useState("Austin");
-  const [addrState, setAddrState] = useState("TX");
-  const [addrZip, setAddrZip] = useState("78701");
+  const [addrLine, setAddrLine] = useState("");
+  const [addrCity, setAddrCity] = useState("");
+  const [addrState, setAddrState] = useState("");
+  const [addrZip, setAddrZip] = useState("");
   const [addrResult, setAddrResult] = useState<AddressValidationResult | null>(null);
 
-  const [routeDriver, setRouteDriver] = useState("Samuel Adeyemi");
-  const [coldSku, setColdSku] = useState("VAC-FROZEN-01");
-  const [coldLotNum, setColdLotNum] = useState("LOT-2026-A");
+  const [routeDriver, setRouteDriver] = useState("");
+  const [coldSku, setColdSku] = useState("");
+  const [coldLotNum, setColdLotNum] = useState("");
   const [coldZone, setColdZone] = useState<"FROZEN" | "CHILLED" | "AMBIENT">("FROZEN");
-  const [sensorTemp, setSensorTemp] = useState("-18.4");
+  const [sensorTemp, setSensorTemp] = useState("-18.0");
 
   const [hosDrive, setHosDrive] = useState("8");
   const [hosWindow, setHosWindow] = useState("10");
@@ -444,9 +444,6 @@ export function SectorOpsWorkspace({
           <Link href="/settings" className="btn btn-ghost btn-sm">
             Manage Sectors
           </Link>
-          <a href="/api/mcp" target="_blank" rel="noreferrer" className="btn btn-ghost btn-sm">
-            MCP Endpoint (15 tools)
-          </a>
         </div>
       </div>
 
@@ -542,7 +539,7 @@ export function SectorOpsWorkspace({
               <div className="sec-empty">
                 <ArrowRightLeft size={20} strokeWidth={1.6} aria-hidden="true" />
                 <strong>No active tenders yet</strong>
-                <p>Launch a waterfall or broadcast tender to test auto-cascade and Rate Confirmation generation.</p>
+                <p>Send a waterfall or broadcast tender to a carrier to track responses and issue Rate Confirmations.</p>
               </div>
             ) : (
               <div className="sec-list">

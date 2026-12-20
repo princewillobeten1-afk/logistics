@@ -271,66 +271,88 @@ export function FinanceWorkspace({
       {notice && <div className="ui-alert" data-tone="ok">{notice}</div>}
 
       {canEdit && (
-        <div className="panel" style={{ padding: 20 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14, fontWeight: 600, fontSize: 15 }}>
-            <FilePlus2 size={16} style={{ color: "var(--accent)" }} /> Create Invoice or Carrier Bill (FAP)
+        <div className="sec-card">
+          <div className="sec-card-head">
+            <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <FilePlus2 size={16} style={{ color: "var(--accent)" }} /> Create Invoice or Carrier Bill (FAP)
+            </h2>
+            <p>Generate an invoice directly from a shipment or record a manual AR invoice / carrier AP bill.</p>
           </div>
-          <form onSubmit={handleCreateManual} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
-            <select value={direction} onChange={(e) => setDirection(e.target.value as InvoiceDirection)} className="input">
-              <option value="RECEIVABLE">Customer Invoice (AR)</option>
-              <option value="PAYABLE">Carrier Bill (AP / FAP)</option>
-            </select>
-            <input
-              className="input"
-              placeholder="Currency (USD, NGN, EUR)"
-              value={currency}
-              maxLength={3}
-              onChange={(e) => setCurrency(e.target.value.toUpperCase())}
-            />
-            <input
-              className="input"
-              placeholder="Shipment ref (for auto-gen)"
-              value={shipmentRef}
-              onChange={(e) => setShipmentRef(e.target.value)}
-            />
-            <button type="button" className="btn" disabled={busy} onClick={handleGenerateFromShipment}>
-              Auto-Generate from Shipment
-            </button>
-            <input
-              className="input"
-              placeholder="Line description"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
-            <input
-              className="input"
-              type="number"
-              step="0.01"
-              placeholder="Billed amount"
-              value={amountMajor}
-              onChange={(e) => setAmountMajor(e.target.value)}
-            />
-            {direction === "PAYABLE" && (
-              <input
-                className="input"
-                type="number"
-                step="0.01"
-                placeholder="Expected quote (FAP)"
-                value={expectedMajor}
-                onChange={(e) => setExpectedMajor(e.target.value)}
-              />
-            )}
-            <input
-              className="input"
-              type="number"
-              step="0.01"
-              placeholder="Tax amount"
-              value={taxMajor}
-              onChange={(e) => setTaxMajor(e.target.value)}
-            />
-            <button type="submit" className="btn btn-primary" disabled={busy}>
-              Save {direction === "PAYABLE" ? "Carrier Bill" : "Invoice"}
-            </button>
+          <form onSubmit={handleCreateManual} className="sec-form-body">
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
+              <label className="sec-field">
+                <span>Document Type</span>
+                <select value={direction} onChange={(e) => setDirection(e.target.value as InvoiceDirection)}>
+                  <option value="RECEIVABLE">Customer Invoice (AR)</option>
+                  <option value="PAYABLE">Carrier Bill (AP / FAP)</option>
+                </select>
+              </label>
+              <label className="sec-field">
+                <span>Currency</span>
+                <input
+                  placeholder="USD, NGN, EUR"
+                  value={currency}
+                  maxLength={3}
+                  onChange={(e) => setCurrency(e.target.value.toUpperCase())}
+                />
+              </label>
+              <label className="sec-field">
+                <span>Shipment Reference</span>
+                <input
+                  placeholder="e.g. LG-43221"
+                  value={shipmentRef}
+                  onChange={(e) => setShipmentRef(e.target.value)}
+                />
+              </label>
+              <label className="sec-field">
+                <span>Line Description</span>
+                <input
+                  placeholder="Linehaul freight, customs, etc."
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                />
+              </label>
+              <label className="sec-field">
+                <span>Billed Amount</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  placeholder="0.00"
+                  value={amountMajor}
+                  onChange={(e) => setAmountMajor(e.target.value)}
+                />
+              </label>
+              {direction === "PAYABLE" && (
+                <label className="sec-field">
+                  <span>Expected Quote (FAP)</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    placeholder="0.00"
+                    value={expectedMajor}
+                    onChange={(e) => setExpectedMajor(e.target.value)}
+                  />
+                </label>
+              )}
+              <label className="sec-field">
+                <span>Tax Amount</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  placeholder="0.00"
+                  value={taxMajor}
+                  onChange={(e) => setTaxMajor(e.target.value)}
+                />
+              </label>
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "flex-end", paddingTop: 4 }}>
+              <button type="button" className="btn btn-ghost" disabled={busy} onClick={handleGenerateFromShipment}>
+                Auto-Generate from Shipment
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={busy}>
+                Save {direction === "PAYABLE" ? "Carrier Bill" : "Invoice"}
+              </button>
+            </div>
           </form>
         </div>
       )}

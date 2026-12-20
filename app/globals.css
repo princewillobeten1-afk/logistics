@@ -24661,3 +24661,11 @@ textarea.input:focus {
   color: var(--bad);
   font-size: 0.8125rem;
 }
+
+
+/* Safe bottom clearance so the floating LogisOps Help pill never covers
+   bottom-right chart axes, pagination controls, or action buttons. */
+.main,
+.content-shell {
+  padding-bottom: 4.5rem !important;
+}

@@ -296,9 +296,9 @@ export function ControlTowerDashboard({
       {/* 1. Executive LogisOps Header */}
       <div className="ct-hero-row">
         <div className="ct-greeting">
-          <h1>LogisOps</h1>
+          <h1>Operations Overview</h1>
           <p>
-            Operations overview &middot; Signed in as{" "}
+            Control Tower &middot; Signed in as{" "}
             <span className="ct-greeting-name">{firstName}</span>
           </p>
         </div>

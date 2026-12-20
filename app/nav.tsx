@@ -6,9 +6,12 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  isAnalyticsHubRoute,
   isCustomerRoute,
-  isRecordsRoute,
+  isExceptionsHubRoute,
   isSettingsRoute,
+  isShipmentsHubRoute,
+  isWarehousesHubRoute,
 } from "@/components/settings/settings-subnav";
 import type { SectorModuleTab, SectorNavItem } from "@/lib/business-config/types";
 import {
@@ -120,18 +123,12 @@ const SECTIONS: { group: string; defaultOpen: boolean; items: { href: string; la
     defaultOpen: true,
     items: [
       { href: "/", label: "Overview" },
-      { href: "/intelligence", label: "Business Intelligence" },
-      { href: "/tactics", label: "Logistics tactics" },
-      { href: "/map", label: "Shipments map" },
       { href: "/orders", label: "Orders" },
       { href: "/shipments", label: "Shipments" },
       { href: "/planning", label: "Planning" },
-      { href: "/returns", label: "Returns & RMA" },
-      { href: "/claims", label: "Cargo Claims" },
+      { href: "/exceptions", label: "Exceptions & Claims" },
       { href: "/finance", label: "Finance & FAP" },
-      { href: "/exceptions", label: "Exceptions" },
-      { href: "/approvals", label: "Approvals" },
-      { href: "/voice-agent", label: "Voice Agent" },
+      { href: "/intelligence", label: "Analytics & BI" },
     ],
   },
   {
@@ -139,9 +136,8 @@ const SECTIONS: { group: string; defaultOpen: boolean; items: { href: string; la
     defaultOpen: true,
     items: [
       { href: "/carriers", label: "Carriers" },
-      { href: "/fleet", label: "Fleet" },
       { href: "/warehouses", label: "Warehouses" },
-      { href: "/catalog", label: "Product Catalog" },
+      { href: "/fleet", label: "Fleet" },
     ],
   },
 ];
@@ -199,14 +195,14 @@ function NavLinks({
 }) {
   const baseSections = SECTIONS.map((section) => {
     if (section.group !== "Operations" || sectorNavItems.length === 0) return section;
-    const insertIdx = section.items.findIndex((i) => i.href === "/tactics");
+    const insertIdx = section.items.findIndex((i) => i.href === "/planning");
     const sectorLinks = sectorNavItems.map((s) => ({
       href: s.href,
       label: s.label,
       sectorTab: s.tab,
     }));
     const items = [...section.items];
-    items.splice(insertIdx >= 0 ? insertIdx + 1 : 3, 0, ...sectorLinks);
+    items.splice(insertIdx >= 0 ? insertIdx + 1 : 4, 0, ...sectorLinks);
     return { ...section, items };
   });
   const sectionsToRender = isPlatformAdmin
@@ -276,9 +272,17 @@ function NavLinks({
                       ? pathname === "/"
                       : sectorTab
                         ? pathname === "/sectors"
-                        : item.href === "/settings"
-                          ? isSettingsRoute(pathname)
-                          : pathname.startsWith(item.href);
+                        : item.href === "/shipments"
+                          ? isShipmentsHubRoute(pathname)
+                          : item.href === "/exceptions"
+                            ? isExceptionsHubRoute(pathname)
+                            : item.href === "/warehouses"
+                              ? isWarehousesHubRoute(pathname)
+                              : item.href === "/intelligence"
+                                ? isAnalyticsHubRoute(pathname)
+                                : item.href === "/settings"
+                                  ? isSettingsRoute(pathname)
+                                  : pathname.startsWith(item.href);
                   return (
                     <Link
                       key={item.href}
@@ -314,17 +318,6 @@ function NavLinks({
           >
             {ICONS["/customers"]}
             <span>Customers</span>
-          </Link>
-        ) : null}
-        {!disabledSet.has("/documents") ? (
-          <Link
-            href="/communications"
-            data-active={isRecordsRoute(pathname)}
-            aria-current={isRecordsRoute(pathname) ? "page" : undefined}
-            onClick={onNavigate}
-          >
-            {ICONS["/documents"]}
-            <span>Records</span>
           </Link>
         ) : null}
         {!disabledSet.has("/settings") ? (
@@ -388,7 +381,7 @@ export function NavShell({
           <div className="brand-lockup">
             <BrandEmblem />
             <div className="brand-text">
-              <span>{tierLabel ? `LogisOps · ${tierLabel.split(" · ")[0]}` : "LogisOps"}</span>
+              <span>LogisOps</span>
               <strong>{orgName || "Workspace"}</strong>
             </div>
           </div>
