@@ -214,7 +214,12 @@ export default async function ShipmentDetail({
         <Panel title="Order">
           <dl className="kv">
             <dt>customer</dt>
-            <dd>{shipment.customer_ref ?? "—"}</dd>
+            <dd>
+              {typeof shipment.origin?.contact_name === "string" &&
+              shipment.origin.contact_name.trim()
+                ? `${shipment.origin.contact_name.trim()}${shipment.customer_ref ? ` (${shipment.customer_ref})` : ""}`
+                : (shipment.customer_ref ?? "—")}
+            </dd>
             <dt>origin</dt>
             <dd>
               <div>

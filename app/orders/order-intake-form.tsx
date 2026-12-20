@@ -8,7 +8,8 @@ import { submitOrderIntakeAction } from "@/app/orders/actions";
 
 export function OrderIntakeForm() {
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const [, startTransition] = useTransition();
+  const [pending, setPending] = useState(false);
   const [customerName, setCustomerName] = useState("");
   const [originCity, setOriginCity] = useState("");
   const [destinationCity, setDestinationCity] = useState("");
@@ -27,43 +28,47 @@ export function OrderIntakeForm() {
     aiWarning?: string | null;
   } | null>(null);
 
-  function onSubmit(e: React.FormEvent) {
+  async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (pending) return;
     setFeedback(null);
-    startTransition(async () => {
-      try {
-        const res = await submitOrderIntakeAction({
-          customerName,
-          originCity,
-          destinationCity,
-          cargoDescription,
-          weightKg: Number(weightKg) || 100,
-          quantity: Number(quantity) || 1,
-          deadlineIso: deadlineIso || undefined,
-          preferredMode,
-          reefer,
-          hazmat,
-          notes,
-        });
-        setFeedback(res);
-        if (res.ok) {
-          setCustomerName("");
-          setOriginCity("");
-          setDestinationCity("");
-          setCargoDescription("");
-          setNotes("");
+    setPending(true);
+    try {
+      const res = await submitOrderIntakeAction({
+        customerName,
+        originCity,
+        destinationCity,
+        cargoDescription,
+        weightKg: Number(weightKg) || 100,
+        quantity: Number(quantity) || 1,
+        deadlineIso: deadlineIso || undefined,
+        preferredMode,
+        reefer,
+        hazmat,
+        notes,
+      });
+      setFeedback(res);
+      if (res.ok) {
+        setCustomerName("");
+        setOriginCity("");
+        setDestinationCity("");
+        setCargoDescription("");
+        setNotes("");
+        startTransition(() => {
           router.refresh();
-        }
-      } catch (err) {
-        setFeedback({
-          ok: false,
-          message:
-            err instanceof Error
-              ? err.message
-              : "Could not submit order. Please check that the server and database are running.",
         });
       }
-    });
+    } catch (err) {
+      setFeedback({
+        ok: false,
+        message:
+          err instanceof Error
+            ? err.message
+            : "Could not submit order. Please check that the server and database are running.",
+      });
+    } finally {
+      setPending(false);
+    }
   }
 
   return (
