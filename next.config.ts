@@ -20,14 +20,37 @@ const nextConfig: NextConfig = {
   // traced and bundled into the server build.
   serverExternalPackages: ["pg"],
   typescript: { ignoreBuildErrors: false },
+  async headers() {
+    return [
+      {
+        source: "/(.*)",
+        headers: [
+          {
+            key: "Strict-Transport-Security",
+            value: "max-age=63072000; includeSubDomains; preload",
+          },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          {
+            key: "Permissions-Policy",
+            value: "camera=(self), geolocation=(self), microphone=(self), payment=(self)",
+          },
+          { key: "X-DNS-Prefetch-Control", value: "on" },
+        ],
+      },
+    ];
+  },
   experimental: {
     optimizePackageImports: ["lucide-react", "recharts", "motion"],
     serverActions: {
       allowedOrigins: [
+        "*.onrender.com",
         "*.run.app",
         "*.vercel.app",
         "localhost:3000",
         "127.0.0.1:3000",
+        ...(process.env.APP_DOMAIN ? [process.env.APP_DOMAIN] : []),
       ],
     },
   },

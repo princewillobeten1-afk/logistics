@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { recordAudit } from "@/lib/audit";
 import { applyAuthCookiesToResponse, signUp } from "@/lib/auth";
 import { resolvePostAuthRedirect } from "@/lib/qa/admin-guard";
+import { checkDistributedTenantRateLimit } from "@/lib/distributed-guard";
 import { verifySameOriginMutation } from "@/lib/request-origin";
 
 export const dynamic = "force-dynamic";
@@ -49,8 +50,16 @@ export async function POST(req: NextRequest) {
 
   const head = await headers();
   const ip =
-    head.get("x-forwarded-for")?.split(",")[0]?.trim() ?? head.get("x-real-ip");
+    head.get("x-forwarded-for")?.split(",")[0]?.trim() ?? head.get("x-real-ip") ?? "unknown";
   const userAgent = head.get("user-agent");
+
+  const rate = await checkDistributedTenantRateLimit(`ip:${ip}`, "auth:signup", 6, 60 * 60_000);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { ok: false, error: "Too many workspace signup attempts from this network. Please try again later." },
+      { status: 429 },
+    );
+  }
 
   let result;
   try {

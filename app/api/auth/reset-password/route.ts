@@ -7,6 +7,7 @@ import {
   LOCAL_ACCT_COOKIE,
   resetPassword,
 } from "@/lib/auth";
+import { checkDistributedTenantRateLimit } from "@/lib/distributed-guard";
 import { verifySameOriginMutation } from "@/lib/request-origin";
 
 export async function POST(req: NextRequest) {
@@ -14,6 +15,18 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       { ok: false, error: "Invalid request origin." },
       { status: 403 },
+    );
+  }
+
+  const ip =
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+    req.headers.get("x-real-ip") ??
+    "unknown";
+  const rate = await checkDistributedTenantRateLimit(`ip:${ip}`, "auth:reset", 10, 15 * 60_000);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { ok: false, error: "Too many password reset attempts. Please try again shortly." },
+      { status: 429 },
     );
   }
 

@@ -8,6 +8,7 @@ import {
   signIn,
 } from "@/lib/auth";
 import { resolvePostAuthRedirect } from "@/lib/qa/admin-guard";
+import { checkDistributedTenantRateLimit } from "@/lib/distributed-guard";
 import {
   sanitizeAuthRedirectTarget,
   verifySameOriginMutation,
@@ -48,8 +49,24 @@ export async function POST(req: NextRequest) {
 
   const head = await headers();
   const ip =
-    head.get("x-forwarded-for")?.split(",")[0]?.trim() ?? head.get("x-real-ip");
+    head.get("x-forwarded-for")?.split(",")[0]?.trim() ?? head.get("x-real-ip") ?? "unknown";
   const userAgent = head.get("user-agent");
+
+  const [ipRate, acctRate] = await Promise.all([
+    checkDistributedTenantRateLimit(`ip:${ip}`, "auth:login:ip", 25, 15 * 60_000),
+    checkDistributedTenantRateLimit(
+      `acct:${email.toLowerCase()}`,
+      "auth:login:email",
+      10,
+      15 * 60_000,
+    ),
+  ]);
+  if (!ipRate.allowed || !acctRate.allowed) {
+    return NextResponse.json(
+      { ok: false, error: "Too many sign-in attempts. Please wait 15 minutes and try again." },
+      { status: 429 },
+    );
+  }
   const continuityTokens = resolveCookieCandidates(
     req.headers.get("cookie"),
     req.cookies.getAll(LOCAL_ACCT_COOKIE),

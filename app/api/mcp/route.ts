@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { currentUser } from "@/lib/auth";
+import { checkDistributedTenantRateLimit } from "@/lib/distributed-guard";
 import { authenticateConnectorApiKey } from "@/lib/integrations/store";
 import { handleMcpJsonRpc, LOGISOPS_MCP_TOOLS, type McpJsonRpcRequest } from "@/lib/mcp/server";
+import { verifySameOriginMutation } from "@/lib/request-origin";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +47,18 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const hasApiKey = Boolean(extractApiKey(req));
+  if (!hasApiKey && !verifySameOriginMutation(req)) {
+    return NextResponse.json(
+      {
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32003, message: "Cross-origin session request rejected." },
+      },
+      { status: 403 },
+    );
+  }
+
   const orgId = await resolveAuthenticatedOrgId(req);
   if (!orgId) {
     return NextResponse.json(
@@ -57,6 +71,18 @@ export async function POST(req: NextRequest) {
         },
       },
       { status: 401 },
+    );
+  }
+
+  const rate = await checkDistributedTenantRateLimit(orgId, "api:mcp", 120, 60_000);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      {
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32029, message: "MCP rate limit exceeded. Try again shortly." },
+      },
+      { status: 429 },
     );
   }
 

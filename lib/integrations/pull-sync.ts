@@ -81,12 +81,14 @@ function buildPgClient(databaseUrl: string): Client {
         databaseUrl,
       ));
 
+  const allowSelfSigned = /sslmode=no-verify/i.test(databaseUrl);
+
   return new Client({
     connectionString: databaseUrl,
     connectionTimeoutMillis: 8_000,
     statement_timeout: 10_000,
     query_timeout: 10_000,
-    ssl: needsSsl ? { rejectUnauthorized: false } : undefined,
+    ssl: needsSsl ? { rejectUnauthorized: !allowSelfSigned } : undefined,
   });
 }
 

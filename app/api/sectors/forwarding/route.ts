@@ -1,5 +1,6 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { currentUser, may } from "@/lib/auth";
+import { verifySameOriginMutation } from "@/lib/request-origin";
 import {
   assignShipmentForwardingNumbers,
   createCrossDockManifest,
@@ -15,7 +16,10 @@ export async function GET() {
   return NextResponse.json({ ok: true, manifests });
 }
 
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
+  if (!verifySameOriginMutation(req)) {
+    return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
+  }
   const user = await currentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!may(user.role, "EDIT_SHIPMENT") && !may(user.role, "ADMINISTER")) {
@@ -50,7 +54,10 @@ export async function POST(req: Request) {
   return NextResponse.json({ ok: true, manifest }, { status: 201 });
 }
 
-export async function PATCH(req: Request) {
+export async function PATCH(req: NextRequest) {
+  if (!verifySameOriginMutation(req)) {
+    return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
+  }
   const user = await currentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!may(user.role, "EDIT_SHIPMENT") && !may(user.role, "ADMINISTER")) {

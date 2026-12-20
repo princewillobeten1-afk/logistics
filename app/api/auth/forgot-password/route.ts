@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 import { isHttpsRequest, requestPasswordReset } from "@/lib/auth";
+import { checkDistributedTenantRateLimit } from "@/lib/distributed-guard";
 import { resolvePublicOrigin, verifySameOriginMutation } from "@/lib/request-origin";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -33,9 +34,20 @@ export async function POST(req: NextRequest) {
 
   const head = await headers();
   const ip =
-    head.get("x-forwarded-for")?.split(",")[0]?.trim() ?? head.get("x-real-ip");
+    head.get("x-forwarded-for")?.split(",")[0]?.trim() ?? head.get("x-real-ip") ?? "unknown";
   const userAgent = head.get("user-agent");
   const origin = resolvePublicOrigin(head, isHttpsRequest(head));
+
+  const [ipRate, emailRate] = await Promise.all([
+    checkDistributedTenantRateLimit(`ip:${ip}`, "auth:forgot:ip", 10, 60 * 60_000),
+    checkDistributedTenantRateLimit(`acct:${email.toLowerCase()}`, "auth:forgot:email", 5, 60 * 60_000),
+  ]);
+  if (!ipRate.allowed || !emailRate.allowed) {
+    return NextResponse.json(
+      { ok: false, error: "Too many password reset requests. Please try again later." },
+      { status: 429 },
+    );
+  }
 
   let result;
   try {

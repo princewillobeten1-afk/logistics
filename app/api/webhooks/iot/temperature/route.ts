@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { checkDistributedTenantRateLimit } from "@/lib/distributed-guard";
 import { authenticateConnectorApiKey } from "@/lib/integrations/store";
 import { recordTemperatureReading, type TempZone } from "@/lib/sectors/cold-chain";
 
@@ -19,6 +20,11 @@ export async function POST(req: NextRequest) {
       { error: "Unauthorized. Supply valid IoT/Connector API key via Authorization: Bearer or X-API-Key." },
       { status: 401 },
     );
+  }
+
+  const rate = await checkDistributedTenantRateLimit(connector.org_id, "webhook:iot:temp", 180, 60_000);
+  if (!rate.allowed) {
+    return NextResponse.json({ error: "IoT telemetry rate limit exceeded." }, { status: 429 });
   }
 
   const body = (await req.json()) as {

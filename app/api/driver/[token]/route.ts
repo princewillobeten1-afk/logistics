@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { checkDistributedTenantRateLimit } from "@/lib/distributed-guard";
 import { getDriverTripByToken, performDriverAction } from "@/lib/driver/tokens";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +30,23 @@ export async function POST(
   { params }: { params: Promise<{ token: string }> },
 ) {
   const { token } = await params;
+  const decodedToken = decodeURIComponent(token);
+  const ip =
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+    req.headers.get("x-real-ip") ??
+    "unknown";
+
+  const [tokenRate, ipRate] = await Promise.all([
+    checkDistributedTenantRateLimit(`drv:${decodedToken.slice(0, 16)}`, "driver:action", 30, 15 * 60_000),
+    checkDistributedTenantRateLimit(`ip:${ip}`, "driver:action:ip", 60, 15 * 60_000),
+  ]);
+  if (!tokenRate.allowed || !ipRate.allowed) {
+    return NextResponse.json(
+      { ok: false, error: "Too many driver actions or OTP attempts. Please wait a few minutes." },
+      { status: 429 },
+    );
+  }
+
   let body: Record<string, unknown>;
   try {
     body = (await req.json()) as Record<string, unknown>;
