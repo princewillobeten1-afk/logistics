@@ -254,15 +254,20 @@ export async function gatherOperationalContext(
       targetShipment.origin.country.trim()) ||
     null;
 
-  const [sharedMemory, workspaceConfigBundle, tradeIntel] = await Promise.all([
+  const [sharedMemory, workspaceConfigBundle, tradeIntel, orgRows] = await Promise.all([
     getSharedMemoryForAgent({
       agentId,
       shipmentId: targetShipment?.id ?? null,
     }).catch(() => null),
     getWorkspaceConfiguration(verifiedOrgId).catch(() => null),
     focusCountry ? getCountryAndPortIntelligence(focusCountry).catch(() => null) : Promise.resolve(null),
+    query<{ name: string }>(
+      `SELECT name FROM organisations WHERE id = $1 LIMIT 1`,
+      [verifiedOrgId],
+    ).catch(() => []),
   ]);
 
+  const companyName = orgRows[0]?.name?.trim() || "your logistics team";
   const primarySectorKey =
     workspaceConfigBundle?.configuration.classification.primarySector ??
     "FTL_SPECIALIZED_FLEET";
@@ -275,6 +280,12 @@ export async function gatherOperationalContext(
 
   const base: Record<string, unknown> = {
     tenantWorkspaceId: verifiedOrgId,
+    companyProfile: {
+      companyName,
+      operatingSector: primarySectorDef.label,
+      primaryIdentifierLabel: primarySectorDef.primaryIdentifierLabel,
+      hybridSectors: secondarySectorDefs.map((d) => d.shortLabel),
+    },
     operatingSector: {
       primarySector: primarySectorDef.key,
       label: primarySectorDef.label,

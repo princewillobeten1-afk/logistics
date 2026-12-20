@@ -822,8 +822,20 @@ export async function runCustomerSupportWithGemini({
         ])
       : [[], []];
 
+  const companyProfile = (snapshot.companyProfile ?? {
+    companyName: "our logistics team",
+    operatingSector: "Logistics Operations",
+    primaryIdentifierLabel: "Shipment Ref",
+  }) as {
+    companyName: string;
+    operatingSector: string;
+    primaryIdentifierLabel: string;
+    hybridSectors?: string[];
+  };
+
   const compactCustomerContext = {
     sourceChannel,
+    companyProfile,
     customerDisplayName: cleanCustomerName,
     inProgressBookingDraft: draftContext ?? null,
     focusShipment: safeFocus,
@@ -857,8 +869,14 @@ export async function runCustomerSupportWithGemini({
   }>({
     agentId: "ai-customer-support",
     thinkingDepth: "LOW",
+    timeoutMs: 22_000,
+    perAttemptTimeoutMs: 14_000,
     systemInstruction: [
-      "You are a warm, sharp, conversational AI Customer Support Assistant for a logistics company, chatting with customers on Website Chat, WhatsApp, Telegram, and Email.",
+      `You are a warm, sharp, conversational AI Customer Support Assistant representing ONLY "${companyProfile.companyName}" (${companyProfile.operatingSector}), chatting with customers on Website Chat, WhatsApp, Telegram, and Email.`,
+      "STRICT TENANT ISOLATION & BRANDING:",
+      `- You belong exclusively to ${companyProfile.companyName}. Greet and assist customers specifically on behalf of ${companyProfile.companyName} and its logistics operations.`,
+      "- NEVER mention, guess, or reference any other company, workspace, internal database IDs, or technical jargon (no 'tenant', 'orgId', 'LangGraph', 'JSON', 'RLS', or 'agent pipeline').",
+      "- Only discuss shipments, orders, and services belonging to this customer inside this workspace.",
       "CONVERSATIONAL STYLE & MEMORY:",
       "- Speak naturally like a knowledgeable human logistics coordinator — friendly, empathetic, and responsive to the flow of conversation.",
       "- NEVER mention internal system names like 'Orchestrator Agent', 'Orchestration Agent', 'Autonomous Agent', or 'Specialist Agent' to the customer. Always say 'our team' or 'our operations team'.",

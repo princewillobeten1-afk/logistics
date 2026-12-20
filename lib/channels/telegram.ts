@@ -192,6 +192,7 @@ export async function getStoredTelegramToken(
           `SELECT channel, credentials, config, cursor, state, enabled
              FROM channel_connections
             WHERE channel = $1
+              AND enabled = true
             LIMIT 1`,
           ["TELEGRAM"],
         );
@@ -199,9 +200,11 @@ export async function getStoredTelegramToken(
         if (!row) return null;
         return extractBotTokenFromStored(row.credentials, row.config);
       });
-      if (token) return token;
+      // Strict tenant isolation: never fall back to a global env token when a
+      // specific workspace orgId was requested and has no Telegram bot configured.
+      return token ?? null;
     } catch {
-      // Fall through to env fallback
+      return null;
     }
   }
   return getEnvTelegramBotToken();
@@ -630,38 +633,53 @@ export async function syncTelegramUpdatesNow(opts?: {
   let repliesSent = 0;
   const polledTokens = new Set<string>();
 
-  for (let i = 0; i < orgIds.length; i += 1) {
-    const orgId = orgIds[i];
-    try {
-      const res = await processSingleTelegramOrg(orgId, timeoutSec, {
+  // Poll all active tenant Telegram bots concurrently so Tenant #N never waits behind
+  // Tenant #1's 20s long-poll timeout. Each tenant runs inside its own isolated org scope.
+  const results = await Promise.allSettled(
+    orgIds.map((orgId) =>
+      processSingleTelegramOrg(orgId, timeoutSec, {
         allowEnvFallback: false,
         polledTokens,
-      });
-      if (res.polled) botsPolled += 1;
-      messagesProcessed += res.messagesProcessed;
-      repliesSent += res.repliesSent;
-    } catch (err) {
+      }),
+    ),
+  );
+
+  for (let i = 0; i < results.length; i += 1) {
+    const r = results[i];
+    if (r.status === "fulfilled") {
+      if (r.value.polled) botsPolled += 1;
+      messagesProcessed += r.value.messagesProcessed;
+      repliesSent += r.value.repliesSent;
+    } else {
       console.warn(
-        `[Telegram] Poll failed for org ${orgId}:`,
-        err instanceof Error ? err.message : String(err),
+        `[Telegram] Poll failed for org ${orgIds[i]}:`,
+        r.reason instanceof Error ? r.reason.message : String(r.reason),
       );
     }
   }
 
-  // If no org had a verified DB Telegram channel yet, bootstrap the primary active org
-  // from process.env.TELEGRAM_BOT_TOKEN so the bot replies immediately out of the box.
-  if (botsPolled === 0 && orgIds.length > 0 && getEnvTelegramBotToken()) {
+  // Only bootstrap from process.env.TELEGRAM_BOT_TOKEN if explicitly bound to a target
+  // workspace slug via TELEGRAM_BOOTSTRAP_ORG_SLUG (prevents leaking one bot across tenants).
+  const bootstrapSlug = process.env.TELEGRAM_BOOTSTRAP_ORG_SLUG?.trim();
+  if (botsPolled === 0 && bootstrapSlug && getEnvTelegramBotToken()) {
     try {
-      const res = await processSingleTelegramOrg(orgIds[0], timeoutSec, {
-        allowEnvFallback: true,
-        polledTokens,
-      });
-      if (res.polled) botsPolled += 1;
-      messagesProcessed += res.messagesProcessed;
-      repliesSent += res.repliesSent;
+      const targetRows = await identityQuery<{ id: string }>(
+        `SELECT id FROM organisations WHERE active = true AND lower(slug) = lower($1) LIMIT 1`,
+        [bootstrapSlug],
+      );
+      const targetOrgId = targetRows[0]?.id;
+      if (targetOrgId) {
+        const res = await processSingleTelegramOrg(targetOrgId, timeoutSec, {
+          allowEnvFallback: true,
+          polledTokens,
+        });
+        if (res.polled) botsPolled += 1;
+        messagesProcessed += res.messagesProcessed;
+        repliesSent += res.repliesSent;
+      }
     } catch (err) {
       console.warn(
-        `[Telegram] Env fallback poll failed for org ${orgIds[0]}:`,
+        `[Telegram] Env bootstrap failed:`,
         err instanceof Error ? err.message : String(err),
       );
     }

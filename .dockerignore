@@ -13,3 +13,12 @@ npm-debug.log*
 tsconfig.tsbuildinfo
 .pytest_cache
 coverage
+.claude
+.agents
+.vscode
+data
+demo-enterprise-sites
+examples
+fixtures
+tests
+**/*.test.ts
