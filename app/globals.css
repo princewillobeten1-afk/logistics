@@ -24672,7 +24672,7 @@ textarea.input:focus {
 
 
 /* ==========================================================================
-   Enterprise Visual System — Flexport / ShipBob Dark-Rail + Light-Canvas
+   Enterprise Visual System — Unified Light / Dark Theme + Collapsible Rail
    ========================================================================== */
 :root[data-theme="light"] {
   --bg: #f8fafc;
@@ -24684,36 +24684,83 @@ textarea.input:focus {
   --ink-muted: #475569;
 }
 
-/* Crisp dark navy sidebar even in light mode (Flexport / ShipBob pattern) */
-:root[data-theme="light"] .rail,
-:root[data-theme="light"] .mobile-drawer {
-  background: #0b1120 !important;
-  border-right: 1px solid #1e293b !important;
-  color: #e2e8f0 !important;
+/* Desktop Collapsible Sidebar (244px expanded <-> 68px icon rail) */
+.shell {
+  transition: grid-template-columns 180ms ease;
 }
 
-:root[data-theme="light"] .rail .brand-text span,
-:root[data-theme="light"] .rail .nav-group-btn,
-:root[data-theme="light"] .rail .nav-group-items a,
-:root[data-theme="light"] .mobile-drawer .nav-group-items a {
-  color: #94a3b8 !important;
+.rail .brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
 }
 
-:root[data-theme="light"] .rail .brand-text strong {
-  color: #f8fafc !important;
+.rail-collapse-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid var(--rule);
+  background: var(--surface-alt);
+  color: var(--ink-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 140ms ease, background 140ms ease, border-color 140ms ease;
 }
 
-:root[data-theme="light"] .rail .nav-group-items a:hover,
-:root[data-theme="light"] .mobile-drawer .nav-group-items a:hover {
-  background: rgba(255, 255, 255, 0.06) !important;
-  color: #f8fafc !important;
+.rail-collapse-btn:hover {
+  color: var(--ink);
+  border-color: var(--rule-strong);
+  background: var(--surface);
 }
 
-:root[data-theme="light"] .rail .nav-group-items a[data-active="true"],
-:root[data-theme="light"] .mobile-drawer .nav-group-items a[data-active="true"] {
-  background: rgba(16, 185, 129, 0.14) !important;
-  color: #34d399 !important;
-  border-color: rgba(16, 185, 129, 0.28) !important;
+@media (min-width: 901px) {
+  :root[data-sidebar-collapsed="true"] .shell {
+    grid-template-columns: 68px minmax(0, 1fr);
+  }
+
+  :root[data-sidebar-collapsed="true"] .rail {
+    padding-inline: 0.35rem;
+    align-items: center;
+  }
+
+  :root[data-sidebar-collapsed="true"] .rail .brand {
+    flex-direction: column;
+    justify-content: center;
+    padding-inline: 0;
+    gap: 0.5rem;
+  }
+
+  :root[data-sidebar-collapsed="true"] .rail .brand-text,
+  :root[data-sidebar-collapsed="true"] .rail .nav-group-btn,
+  :root[data-sidebar-collapsed="true"] .rail .nav-group-items a span,
+  :root[data-sidebar-collapsed="true"] .rail .account-meta,
+  :root[data-sidebar-collapsed="true"] .rail .account-email,
+  :root[data-sidebar-collapsed="true"] .rail .account-role {
+    display: none !important;
+  }
+
+  :root[data-sidebar-collapsed="true"] .rail .nav {
+    width: 100%;
+    padding-inline: 0.25rem;
+  }
+
+  :root[data-sidebar-collapsed="true"] .rail .nav-group-items {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  :root[data-sidebar-collapsed="true"] .rail .nav-group-items a {
+    width: 42px;
+    height: 38px;
+    padding: 0;
+    justify-content: center;
+  }
 }
 
 /* Lifted dark-mode card elevation for high readability when Dark Mode is chosen */

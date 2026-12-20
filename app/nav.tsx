@@ -39,6 +39,8 @@ import {
   MessageSquare,
   Package,
   PackageCheck,
+  PanelLeftClose,
+  PanelLeftOpen,
   PhoneCall,
   Plug,
   Receipt,
@@ -287,6 +289,7 @@ function NavLinks({
                     <Link
                       key={item.href}
                       href={item.href}
+                      title={item.label}
                       data-active={active}
                       aria-current={active ? "page" : undefined}
                       onClick={onNavigate}
@@ -312,6 +315,7 @@ function NavLinks({
         {!disabledSet.has("/customers") ? (
           <Link
             href="/customers"
+            title="Customers"
             data-active={isCustomerRoute(pathname)}
             aria-current={isCustomerRoute(pathname) ? "page" : undefined}
             onClick={onNavigate}
@@ -323,6 +327,7 @@ function NavLinks({
         {!disabledSet.has("/settings") ? (
           <Link
             href="/settings"
+            title="Settings"
             data-active={isSettingsRoute(pathname)}
             aria-current={isSettingsRoute(pathname) ? "page" : undefined}
             onClick={onNavigate}
@@ -353,7 +358,31 @@ export function NavShell({
 }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
   const disabledSet = new Set(disabledHrefs);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("sidebar-collapsed") === "true";
+      setCollapsed(saved);
+      document.documentElement.dataset.sidebarCollapsed = saved ? "true" : "false";
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  function toggleCollapsed() {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("sidebar-collapsed", String(next));
+        document.documentElement.dataset.sidebarCollapsed = next ? "true" : "false";
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }
 
   useEffect(() => {
     setOpen(false);
@@ -385,6 +414,19 @@ export function NavShell({
               <strong>{orgName || "Workspace"}</strong>
             </div>
           </div>
+          <button
+            type="button"
+            className="rail-collapse-btn"
+            onClick={toggleCollapsed}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          >
+            {collapsed ? (
+              <PanelLeftOpen size={15} strokeWidth={1.85} aria-hidden="true" />
+            ) : (
+              <PanelLeftClose size={15} strokeWidth={1.85} aria-hidden="true" />
+            )}
+          </button>
         </div>
         <NavLinks
           pathname={pathname}
