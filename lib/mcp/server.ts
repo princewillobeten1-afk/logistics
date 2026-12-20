@@ -1,6 +1,11 @@
 import { getWorkspaceConfiguration } from "@/lib/business-config/store";
 import { SECTOR_CATALOG } from "@/lib/business-config/types";
 import { queryAs } from "@/lib/db";
+import {
+  getCountryAndPortIntelligence,
+  lookupGlossaryTerm,
+  searchLogisticsKnowledge,
+} from "@/lib/knowledge/store";
 import { listColdStorageLots, listTemperatureReadings } from "@/lib/sectors/cold-chain";
 import { listDrayageContainers } from "@/lib/sectors/drayage";
 import { listFleetMaintenanceLogs } from "@/lib/sectors/fleet-compliance";
@@ -120,6 +125,48 @@ export const LOGISOPS_MCP_TOOLS: McpToolSpec[] = [
       properties: {
         unitLabel: { type: "string", description: "Optional tractor/trailer unit filter." },
       },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "search_logistics_knowledge",
+    description:
+      "Search the verified logistics operational knowledge base (ShipBob, Flexport, Maersk, DHL, DSV, EasyPost, Manhattan Associates) using full-text search.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Search query (e.g., 'demurrage free time', 'ISF 10+2', 'cross-docking')." },
+        subdomain: { type: "string", description: "Optional subdomain filter (trade_customs, warehousing, last_mile_delivery, freight_shipping, supply_chain, routing_fleet)." },
+        limit: { type: "number", description: "Max hits (default 5, max 10)." },
+      },
+      required: ["query"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "lookup_glossary_term",
+    description:
+      "Look up exact logistics terminology or UN Comtrade HS commodity definitions from 705 verified glossary entries.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        term: { type: "string", description: "Term or HS commodity keyword (e.g., 'Bill of Lading', 'Incoterms', 'coffee')." },
+        limit: { type: "number", description: "Max entries (default 5)." },
+      },
+      required: ["term"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_trade_port_metrics",
+    description:
+      "Retrieve real World Bank LPI (customs, timeliness, infrastructure), applied mean tariff %, container port TEU traffic, and IMF PortWatch vessel/chokepoint metrics for a country, port, or chokepoint.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        entity: { type: "string", description: "Country name, ISO3 code, port, or chokepoint (e.g., 'Nigeria', 'USA', 'Suez', 'Singapore')." },
+      },
+      required: ["entity"],
       additionalProperties: false,
     },
   },
@@ -243,6 +290,29 @@ async function executeMcpTool(
       const unitLabel = typeof args.unitLabel === "string" ? args.unitLabel : undefined;
       const logs = await listFleetMaintenanceLogs(verifiedOrgId, unitLabel);
       return { count: logs.length, logs };
+    }
+
+    case "search_logistics_knowledge": {
+      const q = String(args.query ?? "").trim();
+      if (!q) throw new Error("query is required.");
+      const hits = await searchLogisticsKnowledge(q, {
+        subdomain: typeof args.subdomain === "string" ? args.subdomain : undefined,
+        limit: typeof args.limit === "number" ? args.limit : 5,
+      });
+      return { count: hits.length, hits };
+    }
+
+    case "lookup_glossary_term": {
+      const term = String(args.term ?? "").trim();
+      if (!term) throw new Error("term is required.");
+      const hits = await lookupGlossaryTerm(term, typeof args.limit === "number" ? args.limit : 5);
+      return { count: hits.length, hits };
+    }
+
+    case "get_trade_port_metrics": {
+      const entity = String(args.entity ?? "").trim();
+      if (!entity) throw new Error("entity is required.");
+      return getCountryAndPortIntelligence(entity);
     }
 
     default:

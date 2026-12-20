@@ -162,7 +162,7 @@ test("last-mile multi-stop sequencer prioritizes promised delivery windows then 
   );
 });
 
-test("LogisOps MCP server responds to initialize and tools/list with all 12 logistics tools", async () => {
+test("LogisOps MCP server responds to initialize and tools/list with all 15 logistics tools", async () => {
   const initRes = await handleMcpJsonRpc("00000000-0000-0000-0000-000000000001", {
     jsonrpc: "2.0",
     id: 1,
@@ -177,7 +177,7 @@ test("LogisOps MCP server responds to initialize and tools/list with all 12 logi
   });
   const tools = (listRes.result as { tools: unknown[] }).tools;
   assert.equal(tools.length, LOGISOPS_MCP_TOOLS.length);
-  assert.equal(tools.length, 12);
+  assert.equal(tools.length, 15);
 });
 
 test("cold-chain engine enforces zone putaway lock, thermal excursion alerts, FEFO, and pallet-day billing", () => {

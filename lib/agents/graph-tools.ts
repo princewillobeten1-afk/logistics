@@ -25,6 +25,12 @@ import { runThreeWayMatchForInvoice } from "@/lib/guardrails/fap-match";
 import { evaluateCarrierRisk } from "@/lib/guardrails/fraud";
 import { checkIncotermWarnings, isCogsaSinglePackageRisk } from "@/lib/guardrails/incoterms";
 import { createPickWave, listWarehouseBins } from "@/lib/guardrails/wms-picking";
+import {
+  getCountryAndPortIntelligence,
+  lookupCarrierServiceProfiles,
+  lookupGlossaryTerm,
+  searchLogisticsKnowledge,
+} from "@/lib/knowledge/store";
 import { listCarrierRates, matchBestCarrierRate } from "@/lib/rates/store";
 import type { CoreAgentId } from "./catalog";
 import type { GraphOrderInput, GraphStage } from "./graph-state";
@@ -1670,4 +1676,26 @@ export async function toolRunDeterministicGuardrailSweep(input: {
   }
 
   return { auditedInvoices, flaggedInvoices, criticalCutoffs };
+}
+
+/**
+ * Knowledge Base & Global Trade Intelligence tools for LangGraph agents & Support Bot.
+ */
+export async function toolSearchLogisticsKnowledge(
+  queryText: string,
+  options?: { subdomain?: string; provider?: string; limit?: number },
+) {
+  return searchLogisticsKnowledge(queryText, options);
+}
+
+export async function toolLookupGlossaryOrHs(term: string, limit = 5) {
+  return lookupGlossaryTerm(term, limit);
+}
+
+export async function toolGetTradePortIntelligence(countryOrPort: string) {
+  return getCountryAndPortIntelligence(countryOrPort);
+}
+
+export async function toolLookupCarrierServiceProfiles(filter?: string) {
+  return lookupCarrierServiceProfiles(filter);
 }

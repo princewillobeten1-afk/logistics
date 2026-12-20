@@ -47,6 +47,7 @@ import {
 } from "@/lib/queries";
 import { getWorkspaceConfiguration } from "@/lib/business-config/store";
 import { SECTOR_CATALOG } from "@/lib/business-config/types";
+import { getCountryAndPortIntelligence } from "@/lib/knowledge/store";
 import type { CoreAgentId } from "./catalog";
 import { compactContextSnapshot, getSharedMemoryForAgent } from "./memory";
 
@@ -246,12 +247,20 @@ export async function gatherOperationalContext(
   }
 
   const hasFocus = Boolean(targetShipment);
-  const [sharedMemory, workspaceConfigBundle] = await Promise.all([
+  const focusCountry =
+    (typeof targetShipment?.destination?.country === "string" &&
+      targetShipment.destination.country.trim()) ||
+    (typeof targetShipment?.origin?.country === "string" &&
+      targetShipment.origin.country.trim()) ||
+    null;
+
+  const [sharedMemory, workspaceConfigBundle, tradeIntel] = await Promise.all([
     getSharedMemoryForAgent({
       agentId,
       shipmentId: targetShipment?.id ?? null,
     }).catch(() => null),
     getWorkspaceConfiguration(verifiedOrgId).catch(() => null),
+    focusCountry ? getCountryAndPortIntelligence(focusCountry).catch(() => null) : Promise.resolve(null),
   ]);
 
   const primarySectorKey =
@@ -277,6 +286,7 @@ export async function gatherOperationalContext(
         ...secondarySectorDefs.flatMap((d) => d.agentDirectives),
       ],
     },
+    ...(tradeIntel && tradeIntel.matchedEntity ? { tradeAndPortIntelligence: tradeIntel } : {}),
     overview: stats,
     shipmentCountsByState: counts,
     workQueueByState: queue,
