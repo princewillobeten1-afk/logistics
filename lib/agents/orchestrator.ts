@@ -1,4 +1,8 @@
 import { getCurrentScopedOrgId, query } from "@/lib/db";
+import {
+  lookupGlossaryTerm,
+  searchLogisticsKnowledge,
+} from "@/lib/knowledge/store";
 import { matchBestConveyance } from "@/lib/planning";
 import {
   assertVerifiedOrgId,
@@ -810,6 +814,14 @@ export async function runCustomerSupportWithGemini({
       ? contactDisplayName.trim()
       : null;
 
+  const [glossaryHits, knowledgeHits] =
+    question.trim().length >= 8
+      ? await Promise.all([
+          lookupGlossaryTerm(question, 3).catch(() => []),
+          searchLogisticsKnowledge(question, { limit: 2 }).catch(() => []),
+        ])
+      : [[], []];
+
   const compactCustomerContext = {
     sourceChannel,
     customerDisplayName: cleanCustomerName,
@@ -818,6 +830,22 @@ export async function runCustomerSupportWithGemini({
     customerSafeShipments: Array.isArray(snapshot.customerSafeShipments)
       ? snapshot.customerSafeShipments.slice(0, 8)
       : [],
+    ...(glossaryHits.length > 0 || knowledgeHits.length > 0
+      ? {
+          verifiedLogisticsKnowledge: {
+            glossary: glossaryHits.map((g) => ({
+              term: g.term,
+              definition: g.definition.slice(0, 260),
+              source: g.provider,
+            })),
+            references: knowledgeHits.map((k) => ({
+              heading: k.heading,
+              excerpt: k.text.slice(0, 320),
+              source: k.provider,
+            })),
+          },
+        }
+      : {}),
   };
 
   const res = await generateAgentJson<{
