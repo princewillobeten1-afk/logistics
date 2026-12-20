@@ -23,7 +23,7 @@ const ROUTE_META: Record<string, { group: string; label: string }> = {
   "/finance": { group: "Operations", label: "Finance & FAP" },
   "/exceptions": { group: "Operations", label: "Exceptions & Claims" },
   "/approvals": { group: "Operations", label: "Approvals" },
-  "/voice-agent": { group: "Operations", label: "Voice Agent" },
+  "/voice-agent": { group: "Customers", label: "Voice Agent" },
   "/carriers": { group: "Network", label: "Carriers" },
   "/fleet": { group: "Network", label: "Fleet" },
   "/warehouses": { group: "Network", label: "Warehouses" },

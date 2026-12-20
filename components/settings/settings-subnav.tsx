@@ -39,6 +39,7 @@ export const SETTINGS_TABS = [
 export const CUSTOMER_TABS = [
   { href: "/customers", label: "Customers", icon: Users },
   { href: "/support", label: "Support Hub", icon: MessageSquare },
+  { href: "/voice-agent", label: "Voice Agent", icon: PhoneCall },
   { href: "/communications", label: "Communications", icon: Mail },
   { href: "/track", label: "Portal Preview", icon: Compass },
 ] as const;

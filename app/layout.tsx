@@ -64,7 +64,6 @@ const PUBLIC = new Set([
   "/signup",
   "/forgot-password",
   "/reset-password",
-  "/demo-logistics",
   "/terms",
   "/privacy",
   "/refunds",

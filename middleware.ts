@@ -50,7 +50,6 @@ const PUBLIC_PATHS = new Set([
   "/api/widget/chat",
   "/widget.js",
   "/track",
-  "/demo-logistics",
   "/terms",
   "/privacy",
   "/refunds",
