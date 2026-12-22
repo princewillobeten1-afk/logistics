@@ -63,6 +63,7 @@ import {
 import { triageException } from "@/lib/exceptions/triage";
 import { auditFinancialHealth, getSectorTargetMarginPct } from "@/lib/finance/audit";
 import { listCodShipments, listInvoices, summarizeFinance } from "@/lib/finance/store";
+import { prioritizePendingApprovals } from "@/lib/approvals/escalation";
 import type { CoreAgentId } from "./catalog";
 import { compactContextSnapshot, getSharedMemoryForAgent } from "./memory";
 
@@ -368,6 +369,34 @@ export async function gatherOperationalContext(
           maxAutoSpendMinor,
         }),
       }));
+    }
+    if (agentId === "human-escalation") {
+      const cfgProfile = workspaceConfigBundle?.configuration?.profile ?? null;
+      const sector = cfgProfile?.primarySector ?? primarySectorKey;
+      const policyRules = (policy?.rules ?? {}) as Record<string, unknown>;
+      const maxAutoSpendMinor = Number(
+        policyRules.max_auto_spend_minor ?? policyRules.auto_approve_spend_minor ?? 500_000,
+      );
+      base.escalationPolicy = {
+        companyName,
+        primarySector: sector,
+        maxAutoSpendMinor,
+        rule: "Prioritize ESCALATED_OVERDUE and EXPIRING_SOON approvals first; route fraud/double-brokering strictly to ADMIN, hazmat/cold-chain to ADMIN+DISPATCHER, and spend-cap overrides to APPROVER+ADMIN.",
+      };
+      base.prioritizedApprovals = prioritizePendingApprovals({
+        approvals: approvals.slice(0, 15).map((a) => ({
+          id: a.id,
+          reference: a.reference,
+          summary: a.summary,
+          amount_minor: a.amount_minor,
+          currency: a.currency,
+          escalate_at: a.requested_at
+            ? new Date(new Date(a.requested_at).getTime() + 4 * 3_600_000)
+            : null,
+          expires_at: a.expires_at,
+        })),
+        maxAutoSpendMinor,
+      });
     }
   }
 
