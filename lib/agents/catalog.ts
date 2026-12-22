@@ -333,11 +333,11 @@ export const CORE_AGENTS: CoreAgentDefinition[] = [
     name: "Carrier Management Agent",
     domainId: "carrier_vendor",
     primaryRole:
-      "Governs carrier profiles, recommends best-fit carriers using historical reliability and quotes, and audits carrier charges against agreed rates.",
+      "Evaluates mode-compliant carriers using contracted rate cards and canonical 6-factor scoring, screens every candidate for anti-double-brokering / COI / authority compliance with automatic cascade, enforces workspace spend-cap approvals, and brands owned-fleet bookings under the connected company.",
     capabilities: [
-      "OTIF, damage rate, and service quality benchmarking",
-      "Unapproved carrier approval-gate screening",
-      "Automated RFQ outreach & freight invoice variance check",
+      "Contracted carrier rate card pricing & canonical 6-factor scoring",
+      "Pre-award anti-double-brokering / COI fraud screening with automatic cascade",
+      "Mode-strict carrier filtering, owned-fleet vs brokerage gating & spend-cap approvals",
     ],
     targetRoute: "/carriers",
     targetLabel: "Carriers",

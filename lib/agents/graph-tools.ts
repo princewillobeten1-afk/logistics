@@ -40,6 +40,7 @@ import { listCarrierRates, matchBestCarrierRate } from "@/lib/rates/store";
 import { listProducts } from "@/lib/catalog/store";
 import { validateAndEnrichOrderIntake } from "@/lib/orders/validation";
 import { planWarehouseAllocation } from "@/lib/warehouse/allocation";
+import { evaluateCarrierSelection } from "@/lib/carriers/selection";
 import type { CoreAgentId } from "./catalog";
 import type { GraphOrderInput, GraphStage } from "./graph-state";
 
@@ -1339,48 +1340,59 @@ export async function toolCarrierSourceAndBook(input: {
   const { shipmentId, shipmentReference, mode, estimatedCostMinor, currency, transitHours } = input;
   const mutations: string[] = [];
 
-  // 1. Load active carriers (preferring ones supporting the planned mode)
-  const carriers = await query<{
-    id: string;
-    code: string;
-    name: string;
-    modes?: string[] | null;
-    approved?: boolean | null;
-    reliability_score?: number | string | null;
-    authority_type?: string | null;
-    authority_status?: string | null;
-    coi_expires_at?: string | null;
-    verified_email_domain?: string | null;
-    bank_change_locked_until?: string | null;
-  }>(
-    `SELECT c.id, c.code, c.name, c.modes, c.approved,
-            c.authority_type, c.authority_status, c.coi_expires_at,
-            c.verified_email_domain, c.bank_change_locked_until,
-            COALESCE(
-              (SELECT avg(COALESCE(cp.on_time_rate, cp.service_score))
-                 FROM carrier_performance cp
-                WHERE cp.carrier_id = c.id),
-              0.90
-            ) AS reliability_score
-       FROM carriers c
-      WHERE c.active = true
-      ORDER BY c.approved DESC, reliability_score DESC, c.name ASC
-      LIMIT 10`,
-  ).catch(() => []);
+  // 1. Load workspace business context, contracted rate cards, active carriers + performance, and spend policy
+  const [{ orgId: bookOrgId, businessContext }, carriers, policies] = await Promise.all([
+    loadPlanningBusinessContext({
+      originCity: input.originCity,
+      destinationCity: input.destinationCity,
+    }),
+    query<{
+      id: string;
+      code: string;
+      name: string;
+      modes?: string[] | null;
+      approved?: boolean | null;
+      on_time_rate?: number | string | null;
+      damage_rate?: number | string | null;
+      availability_rate?: number | string | null;
+      service_score?: number | string | null;
+      shipments_count?: number | string | null;
+      reliability_score?: number | string | null;
+      authority_type?: string | null;
+      authority_status?: string | null;
+      coi_expires_at?: string | null;
+      verified_email_domain?: string | null;
+      bank_change_locked_until?: string | null;
+    }>(
+      `SELECT c.id, c.code, c.name, c.modes, c.approved,
+              c.authority_type, c.authority_status, c.coi_expires_at,
+              c.verified_email_domain, c.bank_change_locked_until,
+              (SELECT avg(cp.on_time_rate) FROM carrier_performance cp WHERE cp.carrier_id = c.id) AS on_time_rate,
+              (SELECT avg(cp.damage_rate) FROM carrier_performance cp WHERE cp.carrier_id = c.id) AS damage_rate,
+              (SELECT avg(cp.availability_rate) FROM carrier_performance cp WHERE cp.carrier_id = c.id) AS availability_rate,
+              (SELECT avg(cp.service_score) FROM carrier_performance cp WHERE cp.carrier_id = c.id) AS service_score,
+              (SELECT sum(COALESCE(cp.shipments_count, 0)) FROM carrier_performance cp WHERE cp.carrier_id = c.id) AS shipments_count,
+              COALESCE(
+                (SELECT avg(COALESCE(cp.on_time_rate, cp.service_score))
+                   FROM carrier_performance cp
+                  WHERE cp.carrier_id = c.id),
+                0.90
+              ) AS reliability_score
+         FROM carriers c
+        WHERE c.active = true
+        ORDER BY c.approved DESC, reliability_score DESC, c.name ASC
+        LIMIT 15`,
+    ).catch(() => []),
+    query<{
+      version?: number;
+      rules?: Record<string, unknown> | null;
+      max_auto_spend_minor?: number | string | null;
+    }>(
+      `SELECT version, rules FROM policies WHERE active = true ORDER BY version DESC LIMIT 1`,
+    ).catch(() => []),
+  ]);
 
-  const modeMatching = carriers.filter(
-    (c) => !Array.isArray(c.modes) || c.modes.length === 0 || c.modes.includes(mode),
-  );
-  const candidates = modeMatching.length > 0 ? modeMatching : carriers;
-
-  // 2. Load active policy auto-spend ceiling
-  const policies = await query<{
-    version?: number;
-    rules?: Record<string, unknown> | null;
-    max_auto_spend_minor?: number | string | null;
-  }>(
-    `SELECT version, rules FROM policies WHERE active = true ORDER BY version DESC LIMIT 1`,
-  ).catch(() => []);
+  const carrierRates = bookOrgId ? await listCarrierRates(bookOrgId).catch(() => []) : [];
   const policyVersion = Number(policies[0]?.version ?? 1);
   const rules = (policies[0]?.rules ?? {}) as Record<string, unknown>;
   const autoSpendCapMinor = Number(
@@ -1389,59 +1401,41 @@ export async function toolCarrierSourceAndBook(input: {
       (currency === "NGN" ? 50_000_000 : 500_000),
   );
 
-  // 3. Score candidates deterministically (6-factor weighted score)
-  const scored = candidates.slice(0, 3).map((carrier, idx) => {
-    const multiplier = idx === 0 ? 1.0 : idx === 1 ? 0.94 : 1.12;
-    const amountMinor = Math.max(10_000, Math.round(estimatedCostMinor * multiplier));
-    const rel = Number(carrier.reliability_score ?? 0.92);
-    const reliability = rel > 1 ? rel / 100 : rel;
-    const priceScore = Math.min(1, estimatedCostMinor / Math.max(1, amountMinor));
-    const speedScore = Math.min(1, 24 / Math.max(4, transitHours));
-    const approvedBonus = carrier.approved === false ? 0.4 : 1.0;
-    const totalScore = Number(
-      (
-        priceScore * 0.3 +
-        speedScore * 0.2 +
-        reliability * 0.25 +
-        approvedBonus * 0.15 +
-        0.9 * 0.1
-      ).toFixed(4),
-    );
-    return { carrier, amountMinor, totalScore };
+  // 2. Deterministic 6-factor carrier scoring, rate-card pricing, and anti-fraud cascade
+  const selection = evaluateCarrierSelection({
+    carriers,
+    rates: carrierRates,
+    mode,
+    originCity: input.originCity,
+    destinationCity: input.destinationCity,
+    weightKg: input.weightKg,
+    estimatedCostMinor,
+    currency,
+    autoSpendCapMinor,
+    companyName: businessContext?.companyName ?? null,
+    primarySector: businessContext?.primarySector ?? null,
   });
-  scored.sort((a, b) => b.totalScore - a.totalScore);
 
-  const winner = scored[0] ?? null;
-  const finalAmountMinor = winner?.amountMinor ?? estimatedCostMinor;
-  const carrierApproved = winner ? winner.carrier.approved !== false : true;
-  // Anti-double-brokering compliance check (only hard-block when compliance fields are explicitly populated in Postgres)
-  const winnerRisk =
-    winner && (winner.carrier.authority_status || winner.carrier.coi_expires_at || winner.carrier.bank_change_locked_until)
-      ? evaluateCarrierRisk({
-          authorityType: winner.carrier.authority_type || "MOTOR_CARRIER",
-          authorityStatus: winner.carrier.authority_status || "UNVERIFIED",
-          coiExpiresAt: winner.carrier.coi_expires_at ?? null,
-          verifiedEmailDomain: winner.carrier.verified_email_domain ?? null,
-          bankChangeLockedUntil: winner.carrier.bank_change_locked_until ?? null,
-        })
-      : null;
-  const carrierFraudBlocked = Boolean(winnerRisk?.blocked);
-  if (winnerRisk && winnerRisk.flags.length > 0) {
-    mutations.push(`fraud.risk_score(${winnerRisk.riskScore})`);
+  const winner = selection.winner;
+  const finalAmountMinor = selection.finalAmountMinor;
+  if (selection.disqualifiedFraudCount > 0) {
+    mutations.push(`fraud.cascade_disqualified(${selection.disqualifiedFraudCount})`);
   }
-  const withinAutoCap = finalAmountMinor <= autoSpendCapMinor && carrierApproved && !carrierFraudBlocked;
+  if (winner?.rateSource === "CONTRACTED" && winner.rateCardId) {
+    mutations.push(`rates.carrier_card(${winner.rateCardId.slice(0, 8)})`);
+  }
 
-  // Persist quotes for auditability
-  for (let i = 0; i < scored.length; i += 1) {
-    const q = scored[i];
+  // 3. Persist evaluated quotes for auditability
+  for (const q of selection.quotes) {
     await query(
       `INSERT INTO quotes (shipment_id, leg_id, carrier_id, round, source, state, amount_minor, currency, transit_hours, score, responded_at)
-       VALUES ($1, $2, $3, 1, 'API', $4, $5, $6, $7, $8, now())`,
+       VALUES ($1, $2, $3, 1, $4, $5, $6, $7, $8, $9, now())`,
       [
         shipmentId,
         input.legId,
         q.carrier.id,
-        i === 0 ? "SELECTED" : "REJECTED",
+        q.rateSource === "CONTRACTED" ? "CONTRACT" : "API",
+        q.selected ? "SELECTED" : "REJECTED",
         q.amountMinor,
         currency,
         transitHours,
@@ -1449,38 +1443,40 @@ export async function toolCarrierSourceAndBook(input: {
       ],
     ).catch(() => {});
   }
-  if (scored.length > 0) {
-    mutations.push(`quotes.scored(${scored.length} carriers)`);
+  if (selection.quotes.length > 0) {
+    mutations.push(`quotes.scored(${selection.quotes.length} carriers)`);
   }
 
   // 4. Policy Gate: AUTO-BOOK vs AWAITING_APPROVAL
-  if (withinAutoCap) {
+  if (selection.decision === "BOOKED") {
     const bookingRef = `BK-${Math.floor(100000 + Math.random() * 899999)}`;
-    const carrierName = winner?.carrier.name ?? "LogisOps Partner Fleet";
-    const carrierCode = winner?.carrier.code ?? "PARTNER-FLEET";
+    const carrierName = selection.carrierName;
+    const carrierCode = selection.carrierCode;
     const bookingPayload = {
-      carrier_id: winner?.carrier.id ?? null,
+      carrier_id: selection.carrierId,
       carrier_code: carrierCode,
       carrier_name: carrierName,
       booking_ref: bookingRef,
       amount_minor: finalAmountMinor,
       currency,
+      rate_source: winner?.rateSource ?? (selection.usedOwnedFleetFallback ? "OWNED_FLEET" : "ESTIMATED"),
+      fraud_disqualified_count: selection.disqualifiedFraudCount,
       booked_at: new Date().toISOString(),
       booked_by: "langgraph:carrier-management",
     };
 
-  await syncOrderState(input.orderId, input.orderReference, "BOOKED");
-  if (isUsingLocalStore()) {
-    await query(
-      `UPDATE shipments SET state = $1, booking = $2::jsonb, updated_at = now() WHERE id = $3`,
-      ["BOOKED", JSON.stringify(bookingPayload), shipmentId],
-    );
-  } else {
-    await query(
-      `UPDATE shipments SET state = $1, booking = $2::jsonb, version = COALESCE(version, 1) + 1, updated_at = now() WHERE id = $3`,
-      ["BOOKED", JSON.stringify(bookingPayload), shipmentId],
-    );
-  }
+    await syncOrderState(input.orderId, input.orderReference, "BOOKED");
+    if (isUsingLocalStore()) {
+      await query(
+        `UPDATE shipments SET state = $1, booking = $2::jsonb, updated_at = now() WHERE id = $3`,
+        ["BOOKED", JSON.stringify(bookingPayload), shipmentId],
+      );
+    } else {
+      await query(
+        `UPDATE shipments SET state = $1, booking = $2::jsonb, version = COALESCE(version, 1) + 1, updated_at = now() WHERE id = $3`,
+        ["BOOKED", JSON.stringify(bookingPayload), shipmentId],
+      );
+    }
     if (input.legId) {
       await query(
         `UPDATE shipment_legs
@@ -1491,7 +1487,7 @@ export async function toolCarrierSourceAndBook(input: {
                 state = 'BOOKED',
                 updated_at = now()
           WHERE id = $5`,
-        [winner?.carrier.id ?? null, bookingRef, finalAmountMinor, currency, input.legId],
+        [selection.carrierId, bookingRef, finalAmountMinor, currency, input.legId],
       ).catch(() => {});
     }
     await appendShipmentEvent({
@@ -1517,7 +1513,6 @@ export async function toolCarrierSourceAndBook(input: {
 
     // Auto-generate zero-login Driver ePOD + Pickup OTP link (internal only; never exposed to customer)
     let driverLinkNote = "";
-    const bookOrgId = await resolveScopedOrgId();
     if (bookOrgId) {
       try {
         const tokenRes = await createDriverTripToken(bookOrgId, {
@@ -1548,6 +1543,10 @@ export async function toolCarrierSourceAndBook(input: {
 
     mutations.push("orders.state=BOOKED", "shipments.state=BOOKED", `carrier.book(${carrierCode}:${bookingRef})`);
 
+    const cascadeNote =
+      selection.disqualifiedFraudCount > 0
+        ? ` Cascaded past ${selection.disqualifiedFraudCount} fraud-blocked carrier(s).`
+        : "";
     return {
       stage: "BOOKED",
       bookedCarrierName: carrierName,
@@ -1557,17 +1556,15 @@ export async function toolCarrierSourceAndBook(input: {
       bookedCurrency: currency,
       approvalId: null,
       approvalSummary: null,
-      summary: `Scored ${scored.length || 1} carrier(s) and auto-booked ${carrierName} (${bookingRef}) within policy spend cap.${driverLinkNote}`,
+      summary: `Scored ${selection.quotes.length || 1} carrier(s) and auto-booked ${carrierName} (${bookingRef}) within policy spend cap.${cascadeNote}${driverLinkNote}`,
       mutations,
     };
   }
 
-  // Over spend cap, unapproved carrier, or anti-double-brokering block -> create proposed_action + approval
-  const reason = carrierFraudBlocked && winnerRisk
-    ? `Anti-double-brokering hold for ${winner?.carrier.name} (risk ${winnerRisk.riskScore}/100): ${winnerRisk.flags.map((f) => f.detail).join(" ")}`
-    : !carrierApproved
-      ? `Selected carrier ${winner?.carrier.name} requires manual approval.`
-      : `Estimated freight cost (${(finalAmountMinor / 100).toLocaleString("en-US")} ${currency}) exceeds autonomous spend cap (${(autoSpendCapMinor / 100).toLocaleString("en-US")} ${currency}).`;
+  // Over spend cap, unapproved carrier, missing mode carrier, or all-fraud block -> create proposed_action + approval
+  const reason =
+    selection.approvalReason ??
+    `Estimated freight cost (${(finalAmountMinor / 100).toLocaleString("en-US")} ${currency}) requires supervisor approval.`;
 
   let approvalId: string | null = null;
   try {
@@ -1579,8 +1576,8 @@ export async function toolCarrierSourceAndBook(input: {
       [
         shipmentId,
         JSON.stringify({
-          carrier_id: winner?.carrier.id ?? null,
-          carrier_code: winner?.carrier.code ?? "PARTNER-FLEET",
+          carrier_id: selection.carrierId,
+          carrier_code: selection.carrierCode,
           amount_minor: finalAmountMinor,
           currency,
         }),

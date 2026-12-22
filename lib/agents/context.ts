@@ -435,12 +435,21 @@ export async function gatherOperationalContext(
   }
 
   if (agentId === "carrier-management") {
-    const [carriers, approvals, rawShipments] = await Promise.all([
+    const [carriers, approvals, rawShipments, carrierRates, policy] = await Promise.all([
       listCarriers(),
       openApprovals(),
       listShipments(),
+      listCarrierRates(verifiedOrgId).catch(() => []),
+      activePolicy().catch(() => null),
     ]);
     const shipments = applyShipmentScope(rawShipments);
+    const cfgProfile = workspaceConfigBundle?.configuration?.profile ?? null;
+    base.carrierSourcingPolicy = {
+      primarySector: cfgProfile?.primarySector ?? null,
+      allowedModes: cfgProfile?.transportModes ?? ["ROAD"],
+      activePolicy: policy,
+      rule: "Only award mode-compliant, fraud-vetted carriers; price from contracted rate cards first; cascade past fraud-blocked carriers; never leak generic platform fleet names.",
+    };
     base.carriers = carriers.slice(0, 15).map((c) => ({
       id: c.id,
       code: c.code,
@@ -448,6 +457,16 @@ export async function gatherOperationalContext(
       modes: c.modes,
       approved: c.approved,
       active: c.active,
+    }));
+    base.contractedCarrierRates = carrierRates.slice(0, 15).map((r) => ({
+      carrier: r.carrier_name ?? r.carrier_id ?? r.mode,
+      mode: r.mode,
+      origin: r.origin_region,
+      destination: r.destination_region,
+      basis: r.basis,
+      amount_minor: r.amount_minor,
+      currency: r.currency,
+      contracted: r.contracted,
     }));
     base.pendingApprovals = approvals.slice(0, 10);
     base.sourcingShipments = shipments
