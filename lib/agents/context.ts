@@ -60,6 +60,7 @@ import {
   evaluateShipmentTracking,
   getSilenceThresholdHours,
 } from "@/lib/tracking/telemetry";
+import { triageException } from "@/lib/exceptions/triage";
 import type { CoreAgentId } from "./catalog";
 import { compactContextSnapshot, getSharedMemoryForAgent } from "./memory";
 
@@ -342,6 +343,30 @@ export async function gatherOperationalContext(
       shipments: applyShipmentScope(shipments),
       documents,
     });
+    if (agentId === "exception-resolution") {
+      const cfgProfile = workspaceConfigBundle?.configuration?.profile ?? null;
+      const sector = cfgProfile?.primarySector ?? primarySectorKey;
+      const policyRules = (policy?.rules ?? {}) as Record<string, unknown>;
+      const maxAutoSpendMinor = Number(
+        policyRules.max_auto_spend_minor ?? policyRules.auto_approve_spend_minor ?? 500_000,
+      );
+      base.exceptionAutonomyPolicy = {
+        primarySector: sector,
+        maxAutoSpendMinor,
+        rule: "Autonomously resolve low-risk operational exceptions (silent carriers, minor ETA drift, weight variance) via specialist agents; ALWAYS escalate CRITICAL, cold-chain thermal excursions, hazmat/scope blocks, customs holds, fraud, and damage claims to humans.",
+      };
+      base.triagedExceptions = exceptions.slice(0, 10).map((e) => ({
+        id: e.id,
+        reference: e.reference,
+        ...triageException({
+          kind: e.kind,
+          severity: e.severity,
+          summary: e.summary,
+          primarySector: sector,
+          maxAutoSpendMinor,
+        }),
+      }));
+    }
   }
 
   if (agentId === "shipment-management" || agentId === "shipment-tracking") {

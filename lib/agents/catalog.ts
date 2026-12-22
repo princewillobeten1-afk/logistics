@@ -393,11 +393,11 @@ export const CORE_AGENTS: CoreAgentDefinition[] = [
     name: "Exception Detection & Resolution Agent",
     domainId: "exception_risk",
     primaryRole:
-      "Diagnoses SLA breaches, allocation shortfalls, customs holds, and missing telemetry, scoring risk and coordinating corrective actions.",
+      "Triages every open exception against the connected business's autonomy policy — autonomously dispatching specialist recovery for low-risk issues (silent carriers, ETA drift, weight variance) while hard-escalating high-impact thermal, hazmat, customs, fraud, or over-cap claims with statutory liability caps.",
     capabilities: [
-      "Root-cause triage across events, legs, and quotes",
-      "Predictive SLA & weather/corridor risk scoring",
-      "Fraud/claim screening and corrective step drafting",
+      "Policy-gated AUTONOMOUS_RESOLVE vs ESCALATE_HUMAN triage",
+      "Specialist recovery routing (Voice check-calls, rerouting, re-rating, warehouse rebalance)",
+      "Automatic Carmack / COGSA / Montreal MC99 cargo liability estimation",
     ],
     targetRoute: "/exceptions",
     targetLabel: "Exceptions",
