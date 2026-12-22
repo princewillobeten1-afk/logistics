@@ -50,6 +50,7 @@ import { SECTOR_CATALOG } from "@/lib/business-config/types";
 import { getCountryAndPortIntelligence } from "@/lib/knowledge/store";
 import { listCarrierRates } from "@/lib/rates/store";
 import { listProducts } from "@/lib/catalog/store";
+import { computeInventoryEconomics } from "@/lib/planning";
 import type { CoreAgentId } from "./catalog";
 import { compactContextSnapshot, getSharedMemoryForAgent } from "./memory";
 
@@ -518,13 +519,40 @@ export async function gatherOperationalContext(
       handles_reefer: w.handles_reefer,
       active: w.active,
     }));
-    base.inventory = inventory.slice(0, 20).map((inv) => ({
-      warehouse: inv.warehouse,
-      sku: inv.sku,
-      on_hand: inv.on_hand,
-      reserved: inv.reserved,
-      available: Number(inv.on_hand) - Number(inv.reserved),
-    }));
+    base.inventory = inventory.slice(0, 20).map((inv) => {
+      const onHand = Number(inv.on_hand) || 0;
+      const reserved = Number(inv.reserved) || 0;
+      const econ = computeInventoryEconomics({
+        onHand,
+        reserved,
+        safetyStock: 10,
+        reorderPoint: 25,
+        reorderQuantity: 50,
+        unitCostMinor: 0,
+        annualHoldingRate: 0.2,
+      });
+      return {
+        warehouse: inv.warehouse,
+        sku: inv.sku,
+        on_hand: onHand,
+        reserved,
+        available: econ.available,
+        utilization_pct: onHand > 0 ? Math.round((reserved / onHand) * 100) : 0,
+        stock_health: econ.stockHealth,
+      };
+    });
+    if (agentId === "warehouse-coordination") {
+      const cfgProfile = workspaceConfigBundle?.configuration?.profile ?? null;
+      base.warehousePolicy = {
+        primarySector: cfgProfile?.primarySector ?? null,
+        fulfillmentModel:
+          cfgProfile?.primarySector === "ECOMMERCE_FULFILLMENT_3PL" ||
+          cfgProfile?.primarySector === "COLD_CHAIN_WMS"
+            ? "WAREHOUSE_FULFILLMENT"
+            : "DIRECT_PICKUP_OR_HYBRID",
+        rule: "Never allocate hazmat or reefer cargo to uncertified warehouses; match exact catalog SKU first; verify dispatch_lead_hours against shipment deadline.",
+      };
+    }
   }
 
   if (agentId === "ai-customer-support" || agentId === "customer-communication") {

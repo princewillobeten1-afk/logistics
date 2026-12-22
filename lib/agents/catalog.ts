@@ -373,11 +373,11 @@ export const CORE_AGENTS: CoreAgentDefinition[] = [
     name: "Warehouse Coordination Agent",
     domainId: "order_warehouse",
     primaryRole:
-      "Monitors warehouse stock levels, identifies SKU shortages, forecasts replenishment needs, and coordinates picking, packing, and dock handovers.",
+      "Allocates exact catalog SKUs across compliant warehouses (strictly enforcing hazmat & reefer certifications), checks dispatch lead times against deadlines, generates serpentine pick waves, and cleanly stages direct shipper pickups for non-warehouse carriers/brokers.",
     capabilities: [
-      "Inventory shortage and high-utilization detection",
-      "Dispatch lead-time vs. deadline allocation checks",
-      "Picking, packing, and reverse-logistics coordination",
+      "Exact-SKU atomic inventory reservation & multi-warehouse split allocation",
+      "Strict HAZMAT & cold-chain warehouse compliance gating (zero unsafe fallback)",
+      "Dispatch lead-time feasibility, serpentine pick waves & stock health monitoring",
     ],
     targetRoute: "/warehouses",
     targetLabel: "Warehouses",

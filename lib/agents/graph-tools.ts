@@ -39,6 +39,7 @@ import {
 import { listCarrierRates, matchBestCarrierRate } from "@/lib/rates/store";
 import { listProducts } from "@/lib/catalog/store";
 import { validateAndEnrichOrderIntake } from "@/lib/orders/validation";
+import { planWarehouseAllocation } from "@/lib/warehouse/allocation";
 import type { CoreAgentId } from "./catalog";
 import type { GraphOrderInput, GraphStage } from "./graph-state";
 
@@ -666,10 +667,31 @@ export async function toolWarehouseAllocate(input: {
   const neededQty = Math.max(1, Math.round(orderInput.quantity || 1));
   const mutations: string[] = [];
 
+  // Resolve real SKU & handling flags saved by Order Management Agent + workspace sector
+  const [{ orgId: whOrgId, businessContext }, shipMetaRows] = await Promise.all([
+    loadPlanningBusinessContext({
+      originCity: orderInput.originCity,
+      destinationCity: orderInput.destinationCity,
+      reeferRequired: orderInput.reefer,
+      hazmatRequired: orderInput.hazmat,
+    }),
+    query<{ cargo: Record<string, unknown> | null }>(
+      `SELECT cargo FROM shipments WHERE id = $1 LIMIT 1`,
+      [shipmentId],
+    ).catch(() => []),
+  ]);
+
+  const shipCargo = shipMetaRows[0]?.cargo ?? {};
+  const resolvedOrderSku =
+    (typeof shipCargo.sku === "string" && shipCargo.sku.trim()) || "DEFAULT";
+  const resolvedHazmat = Boolean(orderInput.hazmat || shipCargo.hazmat);
+  const resolvedReefer = Boolean(orderInput.reefer || shipCargo.reefer);
+
   const stockRows = await query<{
     warehouse_id?: string | null;
     warehouse: string;
     city?: string | null;
+    dispatch_lead_hours?: number | string | null;
     handles_hazmat?: boolean;
     handles_reefer?: boolean;
     sku: string;
@@ -680,6 +702,7 @@ export async function toolWarehouseAllocate(input: {
     `SELECT w.id AS warehouse_id,
             w.code AS warehouse,
             l.city AS city,
+            w.dispatch_lead_hours,
             w.handles_hazmat,
             w.handles_reefer,
             i.sku,
@@ -690,27 +713,29 @@ export async function toolWarehouseAllocate(input: {
        JOIN warehouses w ON w.id = i.warehouse_id
        LEFT JOIN locations l ON l.id = w.location_id
       WHERE w.active
-        AND upper(i.sku) = upper($1)
+        AND (upper(i.sku) = upper($1) OR upper(i.sku) = 'DEFAULT')
         AND (i.on_hand - i.reserved) > 0
-      ORDER BY (lower(COALESCE(l.city, '')) = lower($2)) DESC,
+      ORDER BY (upper(i.sku) = upper($1)) DESC,
+               (lower(COALESCE(l.city, '')) = lower($2)) DESC,
                (i.on_hand - i.reserved) DESC,
                w.dispatch_lead_hours ASC`,
-    ["DEFAULT", orderInput.originCity ?? ""],
+    [resolvedOrderSku, orderInput.originCity ?? ""],
   ).catch(() => []);
 
-  const compliant = stockRows.filter((row) => {
-    if (orderInput.hazmat && row.handles_hazmat === false) return false;
-    if (orderInput.reefer && row.handles_reefer === false) return false;
-    return Number(row.available ?? Number(row.on_hand) - Number(row.reserved)) > 0;
+  const allocPlan = planWarehouseAllocation({
+    sku: resolvedOrderSku,
+    neededQty,
+    originCity: orderInput.originCity,
+    deadlineIso: orderInput.deadlineIso,
+    hazmat: resolvedHazmat,
+    reefer: resolvedReefer,
+    primarySector: businessContext?.primarySector ?? null,
+    stockRows,
   });
-  const candidates = compliant.length > 0 ? compliant : stockRows;
-  const totalAvail = candidates.reduce(
-    (sum, r) => sum + Math.max(0, Number(r.available ?? Number(r.on_hand) - Number(r.reserved))),
-    0,
-  );
 
-  if (stockRows.length > 0 && totalAvail < neededQty) {
-    const msg = `Inventory shortfall: only ${totalAvail} of ${neededQty} unit(s) available for SKU DEFAULT.`;
+  if (allocPlan.blocked && allocPlan.blockReason) {
+    const kind = allocPlan.blockKind ?? "ALLOCATION_SHORT";
+    const msg = allocPlan.blockReason;
     await syncOrderState(input.orderId, input.orderReference, "EXCEPTION");
     await query(`UPDATE shipments SET state = $1, updated_at = now() WHERE id = $2`, [
       "EXCEPTION",
@@ -718,17 +743,32 @@ export async function toolWarehouseAllocate(input: {
     ]);
     await appendShipmentEvent({
       shipmentId,
-      type: "warehouse.allocation_short",
+      type: kind === "HANDLING_COMPLIANCE_BLOCK" ? "warehouse.compliance_blocked" : "warehouse.allocation_short",
       fromState: "VALIDATED",
       toState: "EXCEPTION",
-      payload: { sku: "DEFAULT", needed: neededQty, available: totalAvail },
+      payload: {
+        sku: allocPlan.resolvedSku,
+        needed: neededQty,
+        available: allocPlan.totalAvailableCompliant,
+        kind,
+        reason: msg,
+      },
       actor: "agent:warehouse-coordination",
     });
     await query(
       `INSERT INTO exceptions (shipment_id, kind, severity, state, detected_by, summary, detail)
-       VALUES ($1, 'ALLOCATION_SHORT', 'HIGH', 'OPEN', 'agent:warehouse-coordination', $2, $3::jsonb)
+       VALUES ($1, $2, 'HIGH', 'OPEN', 'agent:warehouse-coordination', $3, $4::jsonb)
        ON CONFLICT DO NOTHING`,
-      [shipmentId, msg, JSON.stringify({ needed: neededQty, available: totalAvail })],
+      [
+        shipmentId,
+        kind,
+        msg,
+        JSON.stringify({
+          sku: allocPlan.resolvedSku,
+          needed: neededQty,
+          available: allocPlan.totalAvailableCompliant,
+        }),
+      ],
     ).catch(() => {});
     await emitTeamNotification({
       kind: "EXCEPTION_RAISED",
@@ -736,13 +776,16 @@ export async function toolWarehouseAllocate(input: {
       targetRoles: ["ADMIN", "DISPATCHER"],
       shipmentId,
       orderRef: input.orderReference,
-      title: `Inventory Shortfall on ${input.orderReference ?? "Order"}`,
+      title:
+        kind === "HANDLING_COMPLIANCE_BLOCK"
+          ? `Warehouse Compliance Block on ${input.orderReference ?? "Order"}`
+          : `Inventory Shortfall on ${input.orderReference ?? "Order"}`,
       body: msg,
       actionUrl: "/exceptions",
-      dedupeKey: `alloc_short:${shipmentId}`,
+      dedupeKey: `${kind.toLowerCase()}:${shipmentId}`,
       skipExternalFanout: isUsingLocalStore(),
     }).catch(() => {});
-    mutations.push("shipments.state=EXCEPTION", "exceptions.insert(ALLOCATION_SHORT)");
+    mutations.push("shipments.state=EXCEPTION", `exceptions.insert(${kind})`);
     return {
       stage: "EXCEPTION",
       allocationSummary: msg,
@@ -751,12 +794,12 @@ export async function toolWarehouseAllocate(input: {
     };
   }
 
-  const reservedLines: Array<{ warehouse: string; quantity: number }> = [];
-  let remaining = neededQty;
-  for (const line of candidates) {
+  const reservedLines: Array<{ warehouse: string; sku: string; quantity: number }> = [];
+  let remaining = allocPlan.allocationMode === "WAREHOUSE_STOCK" ? neededQty : 0;
+
+  for (const line of allocPlan.reservations) {
     if (remaining <= 0) break;
-    const avail = Math.max(0, Number(line.available ?? Number(line.on_hand) - Number(line.reserved)));
-    const take = Math.min(remaining, avail);
+    const take = Math.min(remaining, line.quantity);
     if (take <= 0) continue;
 
     if (line.warehouse_id) {
@@ -776,21 +819,50 @@ export async function toolWarehouseAllocate(input: {
            ON CONFLICT (shipment_id, warehouse_id, sku) WHERE state = 'HELD' DO NOTHING`,
           [shipmentId, line.warehouse_id, line.sku, take],
         ).catch(() => {});
-        reservedLines.push({ warehouse: line.warehouse, quantity: take });
+        reservedLines.push({ warehouse: line.warehouse, sku: line.sku, quantity: take });
         remaining -= take;
-        mutations.push(`inventory.reserve(${line.warehouse}:${take})`);
+        mutations.push(`inventory.reserve(${line.warehouse}:${line.sku}:${take})`);
       }
     }
   }
 
+  // Concurrent reservation race guard: if warehouse stock was expected and couldn't be fully reserved, raise exception
+  if (
+    allocPlan.allocationMode === "WAREHOUSE_STOCK" &&
+    allocPlan.reservations.some((r) => Boolean(r.warehouse_id)) &&
+    remaining > 0
+  ) {
+    const msg = `Concurrent reservation shortfall for SKU ${allocPlan.resolvedSku}: reserved ${neededQty - remaining} of ${neededQty} unit(s).`;
+    await syncOrderState(input.orderId, input.orderReference, "EXCEPTION");
+    await query(`UPDATE shipments SET state = $1, updated_at = now() WHERE id = $2`, [
+      "EXCEPTION",
+      shipmentId,
+    ]);
+    await query(
+      `INSERT INTO exceptions (shipment_id, kind, severity, state, detected_by, summary, detail)
+       VALUES ($1, 'ALLOCATION_SHORT', 'HIGH', 'OPEN', 'agent:warehouse-coordination', $2, $3::jsonb)
+       ON CONFLICT DO NOTHING`,
+      [shipmentId, msg, JSON.stringify({ sku: allocPlan.resolvedSku, needed: neededQty, reserved: neededQty - remaining })],
+    ).catch(() => {});
+    mutations.push("shipments.state=EXCEPTION", "exceptions.insert(ALLOCATION_SHORT)");
+    return {
+      stage: "EXCEPTION",
+      allocationSummary: msg,
+      exceptionSummary: msg,
+      mutations,
+    };
+  }
+
   const allocPayload = {
-    sku: "DEFAULT",
+    sku: allocPlan.resolvedSku,
     quantity: neededQty,
+    allocation_mode: allocPlan.allocationMode,
+    lead_time_warning: allocPlan.leadTimeWarning,
     lines: reservedLines,
     rationale:
       reservedLines.length > 0
-        ? `Reserved ${neededQty} unit(s) across ${reservedLines.map((l) => `${l.warehouse} (${l.quantity})`).join(", ")}.`
-        : `Direct pickup staged in ${orderInput.originCity} for ${neededQty} unit(s).`,
+        ? `Reserved ${neededQty} unit(s) of ${allocPlan.resolvedSku} across ${reservedLines.map((l) => `${l.warehouse} (${l.quantity})`).join(", ")}.`
+        : `Direct shipper pickup staged in ${orderInput.originCity} for ${neededQty} unit(s) (${allocPlan.resolvedSku}).`,
     reserved_at: new Date().toISOString(),
   };
 
@@ -808,10 +880,12 @@ export async function toolWarehouseAllocate(input: {
     actor: "agent:warehouse-coordination",
   });
   mutations.push("orders.state=ALLOCATED", "shipments.state=ALLOCATED");
+  if (allocPlan.leadTimeWarning) {
+    mutations.push("warehouse.lead_time_warning");
+  }
 
   // Guardrail: auto-build serpentine pick wave if warehouse has stocked bins
   let waveNote = "";
-  const whOrgId = await resolveScopedOrgId();
   if (whOrgId && reservedLines.length > 0) {
     try {
       const bins = await listWarehouseBins(whOrgId);
@@ -830,9 +904,10 @@ export async function toolWarehouseAllocate(input: {
     }
   }
 
+  const leadNote = allocPlan.leadTimeWarning ? ` Warning: ${allocPlan.leadTimeWarning}` : "";
   return {
     stage: "ALLOCATED",
-    allocationSummary: `${allocPayload.rationale}${waveNote}`,
+    allocationSummary: `${allocPayload.rationale}${waveNote}${leadNote}`,
     exceptionSummary: null,
     mutations,
   };
