@@ -51,6 +51,11 @@ import { getCountryAndPortIntelligence } from "@/lib/knowledge/store";
 import { listCarrierRates } from "@/lib/rates/store";
 import { listProducts } from "@/lib/catalog/store";
 import { computeInventoryEconomics } from "@/lib/planning";
+import {
+  auditShipmentReadiness,
+  getRequiredClosingDocumentsForSector,
+  type ShipmentLifecycleState,
+} from "@/lib/shipments/lifecycle";
 import type { CoreAgentId } from "./catalog";
 import { compactContextSnapshot, getSharedMemoryForAgent } from "./memory";
 
@@ -336,13 +341,27 @@ export async function gatherOperationalContext(
   }
 
   if (agentId === "shipment-management" || agentId === "shipment-tracking") {
-    const [rawShipments, exceptions, documents, customs, drivers] =
+    const [rawShipments, exceptions, documents, customs, drivers, cutoffs] =
       await Promise.all([
         listShipments(),
         openExceptions(),
         listDocuments(),
         listCustoms(),
         listDrivers(),
+        agentId === "shipment-management"
+          ? query<{
+              shipment_id: string;
+              kind: string;
+              due_at: string | Date;
+              completed_at: string | Date | null;
+            }>(
+              `SELECT shipment_id, kind, due_at, completed_at
+                 FROM shipment_cutoffs
+                WHERE completed_at IS NULL
+                ORDER BY due_at ASC
+                LIMIT 20`,
+            ).catch(() => [])
+          : Promise.resolve([]),
       ]);
     const shipments = applyShipmentScope(rawShipments);
     base.shipments = shipments.slice(0, 10).map(summarizeShipment);
@@ -354,6 +373,44 @@ export async function gatherOperationalContext(
       shipments,
       documents,
     });
+    if (agentId === "shipment-management") {
+      const cfgProfile = workspaceConfigBundle?.configuration?.profile ?? null;
+      const sector = cfgProfile?.primarySector ?? primarySectorKey;
+      base.shipmentLifecyclePolicy = {
+        primarySector: sector,
+        primaryIdentifierLabel: primarySectorDef.primaryIdentifierLabel,
+        requiredClosingDocuments: getRequiredClosingDocumentsForSector(sector, false),
+        rule: "Never advance a shipment past customs holds, overdue cutoffs, unverified POD, or open HIGH/CRITICAL exceptions.",
+      };
+      base.activeCutoffs = cutoffs.slice(0, 12).map((c) => ({
+        shipment_id: c.shipment_id,
+        kind: c.kind,
+        due_at: safeIso(c.due_at),
+      }));
+      base.shipmentReadinessAudit = shipments.slice(0, 8).map((s) =>
+        auditShipmentReadiness(s.reference, {
+          currentState: s.state as ShipmentLifecycleState,
+          primarySector: sector,
+          customsRequired: Boolean(s.plan?.customs_required),
+          documents: documents
+            .filter((d) => d.reference === s.reference)
+            .map((d) => ({ kind: d.kind, verified: Boolean(d.verified_at) })),
+          customs: customs
+            .filter((c) => c.reference === s.reference)
+            .map((c) => ({ state: c.clearance_state })),
+          exceptions: exceptions
+            .filter((e) => e.shipment_id === s.id || e.reference === s.reference)
+            .map((e) => ({ kind: e.kind, severity: e.severity, state: e.state })),
+          cutoffs: cutoffs
+            .filter((c) => c.shipment_id === s.id)
+            .map((c) => ({
+              kind: c.kind,
+              dueAt: safeIso(c.due_at) ?? "",
+              completed: Boolean(c.completed_at),
+            })),
+        }),
+      );
+    }
   }
 
   if (agentId === "route-optimization" || agentId === "fleet-management") {

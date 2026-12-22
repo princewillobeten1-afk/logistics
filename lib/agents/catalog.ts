@@ -253,11 +253,11 @@ export const CORE_AGENTS: CoreAgentDefinition[] = [
     name: "Shipment Management Agent",
     domainId: "shipment",
     primaryRole:
-      "Creates and classifies shipments by priority, mode, and handling needs, coordinates schedules, validates paperwork, and verifies POD evidence.",
+      "Governs end-to-end shipment lifecycle transitions strictly by the connected business's sector rules — enforcing legal state gates, 4-hour port/doc cutoffs, customs clearance holds, verified ePOD closure, and unresolved exception checks.",
     capabilities: [
-      "Order-to-shipment classification (hazmat, reefer, international)",
-      "Pickup and delivery window coordination",
-      "Waybill, customs, and POD completeness validation",
+      "Deterministic lifecycle gatekeeper (DRAFT -> BOOKED -> IN_TRANSIT -> DELIVERED -> CLOSED)",
+      "Customs clearance, 4-hour DOC/ISF cutoff, and cold-chain excursion closure gating",
+      "Sector-specific closing document checklists (eBOL, AWB, Commercial Invoice, ePOD)",
     ],
     targetRoute: "/shipments",
     targetLabel: "Shipments",
