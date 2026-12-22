@@ -64,6 +64,7 @@ import { triageException } from "@/lib/exceptions/triage";
 import { auditFinancialHealth, getSectorTargetMarginPct } from "@/lib/finance/audit";
 import { listCodShipments, listInvoices, summarizeFinance } from "@/lib/finance/store";
 import { prioritizePendingApprovals } from "@/lib/approvals/escalation";
+import { computeExecutiveKpiScorecard, getSectorTargetOtdPct } from "@/lib/analytics/kpi";
 import type { CoreAgentId } from "./catalog";
 import { compactContextSnapshot, getSharedMemoryForAgent } from "./memory";
 
@@ -913,6 +914,38 @@ export async function gatherOperationalContext(
       shipments,
       documents,
     });
+    if (agentId === "logistics-analytics") {
+      const cfgProfile = workspaceConfigBundle?.configuration?.profile ?? null;
+      const sector = cfgProfile?.primarySector ?? primarySectorKey;
+      base.analyticsPolicy = {
+        companyName,
+        primarySector: sector,
+        sectorTargetOtdPct: getSectorTargetOtdPct(sector),
+        rule: "Cite exact pre-computed figures from executiveKpiScorecard; benchmark OTIF strictly against this workspace's sectorTargetOtdPct.",
+      };
+      base.executiveKpiScorecard = computeExecutiveKpiScorecard({
+        primarySector: sector,
+        shipments: shipments.map((s) => ({
+          state: s.state,
+          mode:
+            Array.isArray(s.plan?.modes) && typeof s.plan?.modes[0] === "string"
+              ? s.plan.modes[0]
+              : typeof s.plan?.preferred_mode === "string"
+                ? s.plan.preferred_mode
+                : "ROAD",
+          distanceKm: typeof s.plan?.distance_km === "number" ? s.plan.distance_km : null,
+          co2eKg: typeof s.plan?.co2e_kg === "number" ? s.plan.co2e_kg : null,
+          costMinor:
+            typeof s.booking?.amount_minor === "number"
+              ? s.booking.amount_minor
+              : typeof s.plan?.estimated_cost_minor === "number"
+                ? s.plan.estimated_cost_minor
+                : null,
+          meetsDeadline:
+            typeof s.plan?.meets_deadline === "boolean" ? s.plan.meets_deadline : null,
+        })),
+      });
+    }
   }
 
   if (agentId === "workflow-automation") {
