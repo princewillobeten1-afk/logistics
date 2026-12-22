@@ -453,14 +453,14 @@ export const CORE_AGENTS: CoreAgentDefinition[] = [
     name: "Financial Management Agent",
     domainId: "financial",
     primaryRole:
-      "Analyzes transport spend, validates carrier quotes against FX rates and spending caps, reconciles invoices, and finds cost savings.",
+      "Audits carrier payables via 3-way FAP match (Rate + BOL + POD), enforces FMC 30-day D&D billing rules, monitors Cash-on-Delivery (COD) remittances and overdue AR aging, and protects gross margins against sector benchmarks.",
     capabilities: [
-      "Quote variance and FX conversion risk analysis",
-      "Carrier cost vs. transit trade-off evaluation",
-      "Spend-cap compliance and margin protection",
+      "3-way Freight Audit & Pay (FAP) variance, duplicate & missing-POD payout holds",
+      "Sector-calibrated gross margin protection & underwater-load alerts",
+      "Overdue AR aging, COD cash reconciliation & FMC 30-day D&D dispute checks",
     ],
-    targetRoute: "/analytics",
-    targetLabel: "Analytics",
+    targetRoute: "/finance",
+    targetLabel: "Finance & FAP",
     thinkingDepth: "LOW",
     quickPrompts: [
       "Audit current planned costs, carrier quotes, and FX exposure against active spending caps.",

@@ -61,6 +61,8 @@ import {
   getSilenceThresholdHours,
 } from "@/lib/tracking/telemetry";
 import { triageException } from "@/lib/exceptions/triage";
+import { auditFinancialHealth, getSectorTargetMarginPct } from "@/lib/finance/audit";
+import { listCodShipments, listInvoices, summarizeFinance } from "@/lib/finance/store";
 import type { CoreAgentId } from "./catalog";
 import { compactContextSnapshot, getSharedMemoryForAgent } from "./memory";
 
@@ -801,6 +803,8 @@ export async function gatherOperationalContext(
       carriers,
       drivers,
       documents,
+      invoices,
+      codShipments,
     ] = await Promise.all([
       listShipments(),
       legStats(),
@@ -812,9 +816,47 @@ export async function gatherOperationalContext(
       listCarriers(),
       listDrivers(),
       listDocuments(),
+      agentId === "financial-management"
+        ? listInvoices(verifiedOrgId).catch(() => [])
+        : Promise.resolve([]),
+      agentId === "financial-management"
+        ? listCodShipments(verifiedOrgId).catch(() => [])
+        : Promise.resolve([]),
     ]);
     base.shipments = shipments.slice(0, 20).map(summarizeShipment);
     base.legStatsByMode = legs;
+    if (agentId === "financial-management") {
+      const cfgProfile = workspaceConfigBundle?.configuration?.profile ?? null;
+      const sector = cfgProfile?.primarySector ?? primarySectorKey;
+      base.financialPolicy = {
+        primarySector: sector,
+        targetMinGrossMarginPct: getSectorTargetMarginPct(sector),
+        fapTolerancePct: 5,
+        fmcDdRuleDays: 30,
+        rule: "Block carrier payouts with >5% FAP variance, missing POD, duplicate invoice, or active bank-change lock; flag overdue AR and unremitted COD > 48h.",
+      };
+      base.financeSummary = summarizeFinance(invoices, codShipments);
+      base.financialHealthAudit = auditFinancialHealth({
+        invoices: invoices.map((i) => ({
+          id: i.id,
+          number: i.number ?? i.id.slice(0, 8),
+          direction: i.direction,
+          state: i.state,
+          amount_minor: i.amount_minor,
+          currency: i.currency,
+          due_at: i.due_at,
+          fap_flagged: !i.rate_verified,
+          match_status: i.match_status,
+        })),
+        codShipments: codShipments.map((c) => ({
+          reference: c.reference,
+          state: c.state,
+          cod_amount_minor: c.cod_amount_minor,
+          cod_status: c.cod_status,
+          updated_at: c.updated_at,
+        })),
+      });
+    }
     base.fxRates = rates;
     base.activePolicy = policy;
     base.pendingApprovals = approvals;
