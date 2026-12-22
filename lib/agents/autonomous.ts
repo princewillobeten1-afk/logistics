@@ -11,6 +11,11 @@ import { recordAudit } from "@/lib/audit";
 import { identityQuery, query, runWithOrgScope } from "@/lib/db";
 import { calculateShipmentPlan } from "@/lib/planning";
 import { getWorkspaceConfiguration } from "@/lib/business-config/store";
+import {
+  buildPrivacySafeTrackingPrompt,
+  buildTenantBrandedGreeting,
+  sanitizeSupportOutboundReply,
+} from "@/lib/support/guardrails";
 import { assertVerifiedOrgId } from "@/lib/tenant-guard";
 
 export type IntakeSourceChannel =
@@ -2242,40 +2247,23 @@ export async function processOmnichannelSupportTurn({
             activeNote = `\n\nYour latest shipment ${rows[0].reference} (${o} to ${d}) is currently ${rows[0].state.replace(/_/g, " ")}.`;
           }
         }
-        const greetName =
-          mergedCustomerName &&
-          !/^(Customer|Visitor|Website\s+Visitor|Web\s+Visitor|Telegram\s+\d+|WhatsApp\s+\d+|Widget\s+|hub-sandbox|portal:)/i.test(
-            mergedCustomerName,
-          )
-            ? ` ${mergedCustomerName}`
-            : "";
-        fallbackReply =
-          `Hello${greetName}! Welcome to Logistics Support — I'm here to help with your shipments and bookings.\n\n` +
-          `You can:\n` +
-          `• Book a shipment (just tell me the pickup city, delivery city, what items you're sending, and the weight)\n` +
-          `• Track an active shipment (share a reference like LG-10421)\n` +
-          `• Request a route change or report a delivery issue${activeNote}`;
+        const orgNameRows = await query<{ name: string | null }>(
+          `SELECT name FROM organisations WHERE id = $1 LIMIT 1`,
+          [effectiveOrgId],
+        ).catch(() => []);
+        const supportBrandName = orgNameRows[0]?.name?.trim() || null;
+        fallbackReply = buildTenantBrandedGreeting({
+          companyName: supportBrandName,
+          customerName: mergedCustomerName,
+          activeOwnedShipmentNote: activeNote,
+        });
       } else if (fallbackIntent === "TRACKING_INQUIRY" && !refCandidate && !effectiveShipmentId) {
-        const recent = await query<{
-          reference: string;
-          state: string;
-          origin: Record<string, unknown>;
-          destination: Record<string, unknown>;
-        }>(
-          `SELECT reference, state, origin, destination FROM shipments ORDER BY updated_at DESC LIMIT 3`,
-        );
-        if (recent.length > 0) {
-          const list = recent
-            .map(
-              (r) =>
-                `• ${r.reference} (${String(r.origin?.city ?? "?")} → ${String(r.destination?.city ?? "?")}): ${r.state.replace(/_/g, " ")}`,
-            )
-            .join("\n");
-          fallbackReply = `I'd be happy to check on your shipment! Please share your tracking reference (for example ${recent[0].reference}), or let me know your pickup city, delivery city, cargo, and weight if you'd like to book a new order.\n\nRecent active shipments:\n${list}`;
-        } else {
-          fallbackReply =
-            "I'm connected and ready to help! Share a shipment reference (e.g. LG-10421) to track cargo, or tell me your pickup city, delivery city, cargo, and weight to book a new shipment.";
-        }
+        // Privacy guard: NEVER expose other customers' shipments when no reference is supplied.
+        const orgNameRows = await query<{ name: string | null }>(
+          `SELECT name FROM organisations WHERE id = $1 LIMIT 1`,
+          [effectiveOrgId],
+        ).catch(() => []);
+        fallbackReply = buildPrivacySafeTrackingPrompt(orgNameRows[0]?.name?.trim() || null);
       }
     }
 
@@ -2417,9 +2405,9 @@ export async function processOmnichannelSupportTurn({
     } else if (aiReplyText) {
       outboundReply = replyClaimsBooked
         ? formatRememberedDraftPrompt()
-        : sanitizeCustomerFacingReply(aiReplyText);
+        : sanitizeSupportOutboundReply(sanitizeCustomerFacingReply(aiReplyText));
     } else if (fallbackReply) {
-      outboundReply = fallbackReply;
+      outboundReply = sanitizeSupportOutboundReply(fallbackReply);
     } else if (lookupRef) {
       // Deterministic allowlisted tracking fallback — never exposes buy rates/margins or internal errors.
       const tracked = await query<{

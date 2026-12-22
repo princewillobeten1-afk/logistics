@@ -413,11 +413,11 @@ export const CORE_AGENTS: CoreAgentDefinition[] = [
     name: "AI Customer Support Agent",
     domainId: "customer_experience",
     primaryRole:
-      "Handles inbound customer tracking and booking inquiries via web chat and messaging channels using strictly allowlisted shipment facts.",
+      "Handles inbound customer tracking and booking inquiries via Telegram, WhatsApp, and web chat strictly branded to the connected business — enforcing zero cross-customer data disclosure, zero internal-secret leakage (Pickup OTP, driver links, buy margins), and business-scope booking checks.",
     capabilities: [
-      "Zero-leakage customer-safe status & ETA answers",
-      "Guided conversational shipment booking intake",
-      "Automatic escalation handoff on complaints or claims",
+      "Strict tenant-branded support & zero cross-customer shipment privacy guard",
+      "Zero-leakage redaction (Pickup OTPs, driver magic links, buy rates, internal jargon)",
+      "Guided 4-field conversational booking with pre-booking business-scope validation",
     ],
     targetRoute: "/support",
     targetLabel: "Support inbox",

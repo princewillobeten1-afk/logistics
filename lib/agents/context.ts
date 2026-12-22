@@ -747,6 +747,15 @@ export async function gatherOperationalContext(
   }
 
   if (agentId === "ai-customer-support" || agentId === "customer-communication") {
+    const cfgProfile = workspaceConfigBundle?.configuration?.profile ?? null;
+    if (agentId === "ai-customer-support") {
+      base.customerSupportPolicy = {
+        companyName,
+        primarySector: cfgProfile?.primarySector ?? primarySectorKey,
+        allowedModes: cfgProfile?.transportModes ?? ["ROAD"],
+        rule: "Always speak strictly as this company's support team; NEVER disclose other customers' tracking numbers, internal Pickup OTPs, /driver/ magic links, carrier buy rates, or internal agent jargon.",
+      };
+    }
     const [customers, communications, threads, shipments] = await Promise.all([
       listCustomers(),
       listCommunications(),
