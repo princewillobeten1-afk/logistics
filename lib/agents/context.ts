@@ -65,6 +65,7 @@ import { auditFinancialHealth, getSectorTargetMarginPct } from "@/lib/finance/au
 import { listCodShipments, listInvoices, summarizeFinance } from "@/lib/finance/store";
 import { prioritizePendingApprovals } from "@/lib/approvals/escalation";
 import { computeExecutiveKpiScorecard, getSectorTargetOtdPct } from "@/lib/analytics/kpi";
+import { summarizePipelineHealth, triageDeadWorkItems } from "@/lib/automation/triage";
 import type { CoreAgentId } from "./catalog";
 import { compactContextSnapshot, getSharedMemoryForAgent } from "./memory";
 
@@ -949,13 +950,50 @@ export async function gatherOperationalContext(
   }
 
   if (agentId === "workflow-automation") {
-    const [documents, customs, dead, policy, usage] = await Promise.all([
+    const [documents, customs, dead, policy, usage, connectors] = await Promise.all([
       listDocuments(),
       listCustoms(),
       deadWork(),
       activePolicy(),
       modelUsage(),
+      query<{
+        name: string;
+        provider: string;
+        status: string;
+        last_error: string | null;
+      }>(
+        `SELECT name, provider, status, last_error
+           FROM external_integrations
+          ORDER BY updated_at DESC
+          LIMIT 20`,
+      ).catch(() => []),
     ]);
+    const triagedDead = triageDeadWorkItems(
+      dead.map((d) => ({
+        id: d.id,
+        kind: d.kind,
+        attempts: d.attempts,
+        last_error: d.last_error,
+        reference: d.reference,
+      })),
+    );
+    const unverifiedCount = documents.filter((d) => !d.verified_at).length;
+    const heldCustomsCount = customs.filter((c) =>
+      ["HELD", "REJECTED", "INSPECTION"].includes(c.clearance_state.toUpperCase()),
+    ).length;
+
+    base.workflowAutomationPolicy = {
+      companyName,
+      primarySector: primarySectorKey,
+      rule: "Only recommend auto-retry for SAFE_AUTO_RETRY transient errors; NEVER retry FIX_CREDENTIALS (401/403) before credentials are rotated.",
+    };
+    base.pipelineHealthSummary = summarizePipelineHealth({
+      triagedDeadWork: triagedDead,
+      unverifiedDocumentsCount: unverifiedCount,
+      heldCustomsCount,
+      connectors,
+    });
+    base.triagedDeadWork = triagedDead;
     base.documents = documents.slice(0, 20);
     base.customs = customs.slice(0, 20);
     base.stalledDeadWork = dead;
