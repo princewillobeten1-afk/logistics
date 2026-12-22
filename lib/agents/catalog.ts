@@ -353,11 +353,11 @@ export const CORE_AGENTS: CoreAgentDefinition[] = [
     name: "Order Management Agent",
     domainId: "order_warehouse",
     primaryRole:
-      "Processes incoming orders across API, email, CSV, and chat intake, checking address deliverability, quantities, and deadline plausibility.",
+      "Validates incoming orders across API, email, CSV, and chat intake strictly against the connected business's SKU catalog, operating scope, deadline plausibility, duplicate protection, and cross-border/ocean cutoff requirements.",
     capabilities: [
-      "Intake channel completeness and deliverability verification",
-      "DRAFT-to-VALIDATED readiness checks",
-      "Feasibility validation against warehouse dispatch lead times",
+      "SKU catalog enrichment (unit weight, LxWxH volume, hazmat, cold-chain)",
+      "Business-scope & duplicate-order intake gating (DRAFT -> VALIDATED | NEEDS_INFO)",
+      "Incoterms 2020, COGSA itemization, and automatic DOC_CUTOFF / ISF 10+2 scheduling",
     ],
     targetRoute: "/orders",
     targetLabel: "Orders",

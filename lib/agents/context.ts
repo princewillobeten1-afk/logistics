@@ -49,6 +49,7 @@ import { getWorkspaceConfiguration } from "@/lib/business-config/store";
 import { SECTOR_CATALOG } from "@/lib/business-config/types";
 import { getCountryAndPortIntelligence } from "@/lib/knowledge/store";
 import { listCarrierRates } from "@/lib/rates/store";
+import { listProducts } from "@/lib/catalog/store";
 import type { CoreAgentId } from "./catalog";
 import { compactContextSnapshot, getSharedMemoryForAgent } from "./memory";
 
@@ -455,12 +456,42 @@ export async function gatherOperationalContext(
   }
 
   if (agentId === "order-management" || agentId === "warehouse-coordination") {
-    const [orders, rawDrafts, rawWarehouses, rawInventory] = await Promise.all([
-      listOrders(),
-      listShipments("DRAFT"),
-      listWarehouses(),
-      listInventory(),
-    ]);
+    const [orders, rawDrafts, rawWarehouses, rawInventory, skuCatalog, recentCustomers] =
+      await Promise.all([
+        listOrders(),
+        listShipments("DRAFT"),
+        listWarehouses(),
+        listInventory(),
+        agentId === "order-management"
+          ? listProducts(verifiedOrgId).catch(() => [])
+          : Promise.resolve([]),
+        agentId === "order-management" ? listCustomers().catch(() => []) : Promise.resolve([]),
+      ]);
+    if (agentId === "order-management") {
+      const cfgProfile = workspaceConfigBundle?.configuration?.profile ?? null;
+      const cfgApproved = workspaceConfigBundle?.configuration?.approvedConfig ?? null;
+      base.intakeValidationRules = {
+        primarySector: cfgProfile?.primarySector ?? null,
+        allowedModes: cfgProfile?.transportModes ?? ["ROAD"],
+        defaultSlaHours: cfgApproved?.defaultSlaHours ?? 72,
+        rule: "Validate orders against workspace SKU catalog, operating modes, deadline plausibility, and cross-border customs requirements; hold out-of-scope or incomplete orders in NEEDS_INFO.",
+      };
+      base.skuCatalog = skuCatalog.slice(0, 20).map((p) => ({
+        sku: p.sku,
+        name: p.name,
+        weight_kg: p.weight_kg,
+        chargeable_weight_kg: p.chargeable_weight_kg,
+        hazmat_class: p.hazmat_class,
+        un_number: p.un_number,
+        temp_min_c: p.temp_min_c,
+        temp_max_c: p.temp_max_c,
+      }));
+      base.recentCustomers = recentCustomers.slice(0, 12).map((c) => ({
+        code: c.code,
+        name: c.name,
+        default_currency: c.default_currency,
+      }));
+    }
     const warehouses = filterByBranchScope(rawWarehouses, scopeUser, (w) => [
       w.code,
       w.city,

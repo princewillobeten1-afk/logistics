@@ -37,6 +37,8 @@ import {
   searchLogisticsKnowledge,
 } from "@/lib/knowledge/store";
 import { listCarrierRates, matchBestCarrierRate } from "@/lib/rates/store";
+import { listProducts } from "@/lib/catalog/store";
+import { validateAndEnrichOrderIntake } from "@/lib/orders/validation";
 import type { CoreAgentId } from "./catalog";
 import type { GraphOrderInput, GraphStage } from "./graph-state";
 
@@ -283,12 +285,13 @@ export async function toolOrderCreateAndValidate(input: {
   mutations: string[];
 }> {
   const { orderInput } = input;
-  const { businessContext } = await loadPlanningBusinessContext({
+  const { orgId: scopedOrgId, businessContext } = await loadPlanningBusinessContext({
     originCity: orderInput.originCity,
     destinationCity: orderInput.destinationCity,
     reeferRequired: orderInput.reefer,
     hazmatRequired: orderInput.hazmat,
   });
+  const catalog = scopedOrgId ? await listProducts(scopedOrgId).catch(() => []) : [];
   const planEstimate = calculateShipmentPlan({
     originCity: orderInput.originCity,
     destinationCity: orderInput.destinationCity,
@@ -298,9 +301,55 @@ export async function toolOrderCreateAndValidate(input: {
     currency: orderInput.currency,
     businessContext,
   });
+  const validation = validateAndEnrichOrderIntake({
+    orderInput,
+    planEstimate,
+    businessContext,
+    catalog,
+  });
 
   const { orderSource, createdVia } = mapChannelToOrderSource(input.sourceChannel);
   const mutations: string[] = [];
+
+  // 0. Duplicate order protection (last 5 minutes matching fingerprint — Postgres only)
+  if (!isUsingLocalStore()) {
+    try {
+      const dupRows = await query<{
+        order_id: string;
+        order_ref: string;
+        customer_id: string | null;
+        shipment_id: string | null;
+        shipment_ref: string | null;
+        state: string;
+      }>(
+        `SELECT o.id AS order_id, o.reference AS order_ref, o.customer_id,
+                s.id AS shipment_id, s.reference AS shipment_ref, COALESCE(s.state, o.state) AS state
+           FROM orders o
+           LEFT JOIN shipments s ON s.order_id = o.id
+          WHERE o.raw->>'dedupFingerprint' = $1
+            AND o.created_at >= now() - interval '5 minutes'
+          ORDER BY o.created_at DESC
+          LIMIT 1`,
+        [validation.dedupFingerprint],
+      );
+      if (dupRows[0]?.order_id && dupRows[0]?.order_ref) {
+        const existing = dupRows[0];
+        mutations.push(`orders.deduplicated(${existing.order_ref})`);
+        return {
+          customerId: existing.customer_id,
+          orderId: existing.order_id,
+          orderReference: existing.order_ref,
+          shipmentId: existing.shipment_id,
+          shipmentReference: existing.shipment_ref ?? existing.order_ref,
+          stage: (existing.state as GraphStage) || "VALIDATED",
+          summary: `Deduplicated repeat submission — reused existing order ${existing.order_ref}${existing.shipment_ref ? ` / shipment ${existing.shipment_ref}` : ""}.`,
+          mutations,
+        };
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
 
   // 1. Upsert Customer
   let customerId: string | null = null;
@@ -358,11 +407,18 @@ export async function toolOrderCreateAndValidate(input: {
     originCity: orderInput.originCity,
     destinationCity: orderInput.destinationCity,
     cargoDescription: orderInput.cargoDescription,
-    weightKg: planEstimate.weightKg,
+    sku: validation.matchedSku,
+    weightKg: validation.resolvedWeightKg,
+    weightEstimated: validation.weightEstimated,
+    volumeCbm: validation.resolvedVolumeCbm,
+    hazmat: validation.resolvedHazmat,
+    reefer: validation.resolvedReefer,
     quantity,
     itemsCount: quantity,
     hsCode: orderInput.hsCode ?? null,
     incoterm: orderInput.incoterm ?? null,
+    complianceWarnings: validation.complianceWarnings,
+    dedupFingerprint: validation.dedupFingerprint,
     notes: orderInput.notes || input.rawMessage.slice(0, 400),
   };
 
@@ -382,6 +438,9 @@ export async function toolOrderCreateAndValidate(input: {
   const orderId = orderRows[0]?.id ?? null;
   if (orderRows[0]?.reference) orderReference = orderRows[0].reference;
   mutations.push(`orders.insert(${orderReference})`);
+  if (validation.matchedProduct) {
+    mutations.push(`catalog.sku_matched(${validation.matchedSku})`);
+  }
 
   if (orderId) {
     if (customerId) {
@@ -392,9 +451,9 @@ export async function toolOrderCreateAndValidate(input: {
     }
     await query(
       `INSERT INTO order_items (order_id, line_no, sku, description, quantity)
-       VALUES ($1, 1, 'DEFAULT', $2, $3)
+       VALUES ($1, 1, $2, $3, $4)
        ON CONFLICT (order_id, line_no) DO NOTHING`,
-      [orderId, orderInput.cargoDescription, quantity],
+      [orderId, validation.matchedSku, orderInput.cargoDescription, quantity],
     ).catch(() => {});
   }
 
@@ -427,13 +486,16 @@ export async function toolOrderCreateAndValidate(input: {
       JSON.stringify(destObj),
       JSON.stringify({
         description: orderInput.cargoDescription,
-        weight_kg: planEstimate.weightKg,
+        sku: validation.matchedSku,
+        weight_kg: validation.resolvedWeightKg,
+        weight_estimated: validation.weightEstimated,
+        ...(validation.resolvedVolumeCbm ? { volume_cbm: validation.resolvedVolumeCbm } : {}),
         quantity,
         preferred_mode: planEstimate.mode,
         ...(orderInput.hsCode ? { hs_code: orderInput.hsCode } : {}),
         ...(orderInput.incoterm ? { incoterm: orderInput.incoterm } : {}),
-        hazmat: Boolean(orderInput.hazmat),
-        reefer: Boolean(orderInput.reefer),
+        hazmat: validation.resolvedHazmat,
+        reefer: validation.resolvedReefer,
       }),
       planEstimate.deadlineIso,
       JSON.stringify({
@@ -469,22 +531,24 @@ export async function toolOrderCreateAndValidate(input: {
   }
 
   // 4. Validate Order (DRAFT -> VALIDATED | NEEDS_INFO)
-  const reqTs = planEstimate.deadlineIso ? Date.parse(planEstimate.deadlineIso) : NaN;
-  const deadlineBlocked =
-    Boolean(orderInput.deadlineIso) && Number.isFinite(reqTs) && reqTs < Date.now() - 60_000;
-
   if (shipmentId) {
     await appendShipmentEvent({
       shipmentId,
       type: "order.received",
       fromState: null,
       toState: "DRAFT",
-      payload: { orderReference, customerName: custName, sourceChannel: input.sourceChannel },
+      payload: {
+        orderReference,
+        customerName: custName,
+        sku: validation.matchedSku,
+        sourceChannel: input.sourceChannel,
+      },
       actor: "agent:order-management",
     });
   }
 
-  if (deadlineBlocked) {
+  if (!validation.valid) {
+    const reasonText = validation.blockingReasons.join(" ");
     await syncOrderState(orderId, orderReference, "NEEDS_INFO");
     if (shipmentId) {
       await query(`UPDATE shipments SET state = $1, updated_at = now() WHERE id = $2`, [
@@ -496,7 +560,11 @@ export async function toolOrderCreateAndValidate(input: {
         type: "order.info_requested",
         fromState: "DRAFT",
         toState: "NEEDS_INFO",
-        payload: { reason: "Requested delivery deadline is in the past.", orderReference },
+        payload: {
+          reasons: validation.blockingReasons,
+          reason: reasonText,
+          orderReference,
+        },
         actor: "agent:order-management",
       });
     }
@@ -508,39 +576,18 @@ export async function toolOrderCreateAndValidate(input: {
       shipmentId,
       shipmentReference,
       stage: "NEEDS_INFO",
-      summary: `Order ${orderReference} for ${custName} held in NEEDS_INFO because the requested delivery deadline is in the past.`,
+      summary: `Order ${orderReference} for ${custName} held in NEEDS_INFO: ${reasonText}`,
       mutations,
     };
   }
 
-  // Guardrails: Incoterms 2020 & COGSA single-package itemization check
-  const incoWarnings = checkIncotermWarnings({
-    incoterm: orderInput.incoterm,
-    mode: orderInput.preferredMode ?? planEstimate.mode,
-    cargoText: orderInput.cargoDescription,
-  });
-  const cogsaRisk = isCogsaSinglePackageRisk({
-    pieces: quantity,
-    weightKg: planEstimate.weightKg,
-    cargoText: orderInput.cargoDescription,
-  });
-  const complianceNotes: string[] = incoWarnings.map((w) => w.message);
-  if (cogsaRisk) {
-    complianceNotes.push("COGSA single-package risk: itemize inner cartons on BOL to avoid $500/container liability cap.");
-  }
+  const complianceNotes = validation.complianceWarnings;
   if (complianceNotes.length > 0) {
     mutations.push(`compliance.warnings(${complianceNotes.length})`);
   }
 
-  // Auto-create port/documentation cutoff clocks for ocean or cross-border shipments
-  const scopedOrgId = await resolveScopedOrgId();
-  const isCrossBorder = Boolean(
-    orderInput.originCountry &&
-      orderInput.destinationCountry &&
-      orderInput.originCountry.trim().toLowerCase() !== orderInput.destinationCountry.trim().toLowerCase(),
-  );
-  const isOcean = String(orderInput.preferredMode ?? planEstimate.mode).toUpperCase() === "OCEAN";
-  if (scopedOrgId && shipmentId && (isOcean || isCrossBorder || orderInput.incoterm)) {
+  // Auto-create port/documentation cutoff clocks for ocean (SEA) or cross-border shipments
+  if (scopedOrgId && shipmentId && validation.shouldScheduleDocCutoff) {
     const baseMs = orderInput.deadlineIso ? new Date(orderInput.deadlineIso).getTime() : Date.now() + 72 * 3600_000;
     const docDue = new Date(Math.max(Date.now() + 12 * 3600_000, baseMs - 48 * 3600_000)).toISOString();
     await createShipmentCutoff(scopedOrgId, {
@@ -550,7 +597,7 @@ export async function toolOrderCreateAndValidate(input: {
       notes: "Auto-scheduled by Order Management Agent.",
     }).catch(() => {});
     mutations.push("cutoffs.create(DOC_CUTOFF)");
-    if (isOcean) {
+    if (validation.shouldScheduleIsfCutoff) {
       await createShipmentCutoff(scopedOrgId, {
         shipmentId,
         kind: "ISF_10_2",
@@ -572,7 +619,14 @@ export async function toolOrderCreateAndValidate(input: {
       type: "order.validated",
       fromState: "DRAFT",
       toState: "VALIDATED",
-      payload: { orderReference, customerName: custName, weightKg: planEstimate.weightKg, quantity, complianceNotes },
+      payload: {
+        orderReference,
+        customerName: custName,
+        sku: validation.matchedSku,
+        weightKg: validation.resolvedWeightKg,
+        quantity,
+        complianceNotes,
+      },
       actor: "agent:order-management",
     });
   }
@@ -585,7 +639,7 @@ export async function toolOrderCreateAndValidate(input: {
     shipmentId,
     shipmentReference,
     stage: "VALIDATED",
-    summary: `Validated order ${orderReference} / shipment ${shipmentReference} for ${custName} (${quantity} unit(s), ${planEstimate.weightKg}kg, ${orderInput.originCity} -> ${orderInput.destinationCity}).${
+    summary: `Validated order ${orderReference} / shipment ${shipmentReference} for ${custName} (${quantity} unit(s), ${validation.resolvedWeightKg}kg${validation.matchedProduct ? `, SKU ${validation.matchedSku}` : ""}, ${orderInput.originCity} -> ${orderInput.destinationCity}).${
       complianceNotes.length > 0 ? ` Compliance notes: ${complianceNotes.join(" ")}` : ""
     }`,
     mutations,
