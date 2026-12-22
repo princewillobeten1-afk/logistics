@@ -1062,44 +1062,70 @@ export async function toolRoutePlanAndFleetAssign(input: {
   let equipmentWarning: string | null = null;
 
   if (plan.executionModel !== "BROKERED_CARRIER") {
-    const vehicles = await query<{
-      id: string;
-      mode: string;
-      identifiers: Record<string, unknown> | null;
-      capacity_kg: number | string | null;
-      reefer?: boolean | null;
-      hazmat_certified?: boolean | null;
-      assigned_to?: string | null;
-    }>(
-      `SELECT c.id, c.mode, c.identifiers, c.capacity_kg, c.reefer, c.hazmat_certified,
-              (SELECT s.reference FROM shipment_legs sl
-                 JOIN shipments s ON s.id = sl.shipment_id
-                WHERE sl.conveyance_id = c.id
-                  AND sl.state IN ('PLANNED', 'BOOKED', 'IN_TRANSIT')
-                  AND sl.shipment_id <> $2
-                LIMIT 1) AS assigned_to
-         FROM conveyances c
-        WHERE c.active = true
-          AND upper(c.mode) = upper($1)
-        LIMIT 30`,
-      [plan.mode, shipmentId],
-    ).catch(() => []);
+    const [vehicles, oosRows] = await Promise.all([
+      query<{
+        id: string;
+        mode: string;
+        identifiers: Record<string, unknown> | null;
+        capacity_kg: number | string | null;
+        reefer?: boolean | null;
+        hazmat_certified?: boolean | null;
+        assigned_to?: string | null;
+      }>(
+        `SELECT c.id, c.mode, c.identifiers, c.capacity_kg, c.reefer, c.hazmat_certified,
+                (SELECT s.reference FROM shipment_legs sl
+                   JOIN shipments s ON s.id = sl.shipment_id
+                  WHERE sl.conveyance_id = c.id
+                    AND sl.state IN ('PLANNED', 'BOOKED', 'IN_TRANSIT')
+                    AND sl.shipment_id <> $2
+                  LIMIT 1) AS assigned_to
+           FROM conveyances c
+          WHERE c.active = true
+            AND upper(c.mode) = upper($1)
+          LIMIT 30`,
+        [plan.mode, shipmentId],
+      ).catch(() => []),
+      isUsingLocalStore()
+        ? Promise.resolve([])
+        : query<{ conveyance_id: string | null; unit_label: string | null }>(
+            `SELECT DISTINCT conveyance_id, unit_label
+               FROM fleet_maintenance_logs
+              WHERE out_of_service = true`,
+          ).catch(() => []),
+    ]);
+
+    const oosIds = new Set(
+      oosRows.map((r) => r.conveyance_id).filter((id): id is string => Boolean(id)),
+    );
+    const oosLabels = new Set(
+      oosRows
+        .map((r) => r.unit_label?.trim().toUpperCase())
+        .filter((l): l is string => Boolean(l)),
+    );
 
     const vehicleByReg = new Map<string, (typeof vehicles)[number]>();
-    const candidates = vehicles.map((v) => {
-      const ids = v.identifiers ?? {};
-      const reg = String(ids.registration ?? ids.name ?? ids.code ?? v.id.slice(0, 8));
-      vehicleByReg.set(reg.toUpperCase(), v);
-      return {
-        registration: reg,
-        active: true,
-        assigned_to: v.assigned_to ?? null,
-        capacity_kg: v.capacity_kg,
-        reefer: Boolean(v.reefer),
-        hazmat_certified: Boolean(v.hazmat_certified),
-        mode: v.mode,
-      };
-    });
+    const candidates = vehicles
+      .filter((v) => {
+        if (oosIds.has(v.id)) return false;
+        const ids = v.identifiers ?? {};
+        const reg = String(ids.registration ?? ids.name ?? ids.code ?? "").trim().toUpperCase();
+        if (reg && oosLabels.has(reg)) return false;
+        return true;
+      })
+      .map((v) => {
+        const ids = v.identifiers ?? {};
+        const reg = String(ids.registration ?? ids.name ?? ids.code ?? v.id.slice(0, 8));
+        vehicleByReg.set(reg.toUpperCase(), v);
+        return {
+          registration: reg,
+          active: true,
+          assigned_to: v.assigned_to ?? null,
+          capacity_kg: v.capacity_kg,
+          reefer: Boolean(v.reefer),
+          hazmat_certified: Boolean(v.hazmat_certified),
+          mode: v.mode,
+        };
+      });
 
     const bestFit = matchBestConveyance(
       {

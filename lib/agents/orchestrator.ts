@@ -1050,12 +1050,23 @@ export async function runFleetOptimizationWithGemini(): Promise<{
   const startedAt = Date.now();
   const { listShipments, listConveyances, listDrivers, listLocations } = await import("@/lib/queries");
   const { findNearbyDrivers, resolveCityCoordinates } = await import("@/lib/driver-dispatch");
-  const [allShipments, conveyances, drivers, locations] = await Promise.all([
+  const { isUsingLocalStore } = await import("@/lib/db");
+  const [allShipments, conveyances, drivers, locations, oosRows] = await Promise.all([
     listShipments(),
     listConveyances(),
     listDrivers(),
     listLocations(),
+    isUsingLocalStore()
+      ? Promise.resolve([])
+      : query<{ unit_label: string | null }>(
+          `SELECT DISTINCT unit_label FROM fleet_maintenance_logs WHERE out_of_service = true`,
+        ).catch(() => []),
   ]);
+  const outOfServiceRegistrations = new Set(
+    oosRows
+      .map((r) => r.unit_label?.trim().toUpperCase())
+      .filter((u): u is string => Boolean(u)),
+  );
   const eligible = allShipments.filter((s) =>
     ["ALLOCATED", "PLANNED", "SOURCING"].includes(s.state),
   );
@@ -1074,6 +1085,9 @@ export async function runFleetOptimizationWithGemini(): Promise<{
               requireReefer: Boolean(s.cargo?.reefer || s.cargo?.temperature_c),
               minPayloadKg:
                 typeof s.cargo?.weight_kg === "number" ? s.cargo.weight_kg : undefined,
+              estimatedLegHours:
+                typeof s.plan?.transit_hours === "number" ? s.plan.transit_hours : undefined,
+              outOfServiceRegistrations,
             },
             locations,
           )
@@ -1214,7 +1228,12 @@ export async function runFleetOptimizationWithGemini(): Promise<{
   const shipByRef = new Map(eligible.map((s) => [s.reference.toUpperCase(), s]));
   const validRegistrations = new Set(
     conveyances
-      .filter((c) => c.active && c.registration)
+      .filter(
+        (c) =>
+          c.active &&
+          c.registration &&
+          !outOfServiceRegistrations.has(c.registration.trim().toUpperCase()),
+      )
       .map((c) => c.registration!.trim().toUpperCase()),
   );
   const registrationLookup = new Map(

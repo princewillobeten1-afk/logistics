@@ -357,7 +357,7 @@ export async function gatherOperationalContext(
   }
 
   if (agentId === "route-optimization" || agentId === "fleet-management") {
-    const [rawShipments, conveyances, drivers, legs, lanes, locations, carrierRates] =
+    const [rawShipments, conveyances, drivers, legs, lanes, locations, carrierRates, oosLogs] =
       await Promise.all([
         listShipments(),
         listConveyances(),
@@ -368,12 +368,45 @@ export async function gatherOperationalContext(
         agentId === "route-optimization"
           ? listCarrierRates(verifiedOrgId).catch(() => [])
           : Promise.resolve([]),
+        agentId === "fleet-management"
+          ? query<{
+              unit_label: string;
+              log_type: string;
+              defect_notes: string | null;
+              performed_at: string | Date;
+            }>(
+              `SELECT unit_label, log_type, defect_notes, performed_at
+                 FROM fleet_maintenance_logs
+                WHERE out_of_service = true
+                ORDER BY performed_at DESC
+                LIMIT 15`,
+            ).catch(() => [])
+          : Promise.resolve([]),
       ]);
     const shipments = applyShipmentScope(rawShipments);
     base.planningAndTransitShipments = shipments
       .filter((s) => !["CLOSED", "CANCELLED", "FAILED"].includes(s.state))
       .slice(0, hasFocus ? 6 : 12)
       .map(summarizeShipment);
+    if (agentId === "fleet-management") {
+      const cfgProfile = workspaceConfigBundle?.configuration?.profile ?? null;
+      const sector = cfgProfile?.primarySector ?? null;
+      const ownsFleet =
+        sector !== "FREIGHT_BROKERAGE_3PL" && sector !== "GLOBAL_FORWARDER_MARITIME";
+      base.fleetOperatingPolicy = {
+        primarySector: sector,
+        ownsFleet,
+        rule: ownsFleet
+          ? "Enforce FMCSA 11h drive / 14h duty HOS, valid driver licences, and hard-block any vehicle with an active out_of_service DVIR."
+          : "This workspace is an asset-light brokerage/forwarder — zero owned vehicles is normal; coordinate external carriers rather than flagging internal fleet outages.",
+      };
+      base.outOfServiceUnits = oosLogs.map((l) => ({
+        unit_label: l.unit_label,
+        log_type: l.log_type,
+        defect_notes: l.defect_notes,
+        performed_at: safeIso(l.performed_at),
+      }));
+    }
     if (agentId === "route-optimization") {
       const cfgProfile = workspaceConfigBundle?.configuration?.profile ?? null;
       const cfgApproved = workspaceConfigBundle?.configuration?.approvedConfig ?? null;

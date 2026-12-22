@@ -313,11 +313,11 @@ export const CORE_AGENTS: CoreAgentDefinition[] = [
     name: "Fleet Management Agent",
     domainId: "route_fleet",
     primaryRole:
-      "Locates nearby available drivers by GPS proximity, enforces Hours-of-Service (HOS) and licence compliance, and matches vehicle equipment (reefer, hazmat, payload) to live pickups.",
+      "Locates nearby available drivers by GPS proximity, enforces FMCSA 49 CFR 395/396 HOS (11h drive / 14h duty), licence expiry, and Out-of-Service DVIR safety blocks, and matches compliant equipment (reefer, hazmat, payload) strictly for asset-based/hybrid fleets.",
     capabilities: [
-      "Geospatial nearby-driver discovery and approach ETA ranking",
-      "HOS driving/on-duty clock and licence expiry compliance gating",
-      "Vehicle utilization, reefer/hazmat matching, and stale GPS alerts",
+      "Geospatial nearby-driver discovery & approach ETA ranking across global hubs",
+      "FMCSA 11h/14h HOS, licence expiry, and Out-of-Service DVIR hard blocking",
+      "Best-fit reefer/hazmat vehicle utilization & asset-based vs brokerage awareness",
     ],
     targetRoute: "/fleet",
     targetLabel: "Fleet",

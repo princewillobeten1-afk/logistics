@@ -236,3 +236,85 @@ test("buildMapDriverPins maps live GPS and city-inferred drivers cleanly for Goo
   assert.equal(pins[1].inferredFromCity, true);
   assert.ok(Math.abs(pins[1].lat - 51.9244) < 0.01);
 });
+
+
+test("Fleet Management: hard-blocks drivers assigned to Out-of-Service DVIR vehicles", () => {
+  const target = resolveCityCoordinates("Chicago")!;
+  const drivers: DriverRow[] = [
+    makeDriver({
+      id: "drv-oos",
+      name: "OOS Unit Driver",
+      current_lat: "41.8800",
+      current_lon: "-87.6300",
+      current_city: "Chicago",
+      vehicle_registration: "TRK-OOS-99",
+      hos_drive_remaining_hours: 10,
+      hos_duty_remaining_hours: 12,
+    }),
+    makeDriver({
+      id: "drv-clean",
+      name: "Clean Unit Driver",
+      current_lat: "41.9500",
+      current_lon: "-87.7000",
+      current_city: "Chicago",
+      vehicle_registration: "TRK-OK-10",
+      hos_drive_remaining_hours: 10,
+      hos_duty_remaining_hours: 12,
+    }),
+  ];
+
+  const matches = findNearbyDrivers(drivers, target, {
+    maxRadiusKm: 100,
+    outOfServiceRegistrations: new Set(["TRK-OOS-99"]),
+  });
+
+  // Clean driver must rank #1 ahead of closer OOS vehicle driver
+  assert.equal(matches[0].driver.id, "drv-clean");
+  assert.equal(matches[0].eligible, true);
+  const oosMatch = matches.find((m) => m.driver.id === "drv-oos")!;
+  assert.equal(oosMatch.eligible, false);
+  assert.ok(oosMatch.blockingReasons.some((r) => r.includes("OUT_OF_SERVICE_DVIR")));
+});
+
+test("Fleet Management: validates 11h drive and 14h duty window against estimatedLegHours", () => {
+  const target = resolveCityCoordinates("Dallas")!;
+  const drivers: DriverRow[] = [
+    makeDriver({
+      id: "drv-short-hos",
+      name: "Short HOS Driver",
+      current_lat: "32.7800",
+      current_lon: "-96.8000",
+      current_city: "Dallas",
+      hos_drive_remaining_hours: 5,
+      hos_duty_remaining_hours: 6,
+    }),
+    makeDriver({
+      id: "drv-full-hos",
+      name: "Full HOS Driver",
+      current_lat: "32.8000",
+      current_lon: "-96.8200",
+      current_city: "Dallas",
+      hos_drive_remaining_hours: 10,
+      hos_duty_remaining_hours: 12,
+    }),
+  ];
+
+  const matches = findNearbyDrivers(drivers, target, {
+    maxRadiusKm: 100,
+    estimatedLegHours: 8,
+  });
+
+  assert.equal(matches[0].driver.id, "drv-full-hos");
+  assert.equal(matches[0].eligible, true);
+  const shortMatch = matches.find((m) => m.driver.id === "drv-short-hos")!;
+  assert.equal(shortMatch.eligible, false);
+  assert.ok(shortMatch.blockingReasons.some((r) => r.includes("HOS drive clock")));
+  assert.ok(shortMatch.blockingReasons.some((r) => r.includes("14h duty window")));
+});
+
+test("Fleet Management: resolves global hubs like Calabar and Miami via HUB_GEO_DIRECTORY fallback", () => {
+  const calabar = resolveCityCoordinates("Calabar");
+  const miami = resolveCityCoordinates("Miami");
+  assert.ok(calabar && calabar.lat > 4 && calabar.lon > 8);
+  assert.ok(miami && miami.lat > 25 && miami.lon < -80);
+});

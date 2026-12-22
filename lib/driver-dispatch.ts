@@ -4,6 +4,7 @@ import type {
   LocationRow,
   ShipmentRow,
 } from "@/lib/queries";
+import { lookupHubGeo } from "@/lib/planning";
 
 export type DriverDutyStatus = "AVAILABLE" | "ON_ROUTE" | "RESTING" | "OFF_DUTY";
 
@@ -29,8 +30,10 @@ export interface NearbyDriverFilter {
   requireHazmat?: boolean;
   requireReefer?: boolean;
   minHosDriveHours?: number;
+  estimatedLegHours?: number;
   minPayloadKg?: number;
   equipmentType?: string | null;
+  outOfServiceRegistrations?: ReadonlySet<string>;
 }
 
 export interface NearbyDriverMatch {
@@ -186,6 +189,16 @@ export function resolveCityCoordinates(
     }
   }
 
+  const globalHub = lookupHubGeo(cleaned);
+  if (globalHub) {
+    return {
+      lat: globalHub.lat,
+      lon: globalHub.lon,
+      label: cleaned,
+      city: cleaned,
+    };
+  }
+
   return null;
 }
 
@@ -312,17 +325,48 @@ export function findNearbyDrivers(
     }
 
     const approachHours = etaMinutes / 60;
-    if (hosDrive < Math.max(minHosDriveHours, approachHours)) {
+    const legShiftHours =
+      typeof filters.estimatedLegHours === "number" &&
+      Number.isFinite(filters.estimatedLegHours) &&
+      filters.estimatedLegHours > 0
+        ? Math.min(filters.estimatedLegHours, 11)
+        : 0;
+    const requiredDriveHours = Math.max(minHosDriveHours, approachHours + legShiftHours);
+    const requiredDutyHours = Math.max(
+      minHosDriveHours,
+      approachHours + legShiftHours + (legShiftHours > 0 ? 0.5 : 0),
+    );
+
+    if (
+      filters.outOfServiceRegistrations &&
+      driver.vehicle_registration &&
+      filters.outOfServiceRegistrations.has(driver.vehicle_registration.trim().toUpperCase())
+    ) {
       blockingReasons.push(
-        `Insufficient HOS drive clock (${hosDrive.toFixed(1)}h left)`,
+        `OUT_OF_SERVICE_DVIR: Assigned vehicle ${driver.vehicle_registration} has an active out-of-service safety defect.`,
+      );
+    }
+
+    if (hosDrive < requiredDriveHours) {
+      blockingReasons.push(
+        `Insufficient HOS drive clock (${hosDrive.toFixed(1)}h left, need ${requiredDriveHours.toFixed(1)}h)`,
       );
     } else if (hosDrive < 4) {
       warnings.push(`Low HOS drive clock (${hosDrive.toFixed(1)}h left)`);
     }
 
-    if (hosDuty < Math.max(minHosDriveHours, approachHours)) {
+    if (hosDuty < requiredDutyHours) {
       blockingReasons.push(
-        `Insufficient HOS on-duty clock (${hosDuty.toFixed(1)}h left)`,
+        `Insufficient HOS 14h duty window (${hosDuty.toFixed(1)}h left, need ${requiredDutyHours.toFixed(1)}h)`,
+      );
+    }
+
+    if (
+      typeof filters.estimatedLegHours === "number" &&
+      filters.estimatedLegHours > 11
+    ) {
+      warnings.push(
+        `Multi-day leg (${filters.estimatedLegHours.toFixed(1)}h) requires mandatory 10h FMCSA rest break en route`,
       );
     }
 
