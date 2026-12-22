@@ -270,3 +270,21 @@ test("tenant-scoped voice calls, approval gating, rules, and post-call finalizat
   assert.equal(scan.scannedShipments, 0);
   assert.equal(scan.triggeredCalls.length, 0);
 });
+
+
+test("Voice Agent: TwiML silence fallback uses connected business orgName and redacts customer-role secrets", () => {
+  const twiml = buildTwimlGatherResponse({
+    sayText:
+      "Hello! Your shipment LG-551 is on schedule. Pickup OTP: 774201, buy_rate: $1,800, /driver/tok_secret_99.",
+    actionUrl: "https://example.com/api/webhooks/twilio/voice",
+    orgName: "Midwest FTL Freight",
+    partyRole: "CUSTOMER",
+  });
+
+  assert.ok(twiml.includes("Midwest FTL Freight dispatch"));
+  assert.equal(twiml.includes("LogisOps dispatch"), false);
+  assert.equal(twiml.includes("774201"), false);
+  assert.equal(twiml.includes("tok_secret_99"), false);
+  assert.equal(twiml.includes("buy_rate"), false);
+  assert.ok(twiml.includes("LG-551"));
+});

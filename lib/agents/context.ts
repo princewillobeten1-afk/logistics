@@ -913,6 +913,14 @@ export async function gatherOperationalContext(
         listCarriers(),
       ]);
     const shipments = applyShipmentScope(rawShipments);
+    const cfgProfile = workspaceConfigBundle?.configuration?.profile ?? null;
+    base.voiceOperatingPolicy = {
+      companyName,
+      primarySector: cfgProfile?.primarySector ?? primarySectorKey,
+      twilioConfigured: Boolean(twilioConfig?.configured),
+      twilioEnabled: Boolean(twilioConfig?.enabled),
+      rule: "Always introduce calls as this company's dispatch team; enforce role-scoped privacy (never speak Pickup OTPs, driver magic links, or carrier buy rates to customers).",
+    };
     base.recentVoiceCalls = calls.slice(0, 12).map((c) => ({
       id: c.id,
       direction: c.direction,

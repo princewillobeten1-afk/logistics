@@ -4,6 +4,7 @@ import { queryAs, runSchemaCompatDdl } from "@/lib/db";
 import { sealWebhookSecret, unsealWebhookSecret } from "@/lib/integrations/security";
 import { normalizeLiveVoice, type LiveVoiceName } from "@/lib/live-audio";
 import { assertVerifiedOrgId } from "@/lib/tenant-guard";
+import { sanitizeSupportOutboundReply } from "@/lib/support/guardrails";
 import type { CoreAgentId } from "@/lib/agents/catalog";
 
 export type VoicePartyRole =
@@ -347,8 +348,17 @@ export function buildTwimlGatherResponse(input: {
   sayText: string;
   actionUrl?: string;
   hangup?: boolean;
+  orgName?: string | null;
+  partyRole?: VoicePartyRole;
 }): string {
-  const safeSay = escapeXml(input.sayText.slice(0, 1200));
+  const cleanedSay =
+    input.partyRole === "CUSTOMER"
+      ? sanitizeSupportOutboundReply(input.sayText, input.orgName)
+      : input.sayText;
+  const safeSay = escapeXml(cleanedSay.slice(0, 1200));
+  const brandDispatch = input.orgName?.trim()
+    ? `${escapeXml(input.orgName.trim())} dispatch`
+    : "our dispatch team";
   if (input.hangup || !input.actionUrl) {
     return [
       `<?xml version="1.0" encoding="UTF-8"?>`,
@@ -365,7 +375,7 @@ export function buildTwimlGatherResponse(input: {
     `  <Gather input="speech" speechTimeout="auto" language="en-US" action="${safeAction}" method="POST">`,
     `    <Say voice="Polly.Joanna-Neural">${safeSay}</Say>`,
     `  </Gather>`,
-    `  <Say voice="Polly.Joanna-Neural">I did not hear a response. Thank you for speaking with LogisOps dispatch. Goodbye.</Say>`,
+    `  <Say voice="Polly.Joanna-Neural">I did not hear a response. Thank you for speaking with ${brandDispatch}. Goodbye.</Say>`,
     `  <Hangup/>`,
     `</Response>`,
   ].join("\n");
