@@ -287,3 +287,150 @@ test("poolConsolidatableShipments groups >= 2 LTL/LCL orders on matching lane an
   assert.equal(pools[0].items.length, 2);
   assert.equal(pools[0].estimatedSavingsMinor, Math.round(25_000_000 * 0.28));
 });
+
+test("Business-aware planning: US FTL carrier uses real hub distance, USD pricing, and owned-fleet FTL load type", () => {
+  const nowMs = Date.parse("2026-12-22T12:00:00.000Z");
+  const plan = calculateShipmentPlan({
+    originCity: "Chicago, IL",
+    destinationCity: "Dallas, TX",
+    weightKg: 14_000,
+    nowMs,
+    businessContext: {
+      companyName: "Midwest FTL Freight",
+      primarySector: "FTL_SPECIALIZED_FLEET",
+      allowedModes: ["ROAD"],
+      defaultCurrency: "USD",
+      defaultSlaHours: 48,
+    },
+  });
+
+  assert.equal(plan.mode, "ROAD");
+  assert.equal(plan.currency, "USD");
+  assert.equal(plan.loadType, "FTL");
+  assert.equal(plan.executionModel, "OWNED_FLEET");
+  assert.equal(plan.customsRequired, false);
+  assert.equal(plan.scopeViolation, false);
+  // Real Chicago -> Dallas road distance is ~1,500-1,700 km (never the old 520 km fallback)
+  assert.ok(plan.distanceKm >= 1400 && plan.distanceKm <= 1800, `Expected real Chicago-Dallas km, got ${plan.distanceKm}`);
+  // Realistic USD FTL pricing ($2,000 - $4,500), never the old NGN formula ($1.2M+)
+  const usdMajor = plan.estimatedCostMinor / 100;
+  assert.ok(usdMajor >= 2000 && usdMajor <= 4500, `Expected realistic USD FTL cost, got $${usdMajor}`);
+});
+
+test("Business-aware planning: Nigerian domestic courier resolves Calabar->Lagos distance and blocks intercontinental out-of-scope lanes", () => {
+  const nowMs = Date.parse("2026-12-22T12:00:00.000Z");
+  const domestic = calculateShipmentPlan({
+    originCity: "Calabar",
+    destinationCity: "Lagos",
+    weightKg: 35,
+    nowMs,
+    businessContext: {
+      companyName: "NaijaSwift Last-Mile",
+      primarySector: "REGIONAL_LAST_MILE",
+      allowedModes: ["ROAD"],
+      defaultCurrency: "NGN",
+      defaultSlaHours: 24,
+    },
+  });
+
+  assert.equal(domestic.mode, "ROAD");
+  assert.equal(domestic.currency, "NGN");
+  assert.equal(domestic.loadType, "PARCEL");
+  assert.equal(domestic.scopeViolation, false);
+  assert.ok(domestic.distanceKm >= 650 && domestic.distanceKm <= 820, `Expected real Calabar-Lagos km, got ${domestic.distanceKm}`);
+
+  // Asking a ROAD-only domestic courier to ship Lagos -> London must trigger scopeViolation
+  const outOfScope = calculateShipmentPlan({
+    originCity: "Lagos",
+    destinationCity: "London",
+    weightKg: 500,
+    preferredMode: "ROAD",
+    nowMs,
+    businessContext: {
+      companyName: "NaijaSwift Last-Mile",
+      primarySector: "REGIONAL_LAST_MILE",
+      allowedModes: ["ROAD"],
+      defaultCurrency: "NGN",
+      defaultSlaHours: 24,
+    },
+  });
+
+  assert.equal(outOfScope.scopeViolation, true);
+  assert.ok(outOfScope.scopeViolationReason?.includes("intercontinental"));
+  assert.equal(outOfScope.customsRequired, true);
+});
+
+test("Business-aware planning: US Cold-Chain 3PL upgrades ROAD->AIR within allowedModes to meet tight SLA", () => {
+  const nowMs = Date.parse("2026-12-22T12:00:00.000Z");
+  const plan = calculateShipmentPlan({
+    originCity: "New York",
+    destinationCity: "Los Angeles",
+    weightKg: 800,
+    preferredMode: "ROAD",
+    deadlineIso: "2026-12-23T06:00:00.000Z", // +18h (impossible by ROAD, feasible by AIR)
+    nowMs,
+    businessContext: {
+      companyName: "ArcticLine Cold Chain",
+      primarySector: "COLD_CHAIN_WMS",
+      allowedModes: ["ROAD", "AIR"],
+      defaultCurrency: "USD",
+      defaultSlaHours: 24,
+      reeferRequired: true,
+    },
+  });
+
+  assert.equal(plan.mode, "AIR");
+  assert.equal(plan.meetsDeadline, true);
+  assert.equal(plan.loadType, "REEFER_LTL");
+  assert.ok(plan.modeAdjustmentReason?.includes("Upgraded ROAD -> AIR"));
+  assert.equal(plan.scopeViolation, false);
+});
+
+test("Business-aware planning: Global Forwarder (SEA+AIR) uses SEA/AIR on Lagos->Rotterdam with customs and brokered execution", () => {
+  const nowMs = Date.parse("2026-12-22T12:00:00.000Z");
+  const plan = calculateShipmentPlan({
+    originCity: "Lagos",
+    destinationCity: "Rotterdam",
+    weightKg: 12_000,
+    preferredMode: "ROAD", // Even if user/caller omits or defaults to ROAD, planner switches to SEA
+    nowMs,
+    businessContext: {
+      companyName: "Atlantic Global Forwarding",
+      primarySector: "GLOBAL_FORWARDER_MARITIME",
+      allowedModes: ["SEA", "AIR"],
+      defaultCurrency: "USD",
+      defaultSlaHours: 480,
+    },
+  });
+
+  assert.equal(plan.mode, "SEA");
+  assert.equal(plan.loadType, "FCL");
+  assert.equal(plan.executionModel, "BROKERED_CARRIER");
+  assert.equal(plan.customsRequired, true);
+  assert.equal(plan.scopeViolation, false);
+  assert.ok(plan.modeAdjustmentReason?.includes("Switched ROAD -> SEA"));
+  assert.ok(plan.transitHours > 200);
+});
+
+test("Business-aware planning: Volumetric chargeable weight applies when bulky cargo exceeds scale weight", () => {
+  const nowMs = Date.parse("2026-12-22T12:00:00.000Z");
+  const lightActual = calculateShipmentPlan({
+    originCity: "London",
+    destinationCity: "New York",
+    weightKg: 100,
+    volumeCbm: 3.0, // AIR volumetric: 3 * 166.67 = ~500 kg chargeable
+    preferredMode: "AIR",
+    nowMs,
+    businessContext: {
+      companyName: "TransAtlantic Air Cargo",
+      primarySector: "GLOBAL_FORWARDER_MARITIME",
+      allowedModes: ["AIR", "SEA"],
+      defaultCurrency: "USD",
+      defaultSlaHours: 72,
+    },
+  });
+
+  assert.equal(lightActual.mode, "AIR");
+  assert.equal(lightActual.weightKg, 100);
+  assert.ok(lightActual.chargeableWeightKg >= 499 && lightActual.chargeableWeightKg <= 501);
+});

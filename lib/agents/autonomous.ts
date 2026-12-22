@@ -10,6 +10,7 @@ import { continueShipmentWithLangGraph } from "./langgraph-orchestrator";
 import { recordAudit } from "@/lib/audit";
 import { identityQuery, query, runWithOrgScope } from "@/lib/db";
 import { calculateShipmentPlan } from "@/lib/planning";
+import { getWorkspaceConfiguration } from "@/lib/business-config/store";
 import { assertVerifiedOrgId } from "@/lib/tenant-guard";
 
 export type IntakeSourceChannel =
@@ -775,6 +776,15 @@ export async function dispatchToAutonomousAgent(
       orderReference = generateOrderRef();
       const candidateShipRef = generateShipmentRef();
       const quantity = structured.quantity ?? 1;
+      const [bizConfigBundle, orgMetaRows] = await Promise.all([
+        getWorkspaceConfiguration(effectiveOrgId).catch(() => null),
+        query<{ name: string | null; default_currency: string | null }>(
+          `SELECT name, default_currency FROM organisations WHERE id = $1 LIMIT 1`,
+          [effectiveOrgId],
+        ).catch(() => []),
+      ]);
+      const bizProfile = bizConfigBundle?.configuration?.profile ?? null;
+      const bizApproved = bizConfigBundle?.configuration?.approvedConfig ?? null;
       const planEstimate = calculateShipmentPlan({
         originCity: structured.originCity,
         destinationCity: structured.destinationCity,
@@ -782,6 +792,14 @@ export async function dispatchToAutonomousAgent(
         preferredMode: structured.preferredMode,
         deadlineIso: structured.deadlineIso,
         currency: structured.currency,
+        businessContext: {
+          companyName: orgMetaRows[0]?.name ?? null,
+          primarySector: bizProfile?.primarySector ?? null,
+          secondarySectors: bizProfile?.secondarySectors ?? [],
+          allowedModes: bizProfile?.transportModes ?? [],
+          defaultCurrency: orgMetaRows[0]?.default_currency ?? null,
+          defaultSlaHours: bizApproved?.defaultSlaHours ?? null,
+        },
       });
 
       const rawOrder = {

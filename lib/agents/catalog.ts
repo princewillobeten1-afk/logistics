@@ -293,18 +293,18 @@ export const CORE_AGENTS: CoreAgentDefinition[] = [
     name: "Route Optimization Agent",
     domainId: "route_fleet",
     primaryRole:
-      "Calculates efficient multimodal routes balancing cost, transit windows, vehicle capacity, and dynamic traffic or weather disruptions.",
+      "Calculates business-aligned multimodal routes strictly within the connected company's configured sector, allowed transport modes, currency, contracted rate cards, SLA windows, and fleet/brokerage model — flagging out-of-scope corridors or equipment gaps instead of fabricating invalid plans.",
     capabilities: [
-      "Multimodal leg planning and waypoint sequencing",
-      "Disruption-aware rerouting recommendations",
-      "Distance, deadline, and CO2e intensity balancing",
+      "Business-scoped mode selection, real coordinate distance, and SLA feasibility",
+      "Contracted carrier rate card matching, backhaul pairing, and LTL/LCL consolidation",
+      "Cross-border customs & port chokepoint advisories, best-fit fleet & HOS gating",
     ],
     targetRoute: "/planning",
     targetLabel: "Planning",
     thinkingDepth: "LOW",
     quickPrompts: [
-      "Evaluate all ALLOCATED and PLANNED shipments for lane consolidation, border lead times, and vehicle assignment.",
-      "Identify active corridors facing deadline pressure and propose faster multimodal reroute options.",
+      "Evaluate all ALLOCATED and PLANNED shipments against our workspace's configured modes, contracted carrier rates, and SLA deadlines.",
+      "Identify active corridors with deadline pressure, out-of-scope mode requests, or backhaul consolidation savings.",
     ],
   },
   {

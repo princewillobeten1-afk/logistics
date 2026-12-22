@@ -4,7 +4,12 @@ import {
   createOrRefreshDispatchTask,
   emitTeamNotification,
 } from "@/lib/dispatch/handover";
-import { calculateShipmentPlan } from "@/lib/planning";
+import {
+  calculateShipmentPlan,
+  matchBestConveyance,
+  type PlanningBusinessContext,
+} from "@/lib/planning";
+import { getWorkspaceConfiguration } from "@/lib/business-config/store";
 import { getStoredTelegramToken, sendTelegramBotMessage } from "@/lib/channels/telegram";
 import { getTwilioVoiceConfigPublic, listVoiceAutomationRules } from "@/lib/voice-agent";
 import { createClaim, type ClaimKind } from "@/lib/claims/store";
@@ -44,6 +49,71 @@ async function resolveScopedOrgId(): Promise<string | null> {
     return rows[0]?.org_id ?? null;
   } catch {
     return null;
+  }
+}
+
+async function loadPlanningBusinessContext(input: {
+  originCity?: string | null;
+  destinationCity?: string | null;
+  reeferRequired?: boolean;
+  hazmatRequired?: boolean;
+}): Promise<{ orgId: string | null; businessContext: PlanningBusinessContext | null }> {
+  const orgId = await resolveScopedOrgId();
+  if (!orgId) return { orgId: null, businessContext: null };
+
+  try {
+    const [configBundle, orgRows, locRows] = await Promise.all([
+      getWorkspaceConfiguration(orgId).catch(() => null),
+      query<{ name: string | null; default_currency: string | null }>(
+        `SELECT name, default_currency FROM organisations WHERE id = $1 LIMIT 1`,
+        [orgId],
+      ).catch(() => []),
+      query<{
+        name: string | null;
+        city: string | null;
+        country: string | null;
+        lat: number | string | null;
+        lon: number | string | null;
+      }>(
+        `SELECT name, city, country, lat, lon FROM locations WHERE lat IS NOT NULL AND lon IS NOT NULL LIMIT 100`,
+      ).catch(() => []),
+    ]);
+
+    const matchLoc = (city?: string | null) => {
+      const needle = city?.trim().toLowerCase();
+      if (!needle) return null;
+      const hit = locRows.find((loc) => {
+        const c = loc.city?.trim().toLowerCase() ?? "";
+        const n = loc.name?.trim().toLowerCase() ?? "";
+        return c === needle || n === needle || (c && needle.includes(c)) || (n && needle.includes(n));
+      });
+      if (!hit) return null;
+      const lat = Number(hit.lat);
+      const lon = Number(hit.lon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+      return { lat, lon, country: hit.country ?? null };
+    };
+
+    const profile = configBundle?.configuration?.profile ?? null;
+    const approved = configBundle?.configuration?.approvedConfig ?? null;
+
+    return {
+      orgId,
+      businessContext: {
+        companyName: orgRows[0]?.name ?? null,
+        primarySector: profile?.primarySector ?? null,
+        secondarySectors: profile?.secondarySectors ?? [],
+        allowedModes: profile?.transportModes ?? [],
+        defaultCurrency: orgRows[0]?.default_currency ?? null,
+        defaultSlaHours: approved?.defaultSlaHours ?? null,
+        originCoords: matchLoc(input.originCity),
+        destinationCoords: matchLoc(input.destinationCity),
+        reeferRequired: Boolean(input.reeferRequired),
+        hazmatRequired: Boolean(input.hazmatRequired),
+      },
+    };
+  } catch {
+    return { orgId, businessContext: null };
   }
 }
 
@@ -213,6 +283,12 @@ export async function toolOrderCreateAndValidate(input: {
   mutations: string[];
 }> {
   const { orderInput } = input;
+  const { businessContext } = await loadPlanningBusinessContext({
+    originCity: orderInput.originCity,
+    destinationCity: orderInput.destinationCity,
+    reeferRequired: orderInput.reefer,
+    hazmatRequired: orderInput.hazmat,
+  });
   const planEstimate = calculateShipmentPlan({
     originCity: orderInput.originCity,
     destinationCity: orderInput.destinationCity,
@@ -220,6 +296,7 @@ export async function toolOrderCreateAndValidate(input: {
     preferredMode: orderInput.preferredMode,
     deadlineIso: orderInput.deadlineIso,
     currency: orderInput.currency,
+    businessContext,
   });
 
   const { orderSource, createdVia } = mapChannelToOrderSource(input.sourceChannel);
@@ -732,6 +809,13 @@ export async function toolRoutePlanAndFleetAssign(input: {
   const { shipmentId, orderInput } = input;
   const mutations: string[] = [];
 
+  const { orgId: routeOrgId, businessContext } = await loadPlanningBusinessContext({
+    originCity: orderInput.originCity,
+    destinationCity: orderInput.destinationCity,
+    reeferRequired: orderInput.reefer,
+    hazmatRequired: orderInput.hazmat,
+  });
+
   const plan = calculateShipmentPlan({
     originCity: orderInput.originCity,
     destinationCity: orderInput.destinationCity,
@@ -739,71 +823,218 @@ export async function toolRoutePlanAndFleetAssign(input: {
     preferredMode: orderInput.preferredMode,
     deadlineIso: orderInput.deadlineIso,
     currency: orderInput.currency,
+    businessContext,
   });
 
-  // Match available compliant conveyance & driver for road/local leg
+  // Strict business-scope gate: never silently fabricate a plan outside what this business operates
+  if (plan.scopeViolation && plan.scopeViolationReason) {
+    const scopePayload = {
+      lane_label: `${orderInput.originCity} -> ${orderInput.destinationCity}`,
+      requested_mode: orderInput.preferredMode ?? plan.mode,
+      allowed_modes: businessContext?.allowedModes ?? [],
+      primary_sector: businessContext?.primarySector ?? null,
+      reason: plan.scopeViolationReason,
+      routing_solver: "langgraph-route-fleet-agent",
+    };
+    await syncOrderState(input.orderId, input.orderReference, "EXCEPTION");
+    await query(
+      `UPDATE shipments SET state = 'EXCEPTION', plan = $1::jsonb, updated_at = now() WHERE id = $2`,
+      [JSON.stringify(scopePayload), shipmentId],
+    ).catch(() => {});
+    await query(
+      `INSERT INTO exceptions (shipment_id, kind, severity, state, summary, payload)
+       VALUES ($1, 'SCOPE_MISMATCH', 'HIGH', 'OPEN', $2, $3::jsonb)`,
+      [shipmentId, plan.scopeViolationReason, JSON.stringify(scopePayload)],
+    ).catch(() => {});
+    await appendShipmentEvent({
+      shipmentId,
+      type: "planning.scope_mismatch",
+      fromState: "ALLOCATED",
+      toState: "EXCEPTION",
+      payload: scopePayload,
+      actor: "agent:route-optimization",
+    });
+    mutations.push("planning.scope_blocked", "shipments.state=EXCEPTION");
+    return {
+      stage: "EXCEPTION",
+      legId: null,
+      planSummary: `Blocked planning: ${plan.scopeViolationReason}`,
+      assignedDriverName: null,
+      assignedVehicleReg: null,
+      estimatedCostMinor: plan.estimatedCostMinor,
+      currency: plan.currency,
+      mode: plan.mode,
+      transitHours: plan.transitHours,
+      mutations,
+    };
+  }
+
+  // Guardrail 1: Match contracted carrier rate card BEFORE writing shipment_legs so leg & plan costs stay 100% in sync
+  let resolvedEstimatedCostMinor = plan.estimatedCostMinor;
+  let resolvedCurrency = plan.currency;
+  let backhaulNote = "";
+  let rateNote = "";
+  let topBackhaul: Record<string, unknown> | null = null;
+  let tradeAdvisory: Record<string, unknown> | null = null;
+
+  if (routeOrgId) {
+    try {
+      const rates = await listCarrierRates(routeOrgId);
+      const matched = matchBestCarrierRate(rates, {
+        mode: plan.mode,
+        origin: orderInput.originCity,
+        destination: orderInput.destinationCity,
+        weightKg: plan.chargeableWeightKg,
+        distanceKm: plan.distanceKm,
+      });
+      if (matched && matched.estimatedMinor > 0 && matched.rate.currency === plan.currency) {
+        resolvedEstimatedCostMinor = matched.estimatedMinor;
+        resolvedCurrency = matched.rate.currency;
+        rateNote = ` Matched contracted rate (${matched.rate.carrier_name ?? matched.rate.mode}: ${(matched.estimatedMinor / 100).toFixed(2)} ${matched.rate.currency}).`;
+        mutations.push(`rates.contract_matched(${matched.rate.id.slice(0, 8)})`);
+      }
+    } catch {
+      // Non-fatal
+    }
+    try {
+      const opportunities = await findBackhaulOpportunitiesForOrg(routeOrgId);
+      const hit =
+        opportunities.find((o) => o.inboundId === shipmentId || o.outboundId === shipmentId) ??
+        opportunities[0];
+      if (hit) {
+        topBackhaul = { ...hit };
+        backhaulNote = ` Backhaul pair detected: ${hit.inboundRef} + ${hit.outboundRef} (saves ~${hit.savedEmptyKm} empty km).`;
+        mutations.push(`backhaul.suggested(+${hit.savedEmptyKm}km)`);
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  // Cross-border customs / port intelligence advisory (IMF PortWatch & World Bank LPI/Tariffs)
+  if (plan.customsRequired && orderInput.destinationCity) {
+    try {
+      const intel = await getCountryAndPortIntelligence(orderInput.destinationCity);
+      if (intel) {
+        tradeAdvisory = { ...intel };
+        mutations.push("trade_intel.attached");
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  // Match available compliant conveyance & driver ONLY when the business runs owned/hybrid fleet
   let conveyanceId: string | null = null;
   let vehicleReg: string | null = null;
   let driverId: string | null = null;
   let driverName: string | null = null;
+  let equipmentWarning: string | null = null;
 
-  const vehicles = await query<{
-    id: string;
-    mode: string;
-    identifiers: Record<string, unknown> | null;
-    capacity_kg: number | string | null;
-    reefer?: boolean | null;
-    hazmat_certified?: boolean | null;
-  }>(
-    `SELECT id, mode, identifiers, capacity_kg, reefer, hazmat_certified
-       FROM conveyances
-      WHERE active = true
-        AND upper(mode) = upper($1)
-      ORDER BY COALESCE(capacity_kg, 0) DESC
-      LIMIT 10`,
-    [plan.mode],
-  ).catch(() => []);
+  if (plan.executionModel !== "BROKERED_CARRIER") {
+    const vehicles = await query<{
+      id: string;
+      mode: string;
+      identifiers: Record<string, unknown> | null;
+      capacity_kg: number | string | null;
+      reefer?: boolean | null;
+      hazmat_certified?: boolean | null;
+      assigned_to?: string | null;
+    }>(
+      `SELECT c.id, c.mode, c.identifiers, c.capacity_kg, c.reefer, c.hazmat_certified,
+              (SELECT s.reference FROM shipment_legs sl
+                 JOIN shipments s ON s.id = sl.shipment_id
+                WHERE sl.conveyance_id = c.id
+                  AND sl.state IN ('PLANNED', 'BOOKED', 'IN_TRANSIT')
+                  AND sl.shipment_id <> $2
+                LIMIT 1) AS assigned_to
+         FROM conveyances c
+        WHERE c.active = true
+          AND upper(c.mode) = upper($1)
+        LIMIT 30`,
+      [plan.mode, shipmentId],
+    ).catch(() => []);
 
-  const matchedVehicle = vehicles.find((v) => {
-    const cap = Number(v.capacity_kg ?? 0);
-    if (cap > 0 && cap < plan.weightKg) return false;
-    if (orderInput.reefer && v.reefer === false) return false;
-    if (orderInput.hazmat && v.hazmat_certified === false) return false;
-    return true;
-  });
-  if (matchedVehicle) {
-    conveyanceId = matchedVehicle.id;
-    const ids = matchedVehicle.identifiers ?? {};
-    vehicleReg = String(ids.registration ?? ids.name ?? ids.code ?? matchedVehicle.id.slice(0, 8));
+    const vehicleByReg = new Map<string, (typeof vehicles)[number]>();
+    const candidates = vehicles.map((v) => {
+      const ids = v.identifiers ?? {};
+      const reg = String(ids.registration ?? ids.name ?? ids.code ?? v.id.slice(0, 8));
+      vehicleByReg.set(reg.toUpperCase(), v);
+      return {
+        registration: reg,
+        active: true,
+        assigned_to: v.assigned_to ?? null,
+        capacity_kg: v.capacity_kg,
+        reefer: Boolean(v.reefer),
+        hazmat_certified: Boolean(v.hazmat_certified),
+        mode: v.mode,
+      };
+    });
+
+    const bestFit = matchBestConveyance(
+      {
+        weightKg: plan.weightKg,
+        reefer: Boolean(orderInput.reefer || businessContext?.primarySector === "COLD_CHAIN_WMS"),
+        hazmat: Boolean(orderInput.hazmat),
+        preferredMode: plan.mode,
+      },
+      candidates,
+    );
+
+    if (bestFit && bestFit.registration) {
+      const matched = vehicleByReg.get(bestFit.registration.toUpperCase());
+      conveyanceId = matched?.id ?? null;
+      vehicleReg = bestFit.registration;
+    } else if (vehicles.length > 0 && (orderInput.reefer || orderInput.hazmat)) {
+      equipmentWarning = `No idle ${[
+        orderInput.reefer ? "reefer" : null,
+        orderInput.hazmat ? "hazmat-certified" : null,
+      ]
+        .filter(Boolean)
+        .join("+")} ${plan.mode} conveyance available for ${plan.weightKg} kg load; requires dispatch review or brokered backup.`;
+      mutations.push("fleet.equipment_gap_flagged");
+    }
+
+    const drivers = await query<{
+      id: string;
+      name: string;
+      duty_status?: string | null;
+      hos_drive_remaining_hours?: number | string | null;
+      licence_expiry?: string | Date | null;
+      hazmat_certified?: boolean | null;
+      reefer_capable?: boolean | null;
+    }>(
+      `SELECT id, name, duty_status, hos_drive_remaining_hours, licence_expiry, hazmat_certified, reefer_capable
+         FROM drivers
+        WHERE active = true
+        ORDER BY COALESCE(hos_drive_remaining_hours, 11) DESC
+        LIMIT 20`,
+    ).catch(() => []);
+
+    const minRequiredHos = Math.min(Math.max(2, plan.transitHours), 11);
+    const nowMs = Date.now();
+    const matchedDriver = drivers.find((d) => {
+      const status = String(d.duty_status ?? "AVAILABLE").toUpperCase();
+      if (status === "OFF_DUTY" || status === "SUSPENDED" || status === "ON_ROUTE") return false;
+      if (d.licence_expiry) {
+        const expMs = new Date(d.licence_expiry).getTime();
+        if (!Number.isNaN(expMs) && expMs <= nowMs) return false;
+      }
+      const hosRemaining = Number(d.hos_drive_remaining_hours ?? 11);
+      if (hosRemaining < Math.min(minRequiredHos, 4)) return false;
+      if (orderInput.hazmat && d.hazmat_certified === false) return false;
+      if (orderInput.reefer && d.reefer_capable === false) return false;
+      return true;
+    });
+    if (matchedDriver) {
+      driverId = matchedDriver.id;
+      driverName = matchedDriver.name;
+    }
+  } else {
+    mutations.push("execution_model.brokered_carrier");
   }
 
-  const drivers = await query<{
-    id: string;
-    name: string;
-    duty_status?: string | null;
-    hos_drive_remaining_hours?: number | string | null;
-    hazmat_certified?: boolean | null;
-  }>(
-    `SELECT id, name, duty_status, hos_drive_remaining_hours, hazmat_certified
-       FROM drivers
-      WHERE active = true
-      ORDER BY COALESCE(hos_drive_remaining_hours, 11) DESC
-      LIMIT 10`,
-  ).catch(() => []);
-
-  const matchedDriver = drivers.find((d) => {
-    const status = String(d.duty_status ?? "AVAILABLE").toUpperCase();
-    if (status === "OFF_DUTY" || status === "SUSPENDED") return false;
-    if (Number(d.hos_drive_remaining_hours ?? 11) < 2) return false;
-    if (orderInput.hazmat && d.hazmat_certified === false) return false;
-    return true;
-  });
-  if (matchedDriver) {
-    driverId = matchedDriver.id;
-    driverName = matchedDriver.name;
-  }
-
-  // Write real shipment_legs row (upsert sequence 1)
+  // Write real shipment_legs row (upsert sequence 1) using resolved contracted cost
   const departureAt = new Date(Date.now() + 2 * 3_600_000).toISOString();
   const arrivalAt = new Date(Date.now() + (2 + plan.transitHours) * 3_600_000).toISOString();
   const legMetadata = {
@@ -811,6 +1042,9 @@ export async function toolRoutePlanAndFleetAssign(input: {
     destination_name: orderInput.destinationCity,
     assigned_vehicle: vehicleReg,
     assigned_driver: driverName,
+    execution_model: plan.executionModel,
+    customs_required: plan.customsRequired,
+    mode_adjustment: plan.modeAdjustmentReason,
     planned_by: "langgraph:route-optimization",
   };
 
@@ -828,6 +1062,7 @@ export async function toolRoutePlanAndFleetAssign(input: {
          SET mode = EXCLUDED.mode,
              conveyance_id = EXCLUDED.conveyance_id,
              driver_id = EXCLUDED.driver_id,
+             load_type = EXCLUDED.load_type,
              planned_departure = EXCLUDED.planned_departure,
              planned_arrival = EXCLUDED.planned_arrival,
              eta = EXCLUDED.eta,
@@ -843,75 +1078,45 @@ export async function toolRoutePlanAndFleetAssign(input: {
         plan.mode,
         conveyanceId,
         driverId,
-        plan.weightKg > 5000 ? "FTL" : "LTL",
+        plan.loadType,
         departureAt,
         arrivalAt,
-        plan.estimatedCostMinor,
-        plan.currency,
+        resolvedEstimatedCostMinor,
+        resolvedCurrency,
         plan.distanceKm,
         plan.co2eKg,
         JSON.stringify(legMetadata),
       ],
     );
     legId = legRows[0]?.id ?? null;
-    mutations.push(`shipment_legs.upsert(seq=1,mode=${plan.mode})`);
+    mutations.push(`shipment_legs.upsert(seq=1,mode=${plan.mode},load=${plan.loadType})`);
   } catch {
     // Local-store fallback compatibility
     mutations.push(`plan.computed(mode=${plan.mode})`);
-  }
-
-  // Guardrail: prefer contracted carrier rate card & scan backhaul opportunities
-  let resolvedEstimatedCostMinor = plan.estimatedCostMinor;
-  let backhaulNote = "";
-  let rateNote = "";
-  let topBackhaul: Record<string, unknown> | null = null;
-  const routeOrgId = await resolveScopedOrgId();
-  if (routeOrgId) {
-    try {
-      const rates = await listCarrierRates(routeOrgId);
-      const matched = matchBestCarrierRate(rates, {
-        mode: plan.mode,
-        origin: orderInput.originCity,
-        destination: orderInput.destinationCity,
-        weightKg: orderInput.weightKg,
-        distanceKm: plan.distanceKm,
-      });
-      if (matched && matched.estimatedMinor > 0 && matched.rate.currency === plan.currency) {
-        resolvedEstimatedCostMinor = matched.estimatedMinor;
-        rateNote = ` Matched contracted rate (${matched.rate.carrier_name ?? matched.rate.mode}: ${(matched.estimatedMinor / 100).toFixed(2)} ${matched.rate.currency}).`;
-        mutations.push(`rates.contract_matched(${matched.rate.id.slice(0, 8)})`);
-      }
-    } catch {
-      // Non-fatal
-    }
-    try {
-      const opportunities = await findBackhaulOpportunitiesForOrg(routeOrgId);
-      const hit = opportunities.find((o) => o.inboundId === shipmentId || o.outboundId === shipmentId) ?? opportunities[0];
-      if (hit) {
-        topBackhaul = { ...hit };
-        backhaulNote = ` Backhaul pair detected: ${hit.inboundRef} + ${hit.outboundRef} (saves ~${hit.savedEmptyKm} empty km).`;
-        mutations.push(`backhaul.suggested(+${hit.savedEmptyKm}km)`);
-      }
-    } catch {
-      // Non-fatal
-    }
   }
 
   const planPayload = {
     lane_label: `${orderInput.originCity} -> ${orderInput.destinationCity}`,
     modes: [plan.mode],
     preferred_mode: plan.mode,
+    load_type: plan.loadType,
+    execution_model: plan.executionModel,
     distance_km: plan.distanceKm,
     transit_hours: plan.transitHours,
+    chargeable_weight_kg: plan.chargeableWeightKg,
     estimated_cost_minor: resolvedEstimatedCostMinor,
-    currency: plan.currency,
+    currency: resolvedCurrency,
     co2e_kg: plan.co2eKg,
     meets_deadline: plan.meetsDeadline,
+    customs_required: plan.customsRequired,
+    mode_adjustment_reason: plan.modeAdjustmentReason,
+    equipment_warning: equipmentWarning,
     routing_solver: "langgraph-route-fleet-agent",
     assigned_vehicle: vehicleReg,
     assigned_driver: driverName,
     projected_delivery: arrivalAt,
     backhaul_opportunity: topBackhaul,
+    trade_advisory: tradeAdvisory,
   };
 
   await syncOrderState(input.orderId, input.orderReference, "PLANNED");
@@ -931,11 +1136,29 @@ export async function toolRoutePlanAndFleetAssign(input: {
   if (vehicleReg) mutations.push(`fleet.assign_vehicle(${vehicleReg})`);
   if (driverName) mutations.push(`fleet.assign_driver(${driverName})`);
 
-  const planSummary = `Planned ${plan.mode} corridor ${orderInput.originCity} -> ${orderInput.destinationCity} (${plan.distanceKm} km, ~${plan.transitHours}h, ${plan.co2eKg} kg CO2e)${
+  // Flag proactive DEADLINE_RISK exception when no allowed mode can meet SLA
+  if (!plan.meetsDeadline) {
+    await query(
+      `INSERT INTO exceptions (shipment_id, kind, severity, state, summary, payload)
+       VALUES ($1, 'DEADLINE_RISK', 'MEDIUM', 'OPEN', $2, $3::jsonb)`,
+      [
+        shipmentId,
+        `Planned ${plan.mode} transit (${plan.transitHours}h) exceeds promised deadline (${plan.deadlineIso}).`,
+        JSON.stringify({ mode: plan.mode, transitHours: plan.transitHours, deadlineIso: plan.deadlineIso }),
+      ],
+    ).catch(() => {});
+    mutations.push("exceptions.deadline_risk_flagged");
+  }
+
+  const adjustNote = plan.modeAdjustmentReason ? ` ${plan.modeAdjustmentReason}` : "";
+  const equipNote = equipmentWarning ? ` Warning: ${equipmentWarning}` : "";
+  const planSummary = `Planned ${plan.mode} (${plan.loadType}) corridor ${orderInput.originCity} -> ${orderInput.destinationCity} (${plan.distanceKm} km, ~${plan.transitHours}h, ${plan.co2eKg} kg CO2e)${
     vehicleReg || driverName
       ? ` with ${[vehicleReg, driverName].filter(Boolean).join(" / ")}`
-      : ""
-  }.${rateNote}${backhaulNote}`;
+      : plan.executionModel === "BROKERED_CARRIER"
+        ? " for brokered carrier tendering"
+        : ""
+  }.${adjustNote}${rateNote}${backhaulNote}${equipNote}`;
 
   return {
     stage: "PLANNED",
@@ -944,7 +1167,7 @@ export async function toolRoutePlanAndFleetAssign(input: {
     assignedDriverName: driverName,
     assignedVehicleReg: vehicleReg,
     estimatedCostMinor: resolvedEstimatedCostMinor,
-    currency: plan.currency,
+    currency: resolvedCurrency,
     mode: plan.mode,
     transitHours: plan.transitHours,
     mutations,

@@ -48,6 +48,7 @@ import {
 import { getWorkspaceConfiguration } from "@/lib/business-config/store";
 import { SECTOR_CATALOG } from "@/lib/business-config/types";
 import { getCountryAndPortIntelligence } from "@/lib/knowledge/store";
+import { listCarrierRates } from "@/lib/rates/store";
 import type { CoreAgentId } from "./catalog";
 import { compactContextSnapshot, getSharedMemoryForAgent } from "./memory";
 
@@ -354,7 +355,7 @@ export async function gatherOperationalContext(
   }
 
   if (agentId === "route-optimization" || agentId === "fleet-management") {
-    const [rawShipments, conveyances, drivers, legs, lanes, locations] =
+    const [rawShipments, conveyances, drivers, legs, lanes, locations, carrierRates] =
       await Promise.all([
         listShipments(),
         listConveyances(),
@@ -362,12 +363,37 @@ export async function gatherOperationalContext(
         legStats(),
         laneStats(),
         listLocations(),
+        agentId === "route-optimization"
+          ? listCarrierRates(verifiedOrgId).catch(() => [])
+          : Promise.resolve([]),
       ]);
     const shipments = applyShipmentScope(rawShipments);
     base.planningAndTransitShipments = shipments
       .filter((s) => !["CLOSED", "CANCELLED", "FAILED"].includes(s.state))
       .slice(0, hasFocus ? 6 : 12)
       .map(summarizeShipment);
+    if (agentId === "route-optimization") {
+      const cfgProfile = workspaceConfigBundle?.configuration?.profile ?? null;
+      const cfgApproved = workspaceConfigBundle?.configuration?.approvedConfig ?? null;
+      base.planningConstraints = {
+        primarySector: cfgProfile?.primarySector ?? null,
+        secondarySectors: cfgProfile?.secondarySectors ?? [],
+        allowedModes: cfgProfile?.transportModes ?? ["ROAD"],
+        defaultSlaHours: cfgApproved?.defaultSlaHours ?? 72,
+        rule: "NEVER plan a transport mode, currency, or international corridor outside this workspace's configured profile and allowedModes.",
+      };
+      base.contractedCarrierRates = carrierRates.slice(0, 12).map((r) => ({
+        carrier: r.carrier_name ?? r.carrier_id ?? r.mode,
+        mode: r.mode,
+        origin: r.origin_region,
+        destination: r.destination_region,
+        basis: r.basis,
+        amount_minor: r.amount_minor,
+        min_charge_minor: r.min_charge_minor,
+        currency: r.currency,
+        contracted: r.contracted,
+      }));
+    }
     base.conveyances = conveyances.slice(0, hasFocus ? 10 : 18).map((v) => ({
       id: v.id,
       mode: v.mode,
