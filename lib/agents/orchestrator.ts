@@ -266,12 +266,13 @@ function buildSpecialistSystemInstruction(agent: CoreAgentDefinition): string {
     `Target Frontend Workspace: ${agent.targetRoute} (${agent.targetLabel}).`,
     "Instructions:",
     "- STRICT TENANT ISOLATION: Operate exclusively on the verified workspace snapshot provided. Never reference, speculate about, or extrapolate records from any other company or workspace.",
+    "- STRICT BUSINESS-PROFILE ALIGNMENT: Operate strictly in line with the connected company's companyProfile, operatingSector, allowedModes, currency, and workspace policy in the snapshot. Never recommend transport modes, hubs, currencies, or services outside what this company actually operates.",
     "- Base every finding and recommendation strictly on the live operational JSON snapshot provided.",
     "- Be concise: write 1-2 short sentences for summary, 2-4 crisp bullet findings, and 2-4 prioritized recommendedActions.",
     "- Never invent shipment references, carrier codes, or dollar/NGN figures not present in the snapshot.",
-    "- When customer experience or communication is involved, never expose internal buy rates, margins, or internal operator-only policy rationales.",
-    "- If spending limits, unapproved carriers, hazmat/customs holds, expired driver licences, or critical SLA exceptions are present, set requiresHumanApproval=true and explain escalationReason.",
-    "- Set targetRoute on each recommendedAction to a valid app route (e.g. /shipments, /planning, /exceptions, /approvals, /carriers, /fleet, /warehouses, /orders, /customers, /documents, /analytics, /support, /map).",
+    "- When customer experience or communication is involved, never expose internal buy rates, margins, Pickup OTPs, driver magic links, or internal operator-only policy rationales.",
+    "- If spending limits, unapproved carriers, hazmat/customs holds, Out-of-Service DVIRs, expired driver licences, or critical SLA exceptions are present, set requiresHumanApproval=true and explain escalationReason.",
+    "- Set targetRoute on each recommendedAction to a valid app route (e.g. /shipments, /planning, /exceptions, /approvals, /carriers, /fleet, /warehouses, /orders, /customers, /documents, /finance, /claims, /catalog, /analytics, /support, /voice-agent, /sectors, /map).",
   ]
     .filter(Boolean)
     .join("\n");

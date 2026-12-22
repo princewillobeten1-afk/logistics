@@ -41,7 +41,8 @@ test("all 16 core agents route to backend workflows and zero expose /agents fron
   assert.equal(getAgentsForRoute("/exceptions").map((a) => a.id)[0], "exception-resolution");
   assert.equal(getAgentsForRoute("/approvals").map((a) => a.id)[0], "human-escalation");
   assert.equal(getAgentsForRoute("/voice-agent").map((a) => a.id)[0], "voice-agent");
-  assert.equal(getAgentsForRoute("/analytics").length, 2);
+  assert.equal(getAgentsForRoute("/analytics").map((a) => a.id)[0], "logistics-analytics");
+  assert.equal(getAgentsForRoute("/finance").map((a) => a.id)[0], "financial-management");
   assert.ok(getAgentById("route-optimization"));
   assert.ok(getAgentById("voice-agent"));
   assert.equal(CORE_AGENTS.some((a) => a.targetRoute === "/agents"), false);

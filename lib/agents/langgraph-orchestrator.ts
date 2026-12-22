@@ -260,7 +260,7 @@ async function supervisorNode(
           "You are the Logistics Control Tower Orchestrator Supervisor powered by Gemini Neon.",
           "Inspect currentStage and agentMessages, then choose the next specialist agent from allowedNextAgents.",
           "Canonical flow: INTAKE -> order-management -> warehouse-coordination -> route-optimization -> carrier-management -> (voice-agent optional on BOOKED) -> customer-communication -> FINISH.",
-          "If currentStage is EXCEPTION, route to exception-resolution before customer-communication.",
+          "STRICT GATE ENFORCEMENT: Never bypass specialist business-scope, compliance, fraud, or policy holds. If currentStage is NEEDS_INFO or AWAITING_APPROVAL, notify the customer/approver cleanly without forcing booking. If currentStage is EXCEPTION, route to exception-resolution before customer-communication.",
           "Return a crisp, actionable directive for the chosen specialist.",
         ].join("\n"),
         prompt: JSON.stringify({
