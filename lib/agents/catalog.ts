@@ -273,11 +273,11 @@ export const CORE_AGENTS: CoreAgentDefinition[] = [
     name: "Shipment Tracking Agent",
     domainId: "shipment",
     primaryRole:
-      "Monitors end-to-end delivery progress, reconciles carrier status updates and GPS pings, and updates arrival confidence.",
+      "Monitors end-to-end delivery progress, reconciles GPS coordinates and milestone pings into live ETA drift and arrival confidence, and detects silent carriers or stalled pickups using sector- and mode-calibrated silence thresholds.",
     capabilities: [
-      "Continuous milestone & GPS telemetry reconciliation",
-      "ETA drift and transit variance monitoring",
-      "Missing tracking or silent carrier investigation",
+      "GPS-reconciled remaining distance, live ETA drift, and arrival confidence scoring",
+      "Sector- & mode-calibrated silent-carrier detection (2h Last-Mile/Cold-Chain, 6h Road, 24h Ocean)",
+      "Stalled booking escalation & proactive Voice Agent check-call recommendations",
     ],
     targetRoute: "/map",
     targetLabel: "Shipments map",

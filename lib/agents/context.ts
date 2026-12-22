@@ -56,6 +56,10 @@ import {
   getRequiredClosingDocumentsForSector,
   type ShipmentLifecycleState,
 } from "@/lib/shipments/lifecycle";
+import {
+  evaluateShipmentTracking,
+  getSilenceThresholdHours,
+} from "@/lib/tracking/telemetry";
 import type { CoreAgentId } from "./catalog";
 import { compactContextSnapshot, getSharedMemoryForAgent } from "./memory";
 
@@ -341,7 +345,7 @@ export async function gatherOperationalContext(
   }
 
   if (agentId === "shipment-management" || agentId === "shipment-tracking") {
-    const [rawShipments, exceptions, documents, customs, drivers, cutoffs] =
+    const [rawShipments, exceptions, documents, customs, drivers, cutoffs, latestTracking] =
       await Promise.all([
         listShipments(),
         openExceptions(),
@@ -360,6 +364,19 @@ export async function gatherOperationalContext(
                 WHERE completed_at IS NULL
                 ORDER BY due_at ASC
                 LIMIT 20`,
+            ).catch(() => [])
+          : Promise.resolve([]),
+        agentId === "shipment-tracking"
+          ? query<{
+              shipment_id: string;
+              lat: number | string | null;
+              lon: number | string | null;
+              recorded_at: string | Date;
+            }>(
+              `SELECT DISTINCT ON (shipment_id) shipment_id, lat, lon, recorded_at
+                 FROM tracking_events
+                ORDER BY shipment_id, recorded_at DESC
+                LIMIT 30`,
             ).catch(() => [])
           : Promise.resolve([]),
       ]);
@@ -410,6 +427,44 @@ export async function gatherOperationalContext(
             })),
         }),
       );
+    }
+    if (agentId === "shipment-tracking") {
+      const cfgProfile = workspaceConfigBundle?.configuration?.profile ?? null;
+      const sector = cfgProfile?.primarySector ?? primarySectorKey;
+      const pingByShipment = new Map(latestTracking.map((t) => [t.shipment_id, t]));
+      base.trackingPolicy = {
+        primarySector: sector,
+        defaultSilenceThresholdHours: getSilenceThresholdHours(sector, cfgProfile?.transportModes?.[0] ?? "ROAD"),
+        rule: "Evaluate silent-carrier thresholds by sector and mode; reconcile GPS pings into real ETA drift and arrival confidence.",
+      };
+      base.trackingTelemetryHealth = shipments
+        .filter((s) => ["BOOKED", "IN_TRANSIT", "EXCEPTION"].includes(s.state))
+        .slice(0, 10)
+        .map((s) => {
+          const ping = pingByShipment.get(s.id);
+          const lat = ping?.lat !== null && ping?.lat !== undefined ? Number(ping.lat) : NaN;
+          const lon = ping?.lon !== null && ping?.lon !== undefined ? Number(ping.lon) : NaN;
+          const modeFromPlan =
+            (Array.isArray(s.plan?.modes) && typeof s.plan?.modes[0] === "string"
+              ? s.plan.modes[0]
+              : typeof s.plan?.preferred_mode === "string"
+                ? s.plan.preferred_mode
+                : "ROAD");
+          return evaluateShipmentTracking({
+            reference: s.reference,
+            state: s.state,
+            mode: modeFromPlan,
+            primarySector: sector,
+            destinationCity:
+              typeof s.destination?.city === "string" ? s.destination.city : null,
+            deadlineIso: safeIso(s.deadline),
+            plannedEtaIso:
+              typeof s.plan?.projected_delivery === "string" ? s.plan.projected_delivery : null,
+            lastUpdateIso: ping ? safeIso(ping.recorded_at) : safeIso(s.updated_at),
+            lastPingCoords:
+              Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null,
+          });
+        });
     }
   }
 
