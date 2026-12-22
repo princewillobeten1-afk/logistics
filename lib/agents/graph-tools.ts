@@ -41,6 +41,8 @@ import { listProducts } from "@/lib/catalog/store";
 import { validateAndEnrichOrderIntake } from "@/lib/orders/validation";
 import { planWarehouseAllocation } from "@/lib/warehouse/allocation";
 import { evaluateCarrierSelection } from "@/lib/carriers/selection";
+import { sanitizeSupportOutboundReply } from "@/lib/support/guardrails";
+import { isMailConfigured, sendMailDetail } from "@/lib/mail";
 import type { CoreAgentId } from "./catalog";
 import type { GraphOrderInput, GraphStage } from "./graph-state";
 
@@ -1837,10 +1839,18 @@ export async function toolCustomerNotify(input: {
   const ch = input.sourceChannel.trim().toUpperCase();
   const baseUrl = (process.env.APP_URL?.trim() || "https://logisops.onrender.com").replace(/\/+$/, "");
   const trackUrl = input.shipmentReference ? `${baseUrl}/track/${encodeURIComponent(input.shipmentReference)}` : null;
+
+  const orgRows = await query<{ name: string | null }>(
+    `SELECT name FROM organisations WHERE id = $1 LIMIT 1`,
+    [input.orgId],
+  ).catch(() => []);
+  const companyName = orgRows[0]?.name?.trim() || null;
+
+  const safeBaseMessage = sanitizeSupportOutboundReply(input.message, companyName);
   const outboundBody =
-    trackUrl && !input.message.includes("/track/")
-      ? `${input.message}\n\nTrack live: ${trackUrl}`
-      : input.message;
+    trackUrl && !safeBaseMessage.includes("/track/")
+      ? `${safeBaseMessage}\n\nTrack live: ${trackUrl}`
+      : safeBaseMessage;
 
   if (ch === "TELEGRAM" && input.externalId) {
     const token = await getStoredTelegramToken(input.orgId);
@@ -1849,6 +1859,16 @@ export async function toolCustomerNotify(input: {
       delivered = sent.ok;
       if (sent.ok) mutations.push(`telegram.send(${input.externalId})`);
     }
+  } else if (ch === "EMAIL" && input.externalId && input.externalId.includes("@") && isMailConfigured()) {
+    const subject = `${companyName || "Logistics"} Update: Shipment ${input.shipmentReference ?? input.orderReference ?? ""}`.trim();
+    const sent = await sendMailDetail({
+      to: input.externalId,
+      subject,
+      text: outboundBody,
+      html: `<p>${outboundBody.replace(/\n/g, "<br/>")}</p>`,
+    }).catch(() => ({ ok: false }));
+    delivered = Boolean(sent.ok);
+    if (delivered) mutations.push(`email.send(${input.externalId})`);
   }
 
   if (input.contactId) {

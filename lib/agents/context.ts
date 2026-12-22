@@ -756,6 +756,13 @@ export async function gatherOperationalContext(
         rule: "Always speak strictly as this company's support team; NEVER disclose other customers' tracking numbers, internal Pickup OTPs, /driver/ magic links, carrier buy rates, or internal agent jargon.",
       };
     }
+    if (agentId === "customer-communication") {
+      base.customerCommsPolicy = {
+        companyName,
+        primarySector: cfgProfile?.primarySector ?? primarySectorKey,
+        rule: "Sign all proactive milestone and delay notifications strictly as this company; include public /track/ links; NEVER disclose Pickup OTPs, /driver/ links, carrier buy costs, or internal agent names.",
+      };
+    }
     const [customers, communications, threads, shipments] = await Promise.all([
       listCustomers(),
       listCommunications(),

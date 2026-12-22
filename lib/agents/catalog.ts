@@ -433,11 +433,11 @@ export const CORE_AGENTS: CoreAgentDefinition[] = [
     name: "Customer Communication Agent",
     domainId: "customer_experience",
     primaryRole:
-      "Orchestrates proactive delay advisories, delivery notifications, complaint resolution workflows, and retention outreach for at-risk accounts.",
+      "Orchestrates tenant-branded proactive milestone updates, delay advisories, and delivery notifications across Telegram, Email, and chat — enforcing strict zero-leakage redaction (never exposing Pickup OTPs, driver magic links, or carrier buy rates).",
     capabilities: [
-      "Proactive SLA breach & delay notifications",
-      "Customer sentiment & complaint risk detection",
-      "Contractual SLA adherence monitoring per account",
+      "Tenant-branded proactive BOOKED, IN_TRANSIT, DELAYED & DELIVERED alerts",
+      "Multi-channel delivery (Telegram + Email) with public /track/ links",
+      "Strict outbound zero-leakage redaction & account SLA communication monitoring",
     ],
     targetRoute: "/customers",
     targetLabel: "Customers",
